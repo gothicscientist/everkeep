@@ -136,7 +136,7 @@ const MP4 = (() => {
 
 /** All words that the PDF draws, in order. */
 async function pdfWords(render: () => PromiseLike<unknown>): Promise<string> {
-  const text = vi.spyOn(PDFDocument.prototype, 'text');
+  const text = vi.spyOn(PDFDocument.prototype, 'text').mockClear();
   await render();
   return text.mock.calls.map(([words]) => words).join('\n');
 }
@@ -271,6 +271,62 @@ describe('what an incident download can hold', () => {
 });
 
 describe('case summary PDF words', () => {
+  it('does not say that a gap goes on while Ring cannot tell', async () => {
+    const context = await customer();
+    await context.attach('c1', 'drive');
+    const door = { id: 'd1', name: 'Front Door' };
+    await context.stores.cameras.observe({
+      accountId: alice.accountId,
+      deviceId: 'd1',
+      at: NOW - 6 * MINUTE,
+      state: 'offline',
+      source: 'event',
+    });
+    context.fake.setDevices(alice.accountId, [{ ...door, offline: true }]);
+    await context.maintain();
+    const goesOn = 'Front Door offline since 2:54 PM';
+    const unknown = 'Front Door offline from 2:54 PM, end not known';
+    const says = async (words: string, not: string) => {
+      const texts = [
+        (await context.get(context.incident).expect(200)).text,
+        await pdfWords(() => context.get(`${context.incident}/summary.pdf`).expect(200)),
+        await pdfWords(() => context.get(`${context.incident}/export.zip`).expect(200)),
+      ];
+      for (const text of texts) {
+        expect(text).toContain(words);
+        expect(text).not.toContain(not);
+      }
+      // The bar on the timeline has its own label.
+      expect(texts[0]).toContain(words.replace('Door', 'Door:'));
+      expect(texts[0]).not.toContain(not.replace('Door', 'Door:'));
+    };
+    await says(goesOn, unknown);
+
+    context.fake.failNext('GET /v1/devices', 400);
+    await context.maintain();
+    await says(unknown, goesOn);
+
+    await context.maintain();
+    await says(goesOn, unknown);
+
+    const connection = (await context.stores.connections.get(alice.accountId))!;
+    await context.stores.connections.replace(
+      { ...connection, status: 'needs_relink', version: connection.version + 1 },
+      connection.version,
+    );
+    await says(unknown, goesOn);
+
+    // A gap that ended is not in doubt.
+    await context.stores.cameras.observe({
+      accountId: alice.accountId,
+      deviceId: 'd1',
+      at: NOW - 5 * MINUTE + 20 * SECOND,
+      state: 'online',
+      source: 'event',
+    });
+    await says('Front Door offline from 2:54 PM to 2:55 PM', 'end not known');
+  });
+
   it('marks each run of unknown characters once', () => {
     const latin = (codePoint: number) => codePoint < 0x100;
     expect(markMissing('Café\n10:30', latin)).toBe('Café\n10:30');
@@ -285,7 +341,7 @@ describe('case summary PDF words', () => {
     const words = async (note: string) =>
       pdfWords(async () =>
         renderCaseSummaryPdf(
-          await buildIncidentTimeline(context.stores, { ...incident, note }, ZONE, NOW),
+          await buildIncidentTimeline(context.stores, { ...incident, note }, ZONE, NOW, () => true),
         ),
       );
     const marked = await words('Van 🚐 left at 10:30');

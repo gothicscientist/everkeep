@@ -64,6 +64,8 @@ export interface IncidentsRouterDeps {
   drive?: DriveDestination;
   /** The PC and NAS program is switched on. */
   pc?: boolean;
+  /** False when Ring did not answer the latest camera check of an account. */
+  isCurrent: (accountId: string) => boolean;
   maxUploadBytes?: number;
   now?: () => number;
 }
@@ -291,7 +293,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       const summaries = await Promise.all(
         incidents.map(async (item) => ({
           item,
-          timeline: await buildIncidentTimeline(stores, item, timeZone, at),
+          timeline: await buildIncidentTimeline(stores, item, timeZone, at, deps.isCurrent),
         })),
       );
       const driveReady = new Map(
@@ -421,7 +423,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     const { incident } = found;
     const at = now();
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
-    const timeline = await buildIncidentTimeline(stores, incident, timeZone, at);
+    const timeline = await buildIncidentTimeline(stores, incident, timeZone, at, deps.isCurrent);
     const allCameras = await stores.cameras.list([incident.accountId]);
     const cameras = allCameras.filter((c) => !c.removedAt);
     const cameraById = new Map<string, CameraRecord>(allCameras.map((c) => [c.deviceId, c]));
@@ -580,9 +582,9 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       const lanes = timeline.cameras
         .map((lane) => {
           const items: LaneItem<{ at: number; href?: string; title: string; label: string }>[] = [];
-          for (const { gap, cameraName } of timeline.gaps) {
+          for (const { gap, cameraName, current } of timeline.gaps) {
             if (cameraName !== lane) continue;
-            const label = `${lane}: offline ${gapTimes(gap, timeZone)}`;
+            const label = `${lane}: offline ${gapTimes(gap, timeZone, current)}`;
             items.push({
               status: 'gap',
               from: share(gap.startedAt),
@@ -679,7 +681,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   <span class="thumb off"><span class="tick gap" aria-hidden="true">!</span></span>
   <div class="grow inc-row-body">
     <div class="inc-row-top"><strong class="bad">Offline gap</strong></div>
-    <p class="inc-row-sub">${escapeHtml(entry.item.cameraName)} offline ${escapeHtml(gapTimes(entry.item.gap, timeZone))}</p>
+    <p class="inc-row-sub">${escapeHtml(entry.item.cameraName)} offline ${escapeHtml(gapTimes(entry.item.gap, timeZone, entry.item.current))}</p>
   </div>
 </li>`;
               }
@@ -1108,7 +1110,7 @@ ${deleteSection}
       return;
     }
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
-    const timeline = await buildIncidentTimeline(stores, found.incident, timeZone, now());
+    const timeline = await buildIncidentTimeline(stores, found.incident, timeZone, now(), deps.isCurrent);
     const pdf = await renderCaseSummaryPdf(timeline);
     const filename = headerFilename(found.incident.title, '-summary.pdf');
     res
@@ -1135,7 +1137,7 @@ ${deleteSection}
     }
     const { incident } = found;
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
-    const timeline = await buildIncidentTimeline(stores, incident, timeZone, now());
+    const timeline = await buildIncidentTimeline(stores, incident, timeZone, now(), deps.isCurrent);
     const videoEntries: ZipEntry[] = [];
     const driveReady = drive ? await drive.ready(incident.accountId) : false;
 

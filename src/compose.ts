@@ -244,6 +244,7 @@ export function compose(deps: ComposeDeps) {
       publicBaseUrl: config.publicBaseUrl,
       drive: drive?.destination,
       pc: companion !== undefined,
+      isCurrent: coverage.isCurrent,
     }),
     deletionRouter({
       sessions,

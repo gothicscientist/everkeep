@@ -52,6 +52,8 @@ export interface TimelineManualClip {
 export interface TimelineGap {
   gap: OfflineGap;
   cameraName: string;
+  /** False while Ring cannot tell whether a gap that has no end yet is over. */
+  current: boolean;
 }
 
 export interface IncidentTimeline {
@@ -150,12 +152,16 @@ export async function buildIncidentTimeline(
   incident: IncidentRecord,
   timeZone: string,
   now: number,
+  /** False when Ring did not answer the latest camera check of an account. */
+  isCurrent: (accountId: string) => boolean,
 ): Promise<IncidentTimeline> {
-  const [rawClips, manualRecords, cameraList] = await Promise.all([
+  const [rawClips, manualRecords, cameraList, connection] = await Promise.all([
     stores.incidents.listClips(incident.id),
     stores.incidents.listManualClips(incident.id),
     stores.cameras.list([incident.accountId]),
+    stores.connections.get(incident.accountId),
   ]);
+  const current = connection?.status === 'active' && isCurrent(incident.accountId);
 
   const copiesByClip = await stores.companions.listCopies(rawClips.map((clip) => clip.id));
   const cameraById = new Map<string, CameraRecord>(
@@ -235,6 +241,7 @@ export async function buildIncidentTimeline(
     .map((gap) => ({
       gap,
       cameraName: cameraById.get(gap.deviceId)?.name ?? 'Camera',
+      current,
     }));
 
   const untrackedSet = new Set<string>();
