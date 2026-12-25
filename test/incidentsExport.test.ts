@@ -113,7 +113,7 @@ async function customer({ drive = true, companion = false } = {}) {
       .field('time', '14:56')
       .attach('file', MP4, name)
       .expect(303);
-  return { ...context, get, incident, id, attach, upload };
+  return { ...context, cookie, get, incident, id, attach, upload };
 }
 
 /** The smallest file that counts as an MP4: `ftyp`, `moov` with `mvhd`, and `mdat`. */
@@ -327,6 +327,36 @@ describe('case summary PDF words', () => {
     await says('Front Door offline from 2:54 PM to 2:55 PM', 'end not known');
   });
 
+  it('asks Ring once after a restart before it says that a gap goes on', async () => {
+    const context = await customer();
+    await context.attach('c1', 'drive');
+    await context.stores.cameras.observe({
+      accountId: alice.accountId,
+      deviceId: 'd1',
+      at: NOW - 6 * MINUTE,
+      state: 'offline',
+      source: 'event',
+    });
+    const goesOn = 'Front Door offline since 2:54 PM';
+    // Back online while Everkeep was restarting, and Ring's message about it was missed.
+    context.fake.setDevices(alice.accountId, [{ id: 'd1', name: 'Front Door' }]);
+    const { app } = setup(context);
+    const get = (path: string) => request(app).get(path).set('Cookie', context.cookie);
+    const asked = () => context.fake.calls('GET', '/v1/devices').length;
+    const before = asked();
+    // Opened together, they share one question to Ring.
+    const [page, pdf] = await Promise.all([
+      get(context.incident).expect(200),
+      pdfWords(() => get(`${context.incident}/summary.pdf`).expect(200)),
+      get('/incidents').expect(200),
+    ]);
+    for (const text of [page.text, pdf]) {
+      expect(text).toContain('Front Door offline from 2:54 PM to 3:00 PM');
+      expect(text).not.toContain(goesOn);
+    }
+    expect(asked()).toBe(before + 1);
+  });
+
   it('marks each run of unknown characters once', () => {
     const latin = (codePoint: number) => codePoint < 0x100;
     expect(markMissing('Café\n10:30', latin)).toBe('Café\n10:30');
@@ -336,12 +366,13 @@ describe('case summary PDF words', () => {
 
   it('says which characters it could not show, and only then', async () => {
     const context = await customer();
+    const coverage = { isCurrent: () => true, checkFirst: async () => undefined };
     await context.upload('駐車場 🚐.mp4');
     const incident = (await context.stores.incidents.get(context.id))!;
     const words = async (note: string) =>
       pdfWords(async () =>
         renderCaseSummaryPdf(
-          await buildIncidentTimeline(context.stores, { ...incident, note }, ZONE, NOW, () => true),
+          await buildIncidentTimeline(context.stores, { ...incident, note }, ZONE, NOW, coverage),
         ),
       );
     const marked = await words('Van 🚐 left at 10:30');

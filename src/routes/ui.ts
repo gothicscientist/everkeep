@@ -369,6 +369,7 @@ ${NEW_HERE}
     const signedOut = new Set(
       connections.filter(({ status }) => status === 'needs_relink').map((c) => c.accountId),
     );
+    await deps.coverage.checkFirst(accountIds.filter((id) => !signedOut.has(id)));
     const current = (accountId: string) =>
       deps.coverage.isCurrent(accountId) && !signedOut.has(accountId);
     const cameras = await stores.cameras.list(accountIds);
