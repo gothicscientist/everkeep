@@ -1,0 +1,55 @@
+/** Readable folders and file names, such as "Front Door / 2027-03-12 / 14-14-05 Motion.mp4". */
+import type { ClipRecord } from '../store/types.js';
+
+/** Safe on Windows, on a NAS and in Drive. */
+export function safeName(value: string, fallback: string): string {
+  const cleaned = value
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+    .replace(/[. ]+$/, '');
+  return cleaned || fallback;
+}
+
+export function localDateTime(time: number, timeZone = 'UTC'): { date: string; time: string } {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+      .formatToParts(time)
+      .map((part) => [part.type, part.value]),
+  );
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}-${parts.minute}-${parts.second}`,
+  };
+}
+
+export function clipPath(record: ClipRecord, timeZone: string | undefined, part: number) {
+  const { date, time } = localDateTime(record.eventTime, timeZone);
+  const label = [
+    time,
+    record.kind === 'ding' ? 'Doorbell' : 'Motion',
+    record.componentId === undefined ? '' : `camera ${safeName(record.componentId, '?')}`,
+    part > 1 ? `(part ${part})` : '',
+  ];
+  return {
+    folders: [
+      {
+        key: `camera:${record.deviceId}`,
+        name: safeName(record.deviceName ?? '', 'Camera'),
+      },
+      { key: `day:${record.deviceId}:${date}`, name: date },
+    ],
+    name: `${label.filter(Boolean).join(' ')}.mp4`,
+  };
+}

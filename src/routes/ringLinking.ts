@@ -3,12 +3,10 @@ import { escapeHtml, page } from '../html.js';
 import type { RingLinking } from '../ring/linking.js';
 import { isFreshTimestamp } from '../ring/nonce.js';
 import type { Sessions } from '../session.js';
-import type { Stores } from '../store/types.js';
 
 export interface RingLinkingRouterDeps {
   linking: RingLinking;
   sessions: Sessions;
-  stores: Stores;
   publicBaseUrl: string;
 }
 
@@ -52,6 +50,7 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
       200,
       'Finish linking Ring',
       `<p>Confirm that you want to connect your Ring account to Everkeep.</p>
+<p>Everkeep cannot save video from a camera with video encryption turned on. If you already pay for such a camera, you can cancel in the Ring app under Ring My Apps.</p>
 <form method="post" action="/api/link">
 <input type="hidden" name="nonce" value="${escapeHtml(nonce)}">
 <input type="hidden" name="time" value="${escapeHtml(time)}">
@@ -88,16 +87,6 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
         send(res, 409, 'Linking is already in progress', '<p>Wait a moment, then reload.</p>');
         return;
     }
-  });
-
-  router.get('/ring/linked', async (req, res) => {
-    const userId = deps.sessions.read(req);
-    const user = userId ? await deps.stores.users.findById(userId) : undefined;
-    if (!user) {
-      send(res, 401, 'Not signed in', `<p>${RESTART}</p>`);
-      return;
-    }
-    send(res, 200, 'Ring is linked', `<p>Signed in as ${escapeHtml(user.email)}.</p>`);
   });
 
   return router;

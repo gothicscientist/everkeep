@@ -83,3 +83,32 @@ export function loadBillingConfig(env: Env): BillingConfig {
 
   return { testAccountIds };
 }
+
+export interface DriveConfig {
+  clientId: string;
+  clientSecret: string;
+  authUrl: string;
+  tokenUrl: string;
+  revokeUrl: string;
+  apiBaseUrl: string;
+}
+
+/** Undefined until GOOGLE_CLIENT_ID is set: Google Drive is then not offered. */
+export function loadDriveConfig(env: Env): DriveConfig | undefined {
+  if (!env.GOOGLE_CLIENT_ID) return undefined;
+
+  // Pointing Google calls somewhere else is for local simulators only.
+  const simulator = env.GOOGLE_SIMULATOR_URL;
+  if (env.NODE_ENV === 'production' && simulator) {
+    throw new Error('GOOGLE_SIMULATOR_URL cannot be set in production');
+  }
+
+  return {
+    clientId: env.GOOGLE_CLIENT_ID,
+    clientSecret: required(env, 'GOOGLE_CLIENT_SECRET'),
+    authUrl: simulator ? `${simulator}/auth` : 'https://accounts.google.com/o/oauth2/v2/auth',
+    tokenUrl: simulator ? `${simulator}/token` : 'https://oauth2.googleapis.com/token',
+    revokeUrl: simulator ? `${simulator}/revoke` : 'https://oauth2.googleapis.com/revoke',
+    apiBaseUrl: simulator ?? 'https://www.googleapis.com',
+  };
+}

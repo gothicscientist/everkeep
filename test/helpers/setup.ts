@@ -1,11 +1,18 @@
 import { randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { compose } from '../../src/compose.js';
-import { loadBillingConfig, loadConfig, loadRingConfig, type Env } from '../../src/config.js';
+import {
+  type Env,
+  loadBillingConfig,
+  loadConfig,
+  loadDriveConfig,
+  loadRingConfig,
+} from '../../src/config.js';
 import type { DeviceEventHandler } from '../../src/webhooks/processor.js';
 import { silentLogger } from '../../src/log.js';
 import { computeNonce } from '../../src/ring/nonce.js';
 import { createMemoryStores } from '../../src/store/memory.js';
+import { createFakeGoogle } from './fakeGoogle.js';
 import { createFakeRing, type FakeAccount } from './fakeRing.js';
 
 export const ORIGIN = 'https://everkeep.test';
@@ -18,6 +25,13 @@ export interface SetupOptions {
 
 export function setup({ env = {}, ...overrides }: SetupOptions = {}) {
   const fake = createFakeRing();
+  const google = createFakeGoogle();
+  const fakeFetch: typeof fetch = (input, init) => {
+    const { hostname } = new URL(input instanceof Request ? input.url : input);
+    return hostname.endsWith('googleapis.com')
+      ? google.fetch(input, init)
+      : fake.fetch(input, init);
+  };
   const stores = createMemoryStores();
   const config = loadConfig({ NODE_ENV: 'test', PUBLIC_BASE_URL: ORIGIN });
   const ring = loadRingConfig({
@@ -33,10 +47,11 @@ export function setup({ env = {}, ...overrides }: SetupOptions = {}) {
     billing: loadBillingConfig(env),
     stores,
     logger: silentLogger,
-    fetch: fake.fetch,
+    drive: loadDriveConfig({ GOOGLE_CLIENT_ID: 'google', GOOGLE_CLIENT_SECRET: 'google-secret' }),
+    fetch: fakeFetch,
     ...overrides,
   });
-  return { ...services, fake, stores, ring };
+  return { ...services, fake, google, stores, ring };
 }
 
 export function linkParams(account: FakeAccount, time = Date.now()) {

@@ -1,0 +1,338 @@
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { safeName } from '../src/backup/naming.js';
+import { fakeMp4 } from './helpers/fakeRing.js';
+import { link, ORIGIN, setup } from './helpers/setup.js';
+import { deliver, ringPayload } from './helpers/webhooks.js';
+
+const account = { accountId: 'ava1.ring.account.backup', email: 'customer@example.com' };
+/** 2:00 pm in Chicago. */
+const NOW = Date.parse('2026-12-25T20:00:00Z');
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+/** A finished recording from half a minute ago. */
+const recording = {
+  id: 'event-1',
+  type: 'motion' as const,
+  start: NOW - 30 * SECOND,
+  end: NOW - 5 * SECOND,
+  preroll: 0,
+};
+
+async function linked(options: { plan?: boolean; encrypted?: boolean } = {}) {
+  const context = setup();
+  const response = await link(context, account);
+  const cookie = response.headers['set-cookie']![0]!.split(';')[0]!;
+  context.fake.setDevices(account.accountId, [
+    { id: 'd1', name: 'Front Door', encrypted: options.encrypted },
+  ]);
+  context.fake.setSubscriptions(
+    account.accountId,
+    options.plan === false ? [] : [{ devices: ['d1'], expiresAt: NOW + 40 * 24 * 60 * MINUTE }],
+  );
+  context.fake.setEvents('d1', [recording]);
+  return { ...context, cookie };
+}
+
+type Context = Awaited<ReturnType<typeof linked>>;
+
+async function startConnect(context: Context) {
+  const response = await request(context.app)
+    .post('/api/drive/connect')
+    .set('Cookie', context.cookie)
+    .set('Origin', ORIGIN)
+    .type('form')
+    .send({ accountId: account.accountId, timeZone: 'America/Chicago' })
+    .expect(303);
+  return new URL(response.headers.location!);
+}
+
+async function connectDrive(context: Context) {
+  const state = (await startConnect(context)).searchParams.get('state')!;
+  context.google.addCode('google-code');
+  await request(context.app)
+    .get('/api/drive/callback')
+    .query({ state, code: 'google-code' })
+    .set('Cookie', context.cookie)
+    .expect(303);
+}
+
+async function motion(context: Context, attributes: Record<string, unknown> = {}) {
+  const body = ringPayload({
+    accountId: account.accountId,
+    type: 'motion_detected',
+    attributes: { source: 'd1', timestamp: NOW - 25 * SECOND, sub_type: 'human', ...attributes },
+  });
+  await deliver(context.app, body).expect(200);
+  await context.queue.idle();
+}
+
+const records = (context: Context) => context.stores.clips.listByAccount(account.accountId);
+const downloads = (context: Context) =>
+  context.fake.calls('POST', '/v1/devices/d1/media/video/download');
+
+describe('backup to Google Drive', () => {
+  it('saves a motion clip as an MP4 in a folder per camera and day', async () => {
+    const context = await linked();
+    await connectDrive(context);
+    await motion(context);
+    await context.backup.runDue();
+
+    expect(context.google.videos()).toEqual([
+      {
+        path: 'Everkeep/Front Door/2026-12-25/13-59-35 Motion.mp4',
+        data: fakeMp4(`d1|${recording.start}|25000`),
+      },
+    ]);
+    expect(await records(context)).toMatchObject([{ status: 'saved', deviceName: 'Front Door' }]);
+    expect(JSON.parse(downloads(context)[0]!.body)).toEqual({
+      timestamp: recording.start,
+      duration: 25_000,
+    });
+  });
+
+  it('saves one file when the same recording is announced twice', async () => {
+    const context = await linked();
+    await connectDrive(context);
+    await motion(context);
+    await motion(context, { timestamp: NOW - 10 * SECOND });
+    await context.backup.runDue();
+
+    expect(context.google.videos()).toHaveLength(1);
+    expect(await records(context)).toHaveLength(1);
+  });
+
+  it('waits for the recording to finish, then replaces it if Ring revises it', async () => {
+    const context = await linked();
+    await connectDrive(context);
+    context.fake.setEvents('d1', [{ ...recording, preroll: null }]);
+    await motion(context);
+    await context.backup.runDue();
+    expect(downloads(context)).toHaveLength(0);
+
+    context.fake.setEvents('d1', [recording]);
+    later(10 * SECOND);
+    await context.backup.runDue();
+    expect(context.google.videos()).toHaveLength(1);
+
+    const revised = { ...recording, start: recording.start - 4 * SECOND, preroll: 4000 };
+    context.fake.setEvents('d1', [revised]);
+    later(5 * MINUTE);
+    await context.backup.runDue();
+
+    expect(context.google.videos().map((video) => video.data)).toEqual([
+      fakeMp4(`d1|${revised.start}|29000`),
+    ]);
+    expect((await records(context))[0]!.nextAttemptAt).toBeUndefined();
+  });
+
+  it('asks again when Ring says the video is not ready yet', async () => {
+    const context = await linked();
+    await connectDrive(context);
+    context.fake.failNext('POST /v1/devices/d1/media/video/download', 425);
+    await motion(context);
+    await context.backup.runDue();
+    expect(context.google.videos()).toHaveLength(0);
+
+    later(10 * SECOND);
+    await context.backup.runDue();
+    expect(context.google.videos()).toHaveLength(1);
+  });
+
+  it('splits a recording longer than 15 minutes into parts', async () => {
+    const context = await linked();
+    await connectDrive(context);
+    context.fake.setEvents('d1', [{ ...recording, start: NOW - 21 * MINUTE }]);
+    await motion(context);
+    await context.backup.runDue();
+
+    expect(context.google.videos().map((video) => video.path.split('/').pop())).toEqual([
+      '13-59-35 Motion.mp4',
+      '13-59-35 Motion (part 2).mp4',
+    ]);
+  });
+
+  it('sends only the missing bytes after an interrupted upload', async () => {
+    const context = await linked();
+    await connectDrive(context);
+    context.google.cutNextUpload(10);
+    await motion(context);
+    await context.backup.runDue();
+
+    expect(context.google.videos().map((video) => video.data)).toEqual([
+      fakeMp4(`d1|${recording.start}|25000`),
+    ]);
+  });
+
+  it('keeps the clip waiting until Drive is connected', async () => {
+    const context = await linked();
+    await motion(context);
+    await context.backup.runDue();
+    expect(await records(context)).toMatchObject([{ status: 'waiting', reason: 'no_destination' }]);
+
+    await connectDrive(context);
+    later(MINUTE);
+    await context.backup.runDue();
+    expect(context.google.videos()).toHaveLength(1);
+  });
+
+  it('keeps the clip waiting while Drive is full, and records the gap after a day', async () => {
+    const context = await linked();
+    await connectDrive(context);
+    context.google.setStorageFull(true);
+    await motion(context);
+    await context.backup.runDue();
+    expect(await records(context)).toMatchObject([{ status: 'waiting', reason: 'storage_full' }]);
+
+    later(25 * 60 * MINUTE);
+    await context.backup.runDue();
+    expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'storage_full' }]);
+  });
+
+  it('rechecks the plan with Ring before calling a camera unpaid', async () => {
+    const context = await linked();
+    await connectDrive(context);
+    context.fake.setSubscriptions(account.accountId, [{ devices: ['d1'], expiresAt: NOW - 1 }]);
+    await context.billing.reconcile(account.accountId);
+    context.fake.setSubscriptions(account.accountId, [{ devices: ['d1'] }]); // renewed
+    await motion(context);
+    await context.backup.runDue();
+
+    expect(context.google.videos()).toHaveLength(1);
+  });
+
+  it('asks the customer to reconnect when Google access is withdrawn', async () => {
+    const context = await linked();
+    await connectDrive(context);
+    context.google.withdrawAccess();
+    later(2 * 60 * MINUTE); // past the life of the access token
+    await motion(context);
+    await context.backup.runDue();
+
+    const page = await request(context.app).get('/ring/linked').set('Cookie', context.cookie);
+    expect(page.text).toContain('Connect it again');
+  });
+});
+
+describe('what is not saved', () => {
+  it.each([
+    ['not_subscribed', { plan: false }],
+    ['encrypted', { encrypted: true }],
+  ])('records %s and never downloads', async (reason, options) => {
+    const context = await linked(options);
+    await connectDrive(context);
+    await motion(context);
+    await context.backup.runDue();
+
+    expect(await records(context)).toMatchObject([{ status: 'not_saved', reason }]);
+    expect(downloads(context)).toHaveLength(0);
+  });
+
+  it('never counts an unreadable download as a backup', async () => {
+    const context = await linked();
+    await connectDrive(context);
+    context.fake.corruptMedia();
+    await motion(context);
+    await context.backup.runDue();
+
+    expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'unreadable' }]);
+    expect(context.google.videos()).toHaveLength(0);
+  });
+
+  it('records a gap when Ring never lists the recording', async () => {
+    const context = await linked();
+    await connectDrive(context);
+    context.fake.setEvents('d1', []);
+    await motion(context);
+    await context.backup.runDue();
+    later(3 * MINUTE);
+    await context.backup.runDue();
+
+    expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'no_recording' }]);
+  });
+
+  it('ignores a glass break sensor, which has no camera', async () => {
+    const context = await linked();
+    await motion(context, { sub_type: 'glass_break' });
+    expect(await records(context)).toEqual([]);
+  });
+});
+
+describe('first screen and Google connection', () => {
+  it('explains how to stop paying for a camera that cannot be saved', async () => {
+    const context = await linked({ encrypted: true });
+    const page = await request(context.app).get('/ring/linked').set('Cookie', context.cookie);
+
+    expect(page.text).toContain('Video encryption is on');
+    expect(page.text).toContain('Ring My Apps');
+    expect(page.headers['content-security-policy']).toContain('https://accounts.google.com');
+  });
+
+  it('asks Google only for files that Everkeep creates', async () => {
+    const context = await linked();
+    const url = await startConnect(context);
+    expect(url.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/drive.file');
+  });
+
+  it('refuses an answer from Google that this person did not start', async () => {
+    const context = await linked();
+    context.google.addCode('google-code');
+    await request(context.app)
+      .get('/api/drive/callback')
+      .query({ state: 'forged', code: 'google-code' })
+      .set('Cookie', context.cookie)
+      .expect(400);
+    const state = (await startConnect(context)).searchParams.get('state')!;
+    await request(context.app)
+      .get('/api/drive/callback')
+      .query({ state, code: 'google-code' })
+      .expect(400);
+    expect(await context.stores.drive.get(account.accountId)).toBeUndefined();
+  });
+
+  it('explains when the Drive permission was left unticked', async () => {
+    const context = await linked();
+    const state = (await startConnect(context)).searchParams.get('state')!;
+    context.google.addCode('google-code', 'openid');
+    const page = await request(context.app)
+      .get('/api/drive/callback')
+      .query({ state, code: 'google-code' })
+      .set('Cookie', context.cookie)
+      .expect(400);
+    expect(page.text).toContain('leave it ticked');
+  });
+
+  it('forgets everything on removal but leaves the customer their files', async () => {
+    const context = await linked();
+    await connectDrive(context);
+    await motion(context);
+    await context.backup.runDue();
+
+    const body = ringPayload({ accountId: account.accountId, type: 'app_integration_removed' });
+    await deliver(context.app, body).expect(200);
+    await context.queue.idle();
+
+    expect(context.google.revoked).toHaveLength(1);
+    expect(await context.stores.drive.get(account.accountId)).toBeUndefined();
+    expect(await records(context)).toEqual([]);
+    expect(context.google.videos()).toHaveLength(1);
+  });
+});
+
+describe('file names', () => {
+  it('stays safe for Windows, NAS and Drive', () => {
+    expect(safeName('Garage: left/right?', 'Camera')).toBe('Garage left right');
+    expect(safeName('...', 'Camera')).toBe('Camera');
+  });
+});

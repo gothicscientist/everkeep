@@ -20,6 +20,35 @@ export interface RingSubscription {
   locationIds: string[];
 }
 
+export interface RingDevice {
+  id: string;
+  /** The name the customer gave it in Ring. */
+  name: string;
+  locationId?: string;
+}
+
+export interface RingHistoryEvent {
+  id: string;
+  /** Epoch milliseconds. `start` moves earlier once the pre-roll video arrives. */
+  start: number;
+  end: number;
+  prerollOffset: number | null;
+}
+
+export interface ClipRequest {
+  start: number;
+  /** Milliseconds, at most 15 minutes. */
+  duration: number;
+  /** Required on multi-camera devices. */
+  componentId?: string;
+}
+
+export interface RingClip {
+  data: Buffer;
+  /** Ring could only return part of the range. */
+  partial: boolean;
+}
+
 function relatedIds(relation: unknown): string[] {
   const data = (relation as { data?: unknown } | undefined)?.data;
   if (!Array.isArray(data)) return [];
@@ -55,8 +84,16 @@ export function createRingClient(options: RingClientOptions) {
       method: 'POST',
       url: options.tokenUrl,
       hardwareId,
-      form: { ...grant, client_id: options.clientId, client_secret: options.clientSecret },
-    })) as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown };
+      form: {
+        ...grant,
+        client_id: options.clientId,
+        client_secret: options.clientSecret,
+      },
+    })) as {
+      access_token?: unknown;
+      refresh_token?: unknown;
+      expires_in?: unknown;
+    };
 
     const { access_token, refresh_token, expires_in } = body;
     if (
@@ -126,6 +163,123 @@ export function createRingClient(options: RingClientOptions) {
         deviceIds: relatedIds(item.relationships?.devices),
         locationIds: relatedIds(item.relationships?.locations),
       }));
+    },
+
+    async listDevices(auth: RingAuth): Promise<RingDevice[]> {
+      const body = (await call({
+        operation: 'device list',
+        method: 'GET',
+        url: `${options.apiBaseUrl}/v1/devices?include=location`,
+        ...auth,
+      })) as {
+        data?: {
+          id?: unknown;
+          attributes?: { name?: unknown };
+          relationships?: { location?: { data?: { id?: unknown } } };
+        }[];
+      };
+
+      if (!Array.isArray(body.data))
+        throw new Error('Ring device list returned an unexpected body');
+      return body.data.flatMap((item) => {
+        if (typeof item.id !== 'string') return [];
+        const name = item.attributes?.name;
+        const locationId = item.relationships?.location?.data?.id;
+        return [
+          {
+            id: item.id,
+            name: typeof name === 'string' && name ? name : 'Ring camera',
+            locationId: typeof locationId === 'string' ? locationId : undefined,
+          },
+        ];
+      });
+    },
+
+    /** True when Ring would answer video requests with content we cannot read. */
+    async isVideoEncrypted(auth: RingAuth, deviceId: string): Promise<boolean> {
+      const body = (await call({
+        operation: 'configuration read',
+        method: 'GET',
+        url: `${options.apiBaseUrl}/v1/devices/${encodeURIComponent(deviceId)}/configurations`,
+        ...auth,
+      })) as {
+        data?: { attributes?: { e2e_encryption?: { enabled?: unknown } } };
+      };
+      return body.data?.attributes?.e2e_encryption?.enabled === true;
+    },
+
+    /** Newest first. The first page is enough for events that just happened. */
+    async listEvents(
+      auth: RingAuth,
+      deviceId: string,
+      eventType: 'motion' | 'ding',
+    ): Promise<RingHistoryEvent[]> {
+      const body = (await call({
+        operation: 'event history read',
+        method: 'GET',
+        url: `${options.apiBaseUrl}/v1/history/devices/${encodeURIComponent(deviceId)}/events?event_types=${eventType}`,
+        ...auth,
+      })) as {
+        data?: {
+          id?: unknown;
+          attributes?: {
+            start?: unknown;
+            end?: unknown;
+            preroll_offset?: unknown;
+          };
+        }[];
+      };
+
+      if (!Array.isArray(body.data)) {
+        throw new Error('Ring event history read returned an unexpected body');
+      }
+      return body.data.flatMap(({ id, attributes }) => {
+        const { start, end, preroll_offset } = attributes ?? {};
+        if (typeof id !== 'string' || typeof start !== 'number' || typeof end !== 'number') {
+          return [];
+        }
+        const prerollOffset = typeof preroll_offset === 'number' ? preroll_offset : null;
+        return [{ id, start, end, prerollOffset }];
+      });
+    },
+
+    /** Ring answers with a redirect to a short-lived download link. No audio is requested. */
+    async downloadClip(auth: RingAuth, deviceId: string, clip: ClipRequest): Promise<RingClip> {
+      const operation = 'media download';
+      const redirect = await options.http({
+        operation,
+        method: 'POST',
+        url: `${options.apiBaseUrl}/v1/devices/${encodeURIComponent(deviceId)}/media/video/download`,
+        ...auth,
+        json: {
+          timestamp: clip.start,
+          duration: clip.duration,
+          ...(clip.componentId && {
+            components: [{ component_id: clip.componentId }],
+          }),
+        },
+      });
+      if (redirect.status !== 303) throw new RingApiError(operation, redirect.status);
+      const location = redirect.headers.get('location');
+      if (!location?.startsWith('https://')) {
+        throw new Error('Ring media download returned an unexpected redirect');
+      }
+
+      // The link carries its own authorization: never send it our token.
+      const response = await options.http({
+        operation,
+        method: 'GET',
+        url: location,
+        hardwareId: auth.hardwareId,
+        timeoutMs: 5 * 60_000,
+      });
+      if (response.status !== 200 && response.status !== 206) {
+        throw new RingApiError(operation, response.status);
+      }
+      return {
+        data: Buffer.from(await response.arrayBuffer()),
+        partial: response.status === 206,
+      };
     },
 
     /** First linking step: proves the nonce and names the Everkeep account. */

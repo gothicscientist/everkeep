@@ -4,6 +4,26 @@ export interface FakeAccount {
   email: string;
 }
 
+export interface FakeDevice {
+  id: string;
+  name: string;
+  locationId?: string;
+  encrypted?: boolean;
+}
+
+export interface FakeEvent {
+  id: string;
+  type: 'motion' | 'ding';
+  start: number;
+  end: number;
+  preroll: number | null;
+}
+
+/** Not a playable video: an MP4 header followed by the range that was asked for. */
+export function fakeMp4(label: string): Buffer {
+  return Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from(`ftypmp42|${label}`)]);
+}
+
 export interface Recorded {
   method: string;
   url: string;
@@ -19,6 +39,9 @@ export function createFakeRing() {
   /** Operations that should fail next, by "METHOD path". */
   const failures = new Map<string, number[]>();
   const subscriptions = new Map<string, object[]>();
+  const devices = new Map<string, FakeDevice[]>();
+  const events = new Map<string, FakeEvent[]>();
+  let corruptMedia = false;
   let serial = 0;
 
   const json = (status: number, body: unknown) => Response.json(body, { status });
@@ -54,6 +77,15 @@ export function createFakeRing() {
       return json(200, issue(account));
     }
 
+    // The download link carries its own authorization.
+    if (url.hostname === 'media.ring.test') {
+      if (headers.Authorization) return json(400, {});
+      const label = url.searchParams.get('label') ?? '';
+      return new Response(
+        new Uint8Array(corruptMedia ? Buffer.from('unreadable') : fakeMp4(label)),
+      );
+    }
+
     const account = accessTokens.get((headers.Authorization ?? '').replace('Bearer ', ''));
     if (!account) return json(401, {});
     if (url.pathname === '/v1/users/me') {
@@ -66,6 +98,54 @@ export function createFakeRing() {
     }
     if (url.pathname === '/v1/accounts/me/app-integrations') {
       return json(200, { status: method === 'PATCH' ? 'completed' : 'awaiting' });
+    }
+    if (url.pathname === '/v1/devices') {
+      return json(200, {
+        data: (devices.get(account.accountId) ?? []).map((device) => ({
+          type: 'devices',
+          id: device.id,
+          attributes: { name: device.name },
+          relationships: {
+            location: { data: { type: 'locations', id: device.locationId ?? 'location-1' } },
+          },
+        })),
+      });
+    }
+
+    const [, deviceId = '', rest] =
+      /^\/v1\/(?:history\/)?devices\/([^/]+)\/(.+)$/.exec(url.pathname) ?? [];
+    const device = devices.get(account.accountId)?.find((item) => item.id === deviceId);
+    if (!device) return json(404, {});
+
+    if (rest === 'configurations') {
+      return json(200, {
+        data: { attributes: { e2e_encryption: { enabled: device.encrypted === true } } },
+      });
+    }
+    if (rest === 'events') {
+      const type = url.searchParams.get('event_types');
+      return json(200, {
+        data: (events.get(deviceId) ?? [])
+          .filter((event) => event.type === type)
+          .map((event) => ({
+            type: 'history-events',
+            id: event.id,
+            attributes: {
+              event_type: event.type,
+              start: event.start,
+              end: event.end,
+              preroll_offset: event.preroll,
+            },
+          })),
+      });
+    }
+    if (rest === 'media/video/download') {
+      const { timestamp, duration } = JSON.parse(body) as { timestamp: number; duration: number };
+      const label = encodeURIComponent(`${deviceId}|${timestamp}|${duration}`);
+      return new Response(null, {
+        status: 303,
+        headers: { Location: `https://media.ring.test/clip?label=${label}` },
+      });
     }
     return json(404, {});
   };
@@ -93,6 +173,16 @@ export function createFakeRing() {
           },
         })),
       );
+    },
+    setDevices(accountId: string, list: FakeDevice[]) {
+      devices.set(accountId, list);
+    },
+    setEvents(deviceId: string, list: FakeEvent[]) {
+      events.set(deviceId, list);
+    },
+    /** Downloads return bytes that are not an MP4. */
+    corruptMedia() {
+      corruptMedia = true;
     },
     addCode(code: string, account: FakeAccount) {
       codes.set(code, account);

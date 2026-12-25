@@ -1,6 +1,6 @@
 import { createApp } from './app.js';
 import { compose } from './compose.js';
-import { loadBillingConfig, loadConfig, loadRingConfig } from './config.js';
+import { loadBillingConfig, loadConfig, loadDriveConfig, loadRingConfig } from './config.js';
 import { consoleLogger } from './log.js';
 import { createMemoryStores } from './store/memory.js';
 
@@ -18,6 +18,7 @@ if (ring) {
     config,
     ring,
     billing: loadBillingConfig(process.env),
+    drive: loadDriveConfig(process.env),
     stores: createMemoryStores(),
     logger: consoleLogger,
   });
@@ -28,6 +29,9 @@ if (ring) {
     },
     6 * 60 * 60_000,
   ).unref();
+  setInterval(() => {
+    services.backup.runDue().catch(() => consoleLogger.error('backup pass failed'));
+  }, 5_000).unref();
 } else {
   consoleLogger.info('ring is not configured: only the health check is served');
   app = createApp({ logger: consoleLogger });
