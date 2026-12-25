@@ -35,7 +35,7 @@ Ring sells the plan: customers start it in the Ring Appstore and manage it in Ri
 
 ![First clip saved](png/email-first-clip.png)
 
-The template is in `src/email/templates.ts`. **Nothing sends it yet.** Rules for sending:
+The template is in `src/email/templates.ts`. `src/alerts/engine.ts` sends it by these rules:
 
 | | First clip saved |
 |---|---|

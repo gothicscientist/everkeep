@@ -996,6 +996,14 @@ export function openSqliteStores(
             .get(accountId, since) !== undefined
         );
       },
+      async firstInDrive(accountId) {
+        return one<ClipRecord>(
+          `SELECT data FROM clips WHERE account_id = ? AND status = 'saved'
+             AND json_extract(data, '$.saved') IS NOT NULL
+           ORDER BY event_time LIMIT 1`,
+          accountId,
+        );
+      },
       async listByEvent(accountId, eventId) {
         return many<ClipRecord>(
           'SELECT data FROM clips WHERE account_id = ? AND event_id = ?',

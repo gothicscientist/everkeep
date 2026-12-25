@@ -90,7 +90,8 @@ export type AlertKind =
   | 'offline_alert'
   | 'offline_gap'
   | 'back_online'
-  | 'monthly_digest';
+  | 'monthly_digest'
+  | 'first_clip_saved';
 
 export interface AlertDelivery {
   accountId: string;
@@ -268,6 +269,8 @@ export interface ClipStore {
   listByAccount(accountId: string): Promise<ClipRecord[]>;
   /** Whether a clip from since then is waiting right now because Google Drive is full. */
   waitingForSpace(accountId: string, since: number): Promise<boolean>;
+  /** The oldest clip with a copy in Google Drive. A copy on a PC or NAS does not count. */
+  firstInDrive(accountId: string): Promise<ClipRecord | undefined>;
   /** Records already matched to this Ring event. */
   listByEvent(accountId: string, eventId: string): Promise<ClipRecord[]>;
 }

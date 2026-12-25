@@ -5,6 +5,7 @@
  * - 15-minute double-check "Camera offline" alert with multi-camera coalescing (Wi-Fi first)
  *   and max 1 routine offline email per 24 hours.
  * - Single "Camera back online" recovery email (only if an offline alert went out).
+ * - One "first clip saved" email per customer, ever. It is routine, so it shares the daily limit.
  * - Monthly Backup Health Digest per completed calendar month in the customer's time zone,
  *   omitting "past 180 days" in month 1 and stating the exact date the first clip turns 180 days old.
  */
@@ -12,6 +13,7 @@ import type { DriveDestination } from '../drive/destination.js';
 import type { EmailTransport } from '../email/ses.js';
 import {
   renderBackOnlineEmail,
+  renderFirstClipSavedEmail,
   renderMonthlyDigestEmail,
   renderOfflineGapEmail,
   renderRingLinkEndedEmail,
@@ -20,7 +22,15 @@ import {
 import type { Logger } from '../log.js';
 import { DEFAULT_TIME_ZONE } from '../routes/account.js';
 import { RING_KEEPS_MS } from '../routes/archive.js';
-import type { CameraRecord, ClipRecord, OfflineGap, RingConnection, Stores, User } from '../store/types.js';
+import type {
+  AlertKind,
+  CameraRecord,
+  ClipRecord,
+  OfflineGap,
+  RingConnection,
+  Stores,
+  User,
+} from '../store/types.js';
 import { dateAndTime, timeRanges } from '../time.js';
 import type { UnsubscribeCategory, UnsubscribeTokens } from './unsubscribe.js';
 
@@ -28,7 +38,12 @@ const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const OFFLINE_CONFIRM_MS = 15 * MINUTE_MS;
 const OFFLINE_GROUP_WINDOW_MS = 15 * MINUTE_MS;
-const OFFLINE_CALM_COOLDOWN_MS = 24 * 60 * MINUTE_MS;
+const ROUTINE_COOLDOWN_MS = DAY_MS;
+/**
+ * The first clip is news for a few days. This leaves room for the daily limit, and keeps
+ * the email from customers whose first clip was saved long before it existed.
+ */
+const FIRST_CLIP_NEWS_MS = 3 * DAY_MS;
 
 export interface AlertEngineDeps {
   stores: Stores;
@@ -191,6 +206,64 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     return 1;
   }
 
+  /** Whether any of these routine emails went out in the last day. */
+  async function sentToday(accountIds: string[], kinds: AlertKind[], at: number): Promise<boolean> {
+    for (const accountId of accountIds) {
+      for (const kind of kinds) {
+        const last = await deps.stores.alerts.latestDelivery(accountId, kind);
+        if (last && at - last.sentAt < ROUTINE_COOLDOWN_MS) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Tells a customer once, ever, that saving to Google Drive works. The caller checks the plan. */
+  async function processFirstClip(accountId: string, user: User, at: number): Promise<number> {
+    if (!deps.email) return 0;
+    // One email per customer, also with a second Ring account.
+    const accountIds = (await deps.stores.connections.listByUser(user.id)).map((c) => c.accountId);
+    for (const id of accountIds) {
+      if (await deps.stores.alerts.latestDelivery(id, 'first_clip_saved')) return 0;
+    }
+    // It says that new clips save themselves, so that has to be true now.
+    if ((await deps.stores.drive.get(accountId))?.status !== 'active') return 0;
+    if (await deps.stores.clips.waitingForSpace(accountId, at - 3 * DAY_MS)) return 0;
+
+    const clip = await deps.stores.clips.firstInDrive(accountId);
+    if (!clip) return 0;
+    const savedAt = clip.saved?.files?.[0]?.savedAt ?? clip.eventTime;
+    if (at - savedAt > FIRST_CLIP_NEWS_MS) return 0;
+    if (await sentToday(accountIds, ['offline_alert', 'back_online', 'monthly_digest'], at)) return 0;
+
+    const camera = (await deps.stores.cameras.list([accountId])).find(
+      (c) => c.deviceId === clip.deviceId,
+    );
+    const { date, time } = dateAndTime(clip.eventTime, user.timeZone ?? DEFAULT_TIME_ZONE);
+    const rendered = renderFirstClipSavedEmail({
+      camera: camera?.name ?? clip.deviceName ?? 'Camera',
+      timeText: `${date}, ${time}`,
+      openUrl: `${deps.publicBaseUrl}/clips`,
+      emailsUrl: `${deps.publicBaseUrl}/settings/emails`,
+      stopUrl: stopUrlFor(user.id, 'all'),
+      companyName: deps.companyName,
+      postalAddress: deps.postalAddress,
+    });
+    await deps.email.send({
+      to: user.email,
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      headers: rendered.headers,
+    });
+    await deps.stores.alerts.recordDelivery({
+      accountId,
+      kind: 'first_clip_saved',
+      dedupeKey: 'once',
+      sentAt: at,
+    });
+    return 1;
+  }
+
   async function processAccount(
     connection: RingConnection,
     user: User,
@@ -282,9 +355,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
       }
 
       if (openEligible.length > 0) {
-        const lastAlert = await deps.stores.alerts.latestDelivery(accountId, 'offline_alert');
-        const withinCalmCap = lastAlert !== undefined && at - lastAlert.sentAt < OFFLINE_CALM_COOLDOWN_MS;
-        if (!withinCalmCap) {
+        if (!(await sentToday([accountId], ['offline_alert', 'first_clip_saved'], at))) {
           openEligible.sort((a, b) => a.startedAt - b.startedAt);
           const anchor = openEligible[0]!.startedAt;
           // Cameras dropping within 15 minutes of each other share one email.
@@ -385,8 +456,14 @@ export function createAlertEngine(deps: AlertEngineDeps) {
       }
     }
 
-    // 3. Monthly Backup Health Digest (once per completed calendar month in customer's time zone).
-    if (prefs.monthlyDigest) {
+    // 3. First clip saved. No setting of its own: any email still on allows it.
+    if (hasActivePlan && (prefs.savingStopped || prefs.cameraOffline || prefs.monthlyDigest)) {
+      sent += await processFirstClip(accountId, user, at);
+    }
+
+    // 4. Monthly Backup Health Digest (once per completed calendar month in customer's time zone).
+    //    It can wait a day for the daily limit.
+    if (prefs.monthlyDigest && !(await sentToday([accountId], ['first_clip_saved'], at))) {
       const ym = localYearMonth(at, timeZone);
       const prev = previousMonth(ym.year, ym.month);
       const ranges = timeRanges({ from: prev.fromDate, to: prev.toDate }, timeZone);
