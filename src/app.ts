@@ -1,4 +1,11 @@
-import express, { type ErrorRequestHandler, type Express, type Router } from 'express';
+import express, {
+  type ErrorRequestHandler,
+  type Express,
+  type Request,
+  type Response,
+  type Router,
+} from 'express';
+import { page } from './html.js';
 import type { Logger } from './log.js';
 import { assetsRouter } from './ui/assets.js';
 
@@ -13,6 +20,46 @@ export interface AppDeps {
   notReady?: () => string | undefined;
   /** Feature routers. Each one declares its own body parser. */
   routers?: Router[];
+}
+
+/** Browsers ask for a page by name. Ring, the PC program and scripts get JSON. */
+const wantsPage = (req: Request) => (req.get('accept') ?? '').includes('text/html');
+
+function sendErrorPage(req: Request, res: Response, status: number): void {
+  const read = req.method === 'GET' || req.method === 'HEAD';
+  const [title, next] =
+    status >= 500
+      ? [
+          'Something went wrong',
+          `This is a problem on our side. ${
+            read
+              ? 'Wait a moment, then reload this page.'
+              : 'Go back and reload the page to see if it worked. If not, try again in a moment.'
+          }`,
+        ]
+      : read
+        ? [
+            'We could not find that page',
+            'Check the address for a typing mistake, or start again from Everkeep.',
+          ]
+        : [
+            'That did not work',
+            status === 413
+              ? 'It was too long to send. Go back, make it shorter, and try again.'
+              : 'We could not read what was sent. Go back, reload the page, and try again.',
+          ];
+  res
+    .status(status)
+    .type('html')
+    .send(
+      page(
+        title,
+        `<p>${next}</p>
+<p><a class="btn" href="/"><span>Go to Everkeep</span></a></p>
+<p class="sub">Still not working? <a href="/support">Contact support</a>.</p>`,
+        { standalone: true },
+      ),
+    );
 }
 
 export function createApp({ logger, trustedProxies = 0, notReady, routers = [] }: AppDeps): Express {
@@ -46,8 +93,9 @@ export function createApp({ logger, trustedProxies = 0, notReady, routers = [] }
 
   for (const router of routers) app.use(router);
 
-  app.use((_req, res) => {
-    res.status(404).json({ error: 'not_found' });
+  app.use((req, res) => {
+    if (wantsPage(req)) sendErrorPage(req, res, 404);
+    else res.status(404).json({ error: 'not_found' });
   });
 
   // Never echo error details to the caller: they can carry upstream data.
@@ -58,6 +106,10 @@ export function createApp({ logger, trustedProxies = 0, notReady, routers = [] }
       status,
       error: error instanceof Error ? error.name : 'unknown',
     });
+    if (wantsPage(req)) {
+      sendErrorPage(req, res, status);
+      return;
+    }
     res.status(status).json({ error: status === 500 ? 'internal_error' : 'bad_request' });
   };
   app.use(onError);
