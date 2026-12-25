@@ -9,19 +9,21 @@ export interface PublicPagesDeps {
   company?: CompanyDetails;
   /** The PC and NAS program is offered. */
   pc: boolean;
+  /** The app itself is running, so the pages may link to its screens. */
+  app: boolean;
 }
 
-export function publicPagesRouter({ company, pc }: PublicPagesDeps): Router {
+export function publicPagesRouter({ company, pc, app }: PublicPagesDeps): Router {
   const router = Router();
   for (const item of publicPages(pc)) {
-    const html = company && renderPublicPage(item, company);
+    const html = company && renderPublicPage(item, company, app);
     router.get(`/${item.slug}`, (_req, res) => {
       if (html) res.type('html').send(html);
       else {
         res
           .status(404)
           .type('html')
-          .send(page(item.title, '<p>This page is not published yet.</p>', { standalone: true }));
+          .send(page(item.title, '<p>This page is not published yet.</p>', { standalone: true, noLinks: true }));
       }
     });
   }

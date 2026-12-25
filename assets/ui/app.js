@@ -32,6 +32,21 @@
     hideDismissed(document);
   });
 
+  // A first-time customer's own time zone, instead of New York's. They can still change it.
+  for (const select of document.querySelectorAll('select[data-guess-zone]')) {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if ([...select.options].some(({ value }) => value === zone)) select.value = zone;
+  }
+
+  // Ring did not give the picture: the plain clip tile stays, without a broken image on it.
+  const hideBroken = (img) => {
+    if (img.matches?.('.thumb img')) img.remove();
+  };
+  document.addEventListener('error', (event) => hideBroken(event.target), true);
+  for (const img of document.querySelectorAll('.thumb img')) {
+    if (img.complete && img.naturalWidth === 0 && img.loading !== 'lazy') hideBroken(img);
+  }
+
   // 2. Real byte-progress Case Bundle ZIP download driving .m-case[data-state].
   const caseBox = document.querySelector('.m-case[data-export-url]');
   const exportBtn = caseBox?.querySelector('[data-export-trigger]');
@@ -96,6 +111,8 @@
   // shows. When any word changed, the server's status, offer and clips replace the old ones.
   // The search form stays as it is, so nothing the customer is typing gets lost.
   const live = () => document.querySelector('[data-live-poll]');
+  // What a screen reader should hear: a headline or a problem, not every count.
+  const words = () => live().querySelector('.headline, .pill.warn')?.textContent ?? '';
   if (live()) {
     const show = (html) => {
       const fresh = new DOMParser().parseFromString(html, 'text/html');
@@ -104,11 +121,16 @@
       const before = new Map(
         [...document.querySelectorAll('[data-clip]')].map((row) => [row.dataset.clip, row.dataset.status]),
       );
-      for (const part of ['[data-live-poll]', '[data-live-offer]', '[data-live-list]']) {
+      const hadNone = live().dataset.kept === '0';
+      const wordsBefore = words();
+      for (const part of ['[data-live-poll]', '[data-live-notice]', '[data-live-offer]', '[data-live-list]']) {
         const old = document.querySelector(part);
         const next = fresh.querySelector(part);
         if (old && next && !old.isEqualNode(next)) old.replaceWith(next);
       }
+      // The first save, seen happening: the server said none, and now it says at least one.
+      if (hadNone && live().matches('.m-first')) live().classList.add('go');
+      if (words() !== wordsBefore) document.querySelector('[data-live-said]').textContent = words();
       // Only a clip that this page showed as waiting, and that the server now calls saved.
       for (const row of document.querySelectorAll('[data-clip][data-status="saved"]')) {
         if (before.get(row.dataset.clip) === 'waiting') row.classList.add('just-saved');

@@ -46,14 +46,24 @@ export function createRingBilling(options: RingBillingOptions): Billing {
     const subscriptions = await connections.withAuth(accountId, (auth) =>
       client.getSubscriptions(auth),
     );
+    const active = subscriptions
+      .filter((subscription) => subscription.status === 'active')
+      .map(({ deviceIds, locationIds, expiresAt }) => ({ deviceIds, locationIds, expiresAt }));
+    // Ring stops listing a plan that is over. Keeping it, as ended, pays for nothing
+    // and lets the customer see when it ended.
+    const ended = async () =>
+      ((await store.get(accountId))?.coverage ?? []).map((entry) => ({
+        ...entry,
+        expiresAt: Math.min(entry.expiresAt, now()),
+      }));
+    const isTest = testAccountIds.includes(accountId);
     const record: BillingRecord = {
       accountId,
-      coverage: subscriptions
-        .filter((subscription) => subscription.status === 'active')
-        .map(({ deviceIds, locationIds, expiresAt }) => ({ deviceIds, locationIds, expiresAt })),
+      // A test account's made-up plan is replaced below, so its old ones must not pile up.
+      coverage: active.length > 0 || isTest ? active : await ended(),
       updatedAt: now(),
     };
-    if (testAccountIds.includes(accountId)) {
+    if (isTest) {
       // In the record too, so pages and emails say what saving does.
       const devices = await connections.withAuth(accountId, (auth) => client.listDevices(auth));
       record.coverage.push({

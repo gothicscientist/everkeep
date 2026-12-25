@@ -45,7 +45,7 @@ async function start() {
       app: createApp({
         logger,
         notReady: () => 'not_configured',
-        routers: [publicPagesRouter({ company, pc: companion })],
+        routers: [publicPagesRouter({ company, pc: companion, app: false })],
       }),
       begin: () => {},
       clips: async () => {},

@@ -16,6 +16,8 @@ export interface PageOptions {
   nav?: NavSection;
   /** True for public / linking / error screens without the app sidebar. */
   standalone?: boolean;
+  /** Leaves out the links to the public pages, for when they are not published. */
+  noLinks?: boolean;
   /** Omit the default top <h1> when the page renders its own hero banner. */
   customHeader?: boolean;
 }
@@ -75,7 +77,7 @@ ${head}
       ${body}
     </section>
   </main>
-  <footer class="solo-foot"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></footer>
+  ${options.noLinks ? '' : '<footer class="solo-foot"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></footer>'}
 </div>
 </body>
 </html>`;

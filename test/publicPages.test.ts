@@ -5,7 +5,7 @@ import { type CompanyDetails, loadCompanyDetails } from '../src/config.js';
 import { silentLogger } from '../src/log.js';
 import { fill, publicPages, type PublicPage } from '../src/publicPages.js';
 import { publicPagesRouter } from '../src/routes/publicPages.js';
-import { linkParams, setup } from './helpers/setup.js';
+import { link, linkParams, setup } from './helpers/setup.js';
 
 const ENV = {
   COMPANY_LEGAL_NAME: 'Pine & Moon LLC',
@@ -23,7 +23,7 @@ function site(options: { company?: CompanyDetails; pc?: boolean } = { company })
   return createApp({
     logger: silentLogger,
     notReady: () => 'not_configured',
-    routers: [publicPagesRouter({ pc: false, ...options })],
+    routers: [publicPagesRouter({ pc: false, app: false, ...options })],
   });
 }
 
@@ -42,6 +42,38 @@ describe('public pages', () => {
     expect(res.text).not.toMatch(/<script|<style|style=/i);
     expect(res.text).not.toMatch(/\bPC\b|\bNAS\b|companion/i);
     expect(res.text).not.toMatch(/snapshot|court-ready|tamper-proof|renews/i);
+    // Words that only an engineer or Ring's own staff would know.
+    expect(res.text).not.toMatch(
+      /e2e_encryption|token|hash|webhook|\bKMS\b|\bTLS\b|Native Ring|one-way|server-side|live glow|by default/i,
+    );
+  });
+
+  it('describes the delete screen as it is', async () => {
+    const world = setup({ company });
+    const linked = await link(world, { accountId: 'ava1.test', email: 'a@everkeep.test' });
+    const cookie = linked.headers['set-cookie']![0]!.split(';')[0]!;
+    const signedIn = async (path: string) =>
+      (await request(world.app).get(path).set('Cookie', cookie).expect(200)).text;
+    const screen = await signedIn('/account/delete');
+    const steps = await read('/delete-data', world.app);
+    for (const label of ['Delete my Everkeep account', 'Delete my account']) {
+      expect(screen).toContain(label);
+      expect(steps).toContain(`<strong>${label}</strong>`);
+    }
+    expect(await signedIn('/settings')).toContain('<span>Delete my account</span>');
+    expect(steps).toContain('unless you also tick the box that moves the <code>Everkeep</code> folder to the trash');
+    expect(steps).toContain('Choose <strong><a href="/account/delete">Delete my account</a></strong>, tick');
+    // Before the Ring keys exist that screen is not there yet.
+    expect(await read('/delete-data')).not.toContain('/account/delete');
+  });
+
+  it('says the same about backups, logs and the mark of a deletion on both pages', async () => {
+    for (const path of ['/privacy', '/delete-data']) {
+      const text = await read(path);
+      expect(text).toContain('backups are deleted within 14 days, and server logs after about 14 days.');
+      expect(text).toContain('a coded mark of the deletion, so that if we restore a backup, we can delete the account again.');
+      expect(text).toContain('href="https://myaccount.google.com/connections"');
+    }
   });
 
   it('says what Ring and Google require', async () => {
@@ -77,6 +109,7 @@ describe('public pages', () => {
       const res = await request(site({})).get(path).expect(404);
       expect(res.text).toContain('not published yet');
       expect(res.text).not.toMatch(/[[\]]|\{\{/);
+      for (const other of PATHS) expect(res.text).not.toContain(`href="${other}"`);
     }
   });
 
@@ -94,9 +127,11 @@ describe('public pages', () => {
     for (const path of ['/privacy', '/terms', '/support']) expect(start).toContain(`href="${path}"`);
     const { nonce, time } = linkParams({ accountId: 'ava1.test', email: 'a@everkeep.test' });
     const res = await request(app).get('/ring/link').query({ nonce, time }).expect(200);
-    expect(res.text).toContain(
+    const agreement = res.text.indexOf(
       'By linking, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.',
     );
+    expect(agreement).toBeGreaterThan(0);
+    expect(agreement).toBeLessThan(res.text.indexOf('Finish linking</span>'));
   });
 });
 
@@ -134,6 +169,7 @@ function markdown(page: PublicPage): string {
     fill(value, blanks)
       .replace(/\[email:(\w+)\]/g, '`$1@[domain]`')
       .replace(/\[page:([\w-]+)\|([^\]]+)\]/g, '[$2](./$1.md)')
+      .replace(/\[app:[^|]+\|([^\]]+)\]/g, '$1')
       .replace(/\[link:([^|]+)\|([^\]]+)\]/g, '[$2]($1)');
   const list = (items: string[]) => items.map((item) => `- ${text(item)}`).join('\n');
   return [

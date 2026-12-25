@@ -49,14 +49,14 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
       res,
       200,
       'Finish linking Ring',
-      `<p>Confirm that you want to connect your Ring account to Everkeep.</p>
-<p>Everkeep cannot save video from a camera with video encryption turned on. If you already pay for such a camera, you can cancel in the Ring app under Ring My Apps.</p>
+      `<p>Next, you connect your Google Drive. Then new clips save themselves.</p>
+<p class="sub">By linking, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
 <form method="post" action="/api/link">
 <input type="hidden" name="nonce" value="${escapeHtml(nonce)}">
 <input type="hidden" name="time" value="${escapeHtml(time)}">
 <button class="btn" type="submit"><span>Finish linking</span></button>
 </form>
-<p class="sub">By linking, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>`,
+<p class="sub">Everkeep cannot save video from a camera with video encryption turned on. If you already pay for such a camera, you can cancel in the Ring app under Ring My Apps.</p>`,
     );
   });
 

@@ -1,6 +1,6 @@
 # Design Board 006: Ring Appstore Conversion Pack v2, Certification Kit & Production Motion CSS
 
-- **Status:** All five listing frames are ready for review. Frames 2 and 4 show the merged app (`main` at `0921a6c`). The checks before submission are in section 6
+- **Status:** Frames 1, 3, 4 and 5 are ready for review. **Do not submit frame 2 yet:** the app now shows clip pictures, and the ones in this frame are samples. Frames 2 and 4 show the app with the first-week changes (`5515060`). The checks before submission are in section 6
 - **Owner:** Product & Design Lead
 - **Last Updated:** 2026-12-25
 - **Builds on:** [Board 002](002-visual-design-board-pine-v4.md) (Pine v4 Aurora), [Board 003](003-app-states-identity-and-video.md) (Drive-only fallback & video storyboard), [Board 004](004-design-kit-emails-search-and-public-pages.md) (`tokens.css` & `components.css`), [Board 005](005-incidents-auth-settings-and-companion.md) (`templates.css`)
@@ -38,16 +38,16 @@ One set, in store order. Frame 1 is also the main image.
 | Frame | File (`1024×1024`, `< 2 MB`) | Headline | Picture | Status |
 |---|---|---|---|---|
 | **1 + main image** | [`1-plain-mp4.png`](pine-v4-cert-pack/png/1-plain-mp4.png) | `Plain MP4s. Yours to keep.` | Drawn list. The file names are the ones the app wrote in the capture run | Ready for review. Still to check: file names in a real Drive save |
-| **2** | [`2-saves-itself.png`](pine-v4-cert-pack/png/2-saves-itself.png) | `Saves itself.` | Real Clips page: 153 clips, text list | Ready for review |
+| **2** | [`2-saves-itself.png`](pine-v4-cert-pack/png/2-saves-itself.png) | `Saves itself.` | Real Clips page: 153 clips, with clip pictures marked SAMPLE | **Do not submit yet.** Layout is ready. Needs pictures from our own test cameras |
 | **3** | [`3-past-180-days.png`](pine-v4-cert-pack/png/3-past-180-days.png) | `Keep past 180 days.` | Drawn line at 180 days. No ages, no counts | Ready for review |
 | **4** | [`4-whole-case.png`](pine-v4-cert-pack/png/4-whole-case.png) | `One tap. Whole case.` | Real incident page: download buttons and camera timeline | Ready for review |
 | **5** | [`5-price.png`](pine-v4-cert-pack/png/5-price.png) | `$2.99` | Price, `Cancel any time. Keep your files.` | Ready for review. Still to check: the price Ring approved |
 
 **Why this order:** lead with what the customer owns, show that it works alone, then the 180-day reason, the case download, and the price. This is our judgement, not a tested result.
 
-**Where frames 2 and 4 come from:** [`capture-app.mjs`](pine-v4-cert-pack/capture-app.mjs) runs the real app code, sends it Ring-shaped events and photographs the pages. Ring and Google are stand-ins, so the household is sample data. [`source.json`](pine-v4-cert-pack/captures/source.json) lists the app commit used (`main` at `0921a6c`). Capture both frames again if those pages change, for example if thumbnails ship.
+**Where frames 2 and 4 come from:** [`capture-app.mjs`](pine-v4-cert-pack/capture-app.mjs) runs the real app code, sends it Ring-shaped events and photographs the pages. Ring and Google are stand-ins, so the household is sample data. [`source.json`](pine-v4-cert-pack/captures/source.json) lists the app commit used (`5515060`, on the first-week branch) and whether the clip pictures are samples. Capture both frames again if those pages change.
 
-**Ring's watermark:** no frame shows a clip picture now. If thumbnails ship, use clips from our own test camera with Ring's watermark left in place.
+**Ring's watermark:** real clip pictures carry it, and our sample photos do not. So each sample is marked SAMPLE, and `check.mjs` fails if the sheet calls frame 2 ready while it uses them. To finish frame 2, put 320 × 180 stills from our own test cameras in a folder (file names start with `front`, `drive` or `garage`), leave Ring's watermark in place, and run `node capture-app.mjs <app checkout> --pictures <folder>`, then build, render and check.
 
 **After launch:** Ring shows one listing to everyone, so we cannot split visitors. To try another order, change the listing once and compare link rates before and after. Season and store placement also change the numbers, so treat the result as a hint.
 
@@ -112,11 +112,12 @@ Standalone strict-CSP stylesheet, built on the design kit class names, at [`docs
 **Verified locally:**
 - `capture-app.mjs`, `build.mjs` and `render.mjs` ran without cut-off warnings. All 11 PNGs were looked at by eye and copied to `C:\Users\Bharat\OpenBot\Shared\design-boards\pine-v4-cert-pack\`.
 - `check.mjs` passes: size of all 7 store PNGs, no PC or NAS wording in the five listing frames, no clip ages, old counts or code strings, Ring's character limits and naming rule for the portal text, printed character counts, and the reduced-motion and strict-CSP checks for `motion-app.css`. It cannot read words inside the captures, so those were checked by eye.
-- `npm run check` (178 tests, with #24 and #26 both merged) passes and `npm audit` reports 0 vulnerabilities.
+- `npm run check` (246 tests, with the first-week changes) passes and `npm audit` reports 0 vulnerabilities.
 
 **Still unchecked before public launch:**
 - Frame 1: the file names against a real Drive save made by the deployed app.
 - Frame 5: `$2.99` against the billing plan Ring approves.
+- Frame 2 with pictures from our own test cameras, Ring's watermark included.
 - Frames 2 and 4 against the deployed app (see the checklist in `docs/CERTIFICATION_SUBMISSION_PACK.md`, section 5).
 - Real iPhone / Android Ring Appstore live preview once Ring Developer Portal record is created.
 - Filling bracketed legal/domain placeholders (`[Company legal name]`, `[Postal address]`, `[domain]`, `[Effective date]`) once Founder completes setup (`docs/CONNECTORS_AND_INFRA.md`).

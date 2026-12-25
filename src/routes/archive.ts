@@ -19,6 +19,7 @@ import type {
   Stores,
 } from '../store/types.js';
 import { dateAndTime, intersect, timeRanges } from '../time.js';
+import { isPaid, nextStep } from '../ui/nextStep.js';
 import { auroraBannerSvg } from '../ui/pine.js';
 import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
 import { readLiveStatus } from './ui.js';
@@ -37,6 +38,7 @@ export interface ArchiveRouterDeps {
 
 /** Ring keeps videos for at most this long. */
 export const RING_KEEPS_MS = 180 * 24 * 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
 const PAGE_SIZE = 50;
 
 const TYPES = {
@@ -191,7 +193,10 @@ export function archiveRouter(deps: ArchiveRouterDeps): Router {
 
   function filters(params: Record<string, string>, cameras: CameraRecord[], older: boolean) {
     const shows = Object.entries(SHOWS).filter(([value]) => value !== 'pc' || deps.pc);
-    return `<form class="panel filter-bar" method="get" action="/clips">
+    // Closed until it is needed, so the newest clip is on the first screen.
+    return `<details class="panel search"${Object.keys(params).some((name) => name !== 'view' && name !== 'after') ? ' open' : ''}>
+<summary>Search clips</summary>
+<form class="filter-bar" method="get" action="/clips">
 ${older ? '<input type="hidden" name="view" value="older">' : ''}
 ${select(
   'camera',
@@ -207,7 +212,8 @@ ${input('fromTime', 'From time', 'time', params.fromTime)}
 ${input('to', 'To', 'date', params.to)}
 ${input('toTime', 'To time', 'time', params.toTime)}
 <div class="row"><button class="btn sm" type="submit"><span>Search</span></button> <a class="btn soft sm" href="/clips"><span>Clear</span></a></div>
-</form>`;
+</form>
+</details>`;
   }
 
   /** The picture comes from Ring when the page is opened. We never keep one. */
@@ -216,6 +222,32 @@ ${input('toTime', 'To time', 'time', params.toTime)}
       ? `<img src="/clips/${encodeURIComponent(clip.id)}/picture.jpg" alt="" width="96" height="54" loading="lazy" decoding="async">`
       : '';
     return `<span class="thumb">${picture}${clipTick(clip.status)}</span>`;
+  }
+
+  const driveUrl = (fileId: string) =>
+    `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`;
+
+  /** Paid cameras that are offline right now. Only those cost the customer clips. */
+  async function offlineNotice(
+    offline: CameraRecord[],
+    accountIds: string[],
+    timeZone: string,
+  ): Promise<string> {
+    if (offline.length === 0) return '';
+    const gaps = (
+      await Promise.all(accountIds.map((id) => stores.archive.gaps(id, now(), now() + 1)))
+    ).flat();
+    const today = dateAndTime(now(), timeZone).date;
+    const lines = offline.map((camera) => {
+      const gap = gaps.find(
+        ({ accountId, deviceId, endedAt }) =>
+          accountId === camera.accountId && deviceId === camera.deviceId && endedAt === undefined,
+      );
+      if (!gap) return `<strong>${escapeHtml(camera.name)} is offline</strong>`;
+      const { date } = dateAndTime(gap.startedAt, timeZone);
+      return `<strong>${escapeHtml(camera.name)} is offline ${gapTimes(gap, timeZone)}${date === today ? '' : `, ${date}`}</strong>`;
+    });
+    return `<aside class="notice warn">${lines.join('')}<p>${lines.length === 1 ? 'It records nothing until it is back. Check its' : 'They record nothing until they are back. Check their'} power and Wi-Fi.</p></aside>`;
   }
 
   function line(item: ArchiveItem, cameras: Map<string, CameraRecord>, timeZone: string): string {
@@ -230,7 +262,7 @@ ${input('toTime', 'To time', 'time', params.toTime)}
     const files = clip.saved?.fileIds ?? [];
     const links = files.map((id, index) => {
       const part = files.length > 1 ? ` part ${index + 1}` : '';
-      return ` <a href="https://drive.google.com/file/d/${encodeURIComponent(id)}/view">Open${part} in Google Drive</a>`;
+      return ` <a href="${driveUrl(id)}">Open${part} in Google Drive</a>`;
     });
     return `<li class="clip-row" data-clip="${escapeHtml(clip.id)}" data-status="${clip.status}">${thumb(clip, camera)}<div class="grow">${dateAndTime(item.time, timeZone).time} ${clipType(clip)}, ${name}${
       module ? ` (${escapeHtml(module)})` : ''
@@ -280,9 +312,8 @@ ${input('toTime', 'To time', 'time', params.toTime)}
       return;
     }
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
-    const accountIds = (await stores.connections.listByUser(user.id)).map(
-      (connection) => connection.accountId,
-    );
+    const connections = await stores.connections.listByUser(user.id);
+    const accountIds = connections.map(({ accountId }) => accountId);
     const cameras = await stores.cameras.list(accountIds);
     const params = Object.fromEntries(
       Object.entries(req.query).filter((entry): entry is [string, string] => {
@@ -305,6 +336,15 @@ ${input('toTime', 'To time', 'time', params.toTime)}
       accountIds,
       now(),
     );
+    const billing = new Map(
+      await Promise.all(
+        accountIds.map(async (id) => [id, await stores.billing.get(id)] as const),
+      ),
+    );
+    const present = cameras.filter((camera) => !camera.removedAt);
+    const paid = (camera: CameraRecord) => isPaid(camera, billing.get(camera.accountId), now());
+    const savable = present.filter((camera) => camera.encrypted !== true && paid(camera));
+    const offline = savable.filter((camera) => camera.online === false);
 
     // One more than a page, to know whether there is another one.
     const found = await stores.archive.search({
@@ -329,7 +369,7 @@ ${input('toTime', 'To time', 'time', params.toTime)}
       list.push(
         Object.keys(params).length > 0
           ? '<div class="panel"><p>Nothing found.</p></div>'
-          : '<div class="panel"><p>No clips yet. The next motion or doorbell clip will show up here.</p><p class="sub">Linking worked. A doorbell press tests it.</p></div>',
+          : '<div class="panel"><p>No clips yet.</p></div>',
       );
     }
     const next =
@@ -339,15 +379,32 @@ ${input('toTime', 'To time', 'time', params.toTime)}
           )}">Earlier</a></p>`
         : '';
     const number = (value: number) => value.toLocaleString('en-US');
-    const warn = (text: string) =>
-      `<span class="pill warn"><span class="beat" aria-hidden="true"></span><span>${text}</span></span>`;
-    const statusPill = liveStatus.live
-      ? `<span class="pill live"><span class="beat" aria-hidden="true"></span><span>${liveStatus.copying > 0 ? 'Copying new clip' : 'Saving new clips'}</span></span>`
-      : liveStatus.driveStatus === 'needs_reconnect'
-        ? warn('Google Drive signed out · Reconnect today')
-        : liveStatus.driveFull && liveStatus.planActive
-          ? warn('Google Drive is full · Free up space today')
-          : warn('Saving is paused');
+
+    // The newest saved clip, and whether Ring has told us about anything after it.
+    const [lastKept] = await stores.archive.search({ accountIds, show: 'kept', limit: 1 });
+    const [latest] = await stores.archive.search({ accountIds, limit: 1 });
+    const lastClip = lastKept?.clip;
+    const lastFile = lastClip?.saved?.fileIds[0];
+    const lastSeen = lastClip && dateAndTime(lastClip.eventTime, timeZone);
+    const step = nextStep({
+      ...liveStatus,
+      planEnded:
+        !liveStatus.planActive && liveStatus.paidThrough !== undefined
+          ? dateAndTime(liveStatus.paidThrough, timeZone).date
+          : undefined,
+      ringSignedOut: connections.some(({ status }) => status === 'needs_relink'),
+      nothingToSave: savable.length === 0,
+      noCameras: present.length === 0,
+      allOffline: offline.length > 0 && offline.length === savable.length,
+      last: lastClip &&
+        lastSeen && {
+          label: `${cameras.find(({ deviceId }) => deviceId === lastClip.deviceId)?.name ?? lastClip.deviceName ?? 'Camera'}, ${lastSeen.date}, ${lastSeen.time}`,
+          url: lastFile && driveUrl(lastFile),
+          recent: lastClip.eventTime > now() - DAY_MS,
+          newest: latest?.clip?.id === lastClip.id,
+        },
+    });
+    const statusPill = `<span class="pill ${step.live ? 'live' : 'warn'}"><span class="beat" aria-hidden="true"></span><span>${escapeHtml(step.status)}</span></span>`;
 
     const destPills = [
       liveStatus.driveStatus !== 'active'
@@ -365,24 +422,11 @@ ${input('toTime', 'To time', 'time', params.toTime)}
       .join('');
 
     // Conditional uncovered-camera nudge (only when saving works, never for encrypted/unknown devices).
-    const uncoveredCameras: string[] = [];
-    if (liveStatus.live) {
-      for (const accountId of accountIds) {
-        const billing = await stores.billing.get(accountId);
-        const activeCoverage = (billing?.coverage ?? []).filter((e) => e.expiresAt > now());
-        for (const cam of cameras) {
-          if (cam.accountId !== accountId || cam.removedAt || !cam.isCamera || cam.encrypted !== false) {
-            continue;
-          }
-          const covered = activeCoverage.some(
-            (e) =>
-              e.deviceIds.includes(cam.deviceId) ||
-              (cam.locationId !== undefined && e.locationIds.includes(cam.locationId)),
-          );
-          if (!covered) uncoveredCameras.push(cam.name);
-        }
-      }
-    }
+    const uncoveredCameras = step.live
+      ? present
+          .filter((camera) => camera.isCamera && camera.encrypted === false && !paid(camera))
+          .map((camera) => camera.name)
+      : [];
     const nudgeHtml =
       uncoveredCameras.length > 0
         ? `<aside class="nudge" data-coverage-nudge data-coverage-key="${escapeHtml(uncoveredCameras.join(','))}">
@@ -397,18 +441,31 @@ ${input('toTime', 'To time', 'time', params.toTime)}
 </aside>`
         : '';
 
-    const hero = `class="vault m-live${liveStatus.live ? ' is-live' : ''}" data-state="${liveStatus.live && liveStatus.copying > 0 ? 'copying' : 'idle'}">
+    const older = counts.older
+      ? `<a class="pill" href="/clips?view=older">${number(counts.older)} past 180 days</a>`
+      : '';
+    const words = step.headline
+      ? `<p class="headline">${escapeHtml(step.headline)}</p>`
+      : `<div class="num">${number(counts.kept)}</div>
+    <p class="what">${counts.kept === 1 ? 'clip' : 'clips'} kept.${step.live && counts.copying ? ` ${number(counts.copying)} not copied yet.` : ''}</p>`;
+    const action = step.action
+      ? `<a class="btn gold" href="${escapeHtml(step.action.href)}"><span>${escapeHtml(step.action.label)}</span></a>`
+      : '';
+    const hero = `class="vault m-live${step.live ? ' is-live' : ''}${step.first ? ' m-first' : ''}" data-state="${step.live && liveStatus.copying > 0 ? 'copying' : 'idle'}" data-kept="${counts.kept}">
   ${auroraBannerSvg(960, 220, 'cl')}
-  <div class="pills">${statusPill}${destPills}<a class="pill" href="/clips?view=older">${number(counts.older)} past 180 days</a></div>
+  <div class="pills">${statusPill}${destPills}${older}</div>
   <div>
-    <div class="num">${number(counts.kept)}</div>
-    <p class="what">${counts.kept === 1 ? 'clip' : 'clips'} kept.${counts.copying ? ` ${number(counts.copying)} not copied yet.` : ''}</p>
+    ${words}
+    ${step.detail ? `<p class="sub">${escapeHtml(step.detail)}</p>` : ''}
+    ${action}
   </div>
 </section>`;
-    // An open page swaps these three parts, so its version is made from every word in them.
+    const offlineHtml = await offlineNotice(offline, accountIds, timeZone);
+    const notice = `<div data-live-notice${offlineHtml ? '' : ' hidden'}>${offlineHtml}</div>`;
+    // An open page swaps these parts, so its version is made from every word in them.
     const offer = `<div data-live-offer${nudgeHtml ? '' : ' hidden'}>${nudgeHtml}</div>`;
     const clips = `<div class="stack" data-live-list>${list.join('')}${next}</div>`;
-    const version = createHash('sha256').update(hero + offer + clips).digest('base64url');
+    const version = createHash('sha256').update(hero + notice + offer + clips).digest('base64url');
     if (req.get('Everkeep-Version') === version) {
       res.status(204).end();
       return;
@@ -419,8 +476,10 @@ ${input('toTime', 'To time', 'time', params.toTime)}
       200,
       search.older ? 'Past 180 days' : 'Clips',
       `<section data-live-poll data-version="${version}" ${hero}
+<p class="sr-only" role="status" data-live-said></p>
+${notice}
 ${offer}
-${filters(params, cameras, search.older)}
+${items.length > 0 || Object.keys(params).length > 0 ? filters(params, cameras, search.older) : ''}
 ${clips}
 <p class="sub"><a href="/incidents">Incidents</a> · <a href="/ring/linked">Your cameras</a></p>`,
       { nav: 'clips' },

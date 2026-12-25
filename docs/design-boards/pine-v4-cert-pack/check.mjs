@@ -56,6 +56,10 @@ for (const frame of STORE_FRAMES) {
   check(`believable and plain ${frame}`, hit === undefined, hit);
 }
 
+// 2d. Sample clip pictures have no Ring watermark, so the sheet must hold frame 2 back until they are replaced
+const { pictures } = JSON.parse(readFileSync(join(here, 'captures', 'source.json'), 'utf8'));
+check('frame 2 is held back while its pictures are samples', pictures === 'test cameras' || readFileSync(join(here, 'html', 'listing-sheet.html'), 'utf8').includes('Do not submit yet. Needs our own camera pictures'));
+
 // 2c. The captures hold real saves, so the drawn file list is not empty and shows no future day
 const savedFiles = JSON.parse(readFileSync(join(here, 'captures', 'drive-files.json'), 'utf8'));
 const today = new Date().toISOString().slice(0, 10);

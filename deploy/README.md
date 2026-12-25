@@ -53,7 +53,7 @@ All in the `Terminal`.
 | Change a setting | Edit [`/everkeep/settings`](https://us-east-1.console.aws.amazon.com/systems-manager/parameters/everkeep/settings/description?region=us-east-1), then release |
 | Check Ring | `cd /opt/everkeep/deploy && sudo docker compose exec app node dist/ops/smokeRing.js` |
 | Back up now | `cd /opt/everkeep/deploy && sudo docker compose exec app node dist/ops/db.js backup` |
-| Read the logs | [CloudWatch, `everkeep`](https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#logsV2:log-groups/log-group/everkeep) (kept 14 days) |
+| Read the logs | [CloudWatch, `everkeep`](https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#logsV2:log-groups/log-group/everkeep) (kept 14 days). `app/` is Everkeep, `caddy/` is the web server. The server keeps no copy, so `docker compose logs` shows nothing |
 
 A release backs up the database, waits for a clip on its way to be saved, and starts the new version. If that does not start, the version and settings from before come back by themselves. Requests wait for a moment meanwhile, and Ring repeats any webhook that was missed.
 
@@ -102,4 +102,4 @@ sudo chown -R 1000:1000 /srv/everkeep/backups
 
 ## Deleted data and the 14 days
 
-The privacy page promises that deleted customers are gone from backups within 14 days. Copies on the server are deleted after 13 days, the bucket's after 12 plus up to a day. The deletion records go at the same time. **Do not add** disk snapshots, AWS Backup or bucket versions: they would keep the database for longer.
+The privacy page promises that deleted customers are gone from backups within 14 days. Copies on the server are deleted after 13 days, the bucket's after 12 plus up to a day. The deletion records go at the same time. All logs go to CloudWatch only, which drops them after 14 days, sometimes up to 3 days later. **Do not add** disk snapshots, AWS Backup or bucket versions: they would keep the database for longer.

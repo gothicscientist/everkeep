@@ -236,7 +236,7 @@ export function compose(deps: ComposeDeps) {
     logger,
   });
   routers.push(ringWebhookRouter({ hmacKey: ring.hmacKey, queue }));
-  routers.push(publicPagesRouter({ company: deps.company, pc: companion !== undefined }));
+  routers.push(publicPagesRouter({ company: deps.company, pc: companion !== undefined, app: true }));
 
   const alerts = createAlertEngine({
     stores,
