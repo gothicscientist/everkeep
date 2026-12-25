@@ -1,5 +1,6 @@
 /** The searchable archive: every clip, and every time a camera was offline. */
 import { Router } from 'express';
+import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml } from '../html.js';
 import type { Sessions } from '../session.js';
 import type {
@@ -13,11 +14,14 @@ import type {
   Stores,
 } from '../store/types.js';
 import { dateAndTime, intersect, timeRanges } from '../time.js';
+import { auroraBannerSvg } from '../ui/pine.js';
 import { DEFAULT_TIME_ZONE, send } from './account.js';
+import { readLiveStatus } from './ui.js';
 
 export interface ArchiveRouterDeps {
   sessions: Sessions;
   stores: Stores;
+  drive?: DriveDestination;
   /** The PC and NAS program is switched on. */
   pc: boolean;
   now?: () => number;
@@ -161,7 +165,7 @@ export function archiveRouter(deps: ArchiveRouterDeps): Router {
 
   function filters(params: Record<string, string>, cameras: CameraRecord[], older: boolean) {
     const shows = Object.entries(SHOWS).filter(([value]) => value !== 'pc' || deps.pc);
-    return `<form method="get" action="/clips">
+    return `<form class="panel filter-bar" method="get" action="/clips">
 ${older ? '<input type="hidden" name="view" value="older">' : ''}
 ${select(
   'camera',
@@ -176,7 +180,7 @@ ${input('from', 'From', 'date', params.from)}
 ${input('fromTime', 'From time', 'time', params.fromTime)}
 ${input('to', 'To', 'date', params.to)}
 ${input('toTime', 'To time', 'time', params.toTime)}
-<button type="submit">Search</button> <a href="/clips">Clear</a>
+<div class="row"><button class="btn sm" type="submit"><span>Search</span></button> <a class="btn soft sm" href="/clips"><span>Clear</span></a></div>
 </form>`;
   }
 
@@ -242,32 +246,99 @@ ${input('toTime', 'To time', 'time', params.toTime)}
     const byId = new Map(cameras.map((camera) => [camera.deviceId, camera]));
     const list = [...days].map(
       ([date, group]) =>
-        `<h2>${date}</h2><ul>${group.map((item) => line(item, byId, timeZone)).join('')}</ul>`,
+        `<section class="stack-sm"><h2>${date}</h2><ul class="rows">${group.map((item) => line(item, byId, timeZone)).join('')}</ul></section>`,
     );
     if (list.length === 0) {
       list.push(
         Object.keys(params).length > 0
-          ? '<p>Nothing found.</p>'
-          : '<p>No clips yet. The next motion or doorbell clip will show up here.</p>',
+          ? '<div class="panel"><p>Nothing found.</p></div>'
+          : '<div class="panel"><p>No clips yet. The next motion or doorbell clip will show up here.</p><p class="sub">Linking worked. A doorbell press tests it.</p></div>',
       );
     }
     const next =
       found.length > PAGE_SIZE
-        ? `<p><a href="/clips?${escapeHtml(
+        ? `<p><a class="pager" href="/clips?${escapeHtml(
             new URLSearchParams({ ...params, after: cursorText(items.at(-1)!) }).toString(),
           )}">Earlier</a></p>`
         : '';
     const number = (value: number) => value.toLocaleString('en-US');
+    const liveStatus = await readLiveStatus(
+      { stores, drive: deps.drive, pc: deps.pc },
+      accountIds,
+      now(),
+    );
+    const statusPill = liveStatus.live
+      ? `<span class="pill live"><span class="beat" aria-hidden="true"></span><span>${liveStatus.copying > 0 ? 'Copying new clip' : 'Saving new clips'}</span></span>`
+      : liveStatus.driveStatus === 'needs_reconnect'
+        ? '<span class="pill warn"><span class="beat" aria-hidden="true"></span><span>Google Drive signed out · Reconnect today</span></span>'
+        : '<span class="pill warn"><span class="beat" aria-hidden="true"></span><span>Saving is paused</span></span>';
+
+    const destPills = [
+      liveStatus.driveStatus === 'active'
+        ? '<span class="pill"><span class="tick" aria-hidden="true">✓</span>Google Drive</span>'
+        : '',
+      deps.pc && liveStatus.pcPaired > 0
+        ? '<span class="pill"><span class="tick" aria-hidden="true">✓</span>PC or NAS</span>'
+        : '',
+    ]
+      .filter(Boolean)
+      .join('');
+
+    // Conditional uncovered-camera nudge (only when saving works, never for encrypted/unknown devices).
+    const uncoveredCameras: string[] = [];
+    if (liveStatus.live) {
+      for (const accountId of accountIds) {
+        const billing = await stores.billing.get(accountId);
+        const activeCoverage = (billing?.coverage ?? []).filter((e) => e.expiresAt > now());
+        for (const cam of cameras) {
+          if (cam.accountId !== accountId || cam.removedAt || !cam.isCamera || cam.encrypted !== false) {
+            continue;
+          }
+          const covered = activeCoverage.some(
+            (e) =>
+              e.deviceIds.includes(cam.deviceId) ||
+              (cam.locationId !== undefined && e.locationIds.includes(cam.locationId)),
+          );
+          if (!covered) uncoveredCameras.push(cam.name);
+        }
+      }
+    }
+    const nudgeHtml =
+      uncoveredCameras.length > 0
+        ? `<aside class="nudge" data-coverage-nudge data-coverage-key="${escapeHtml(uncoveredCameras.join(','))}">
+  <div class="stack-sm">
+    <strong>${uncoveredCameras.length} ${uncoveredCameras.length === 1 ? 'camera is' : 'cameras are'} not backed up yet</strong>
+    <p class="sub">${escapeHtml(uncoveredCameras.join(', '))} · $2.99 each per month in Ring My Apps.</p>
+  </div>
+  <div class="row">
+    <a class="btn gold sm" href="/ring/linked"><span>Review cameras</span></a>
+    <button class="btn soft sm" type="button" data-dismiss-nudge><span>Dismiss</span></button>
+  </div>
+</aside>`
+        : '';
+
+    const hero = `<section class="vault m-live${liveStatus.live ? ' is-live' : ''}" data-live-poll data-state="${liveStatus.copying > 0 ? 'copying' : 'idle'}">
+  ${auroraBannerSvg(960, 220, 'cl')}
+  <div class="spread">
+    <div class="pills">${statusPill}${destPills}</div>
+    <a class="pill" href="/clips?view=older">${number(counts.older)} past 180 days</a>
+  </div>
+  <div>
+    <div class="num">${number(counts.kept)}</div>
+    <p class="what">${number(counts.kept)} clips kept.${counts.copying ? ` ${number(counts.copying)} not copied yet.` : ''}</p>
+  </div>
+</section>`;
+
     send(
       res,
       200,
       search.older ? 'Past 180 days' : 'Clips',
-      `<p>${number(counts.kept)} clips kept. <a href="/clips?view=older">${number(counts.older)} past 180 days</a>.${
-        counts.copying ? ` ${number(counts.copying)} not copied yet.` : ''
-      }</p>
+      `${hero}
+${nudgeHtml}
 ${filters(params, cameras, search.older)}
 ${list.join('')}${next}
-<p><a href="/incidents">Incidents</a> · <a href="/ring/linked">Your cameras</a></p>`,
+<p class="sub"><a href="/incidents">Incidents</a> · <a href="/ring/linked">Your cameras</a></p>`,
+      { nav: 'clips' },
     );
   });
 

@@ -1,0 +1,185 @@
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { link, ORIGIN, setup } from './helpers/setup.js';
+
+const alice = { accountId: 'ava1.ring.account.alice', email: 'alice@example.com' };
+const NOW = Date.parse('2026-12-25T20:00:00Z');
+const DAY = 24 * 60 * 60_000;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const cookieOf = (res: request.Response) => res.headers['set-cookie']![0]!.split(';')[0]!;
+
+async function linked(companion = false) {
+  const context = setup({ companion });
+  const cookie = cookieOf(await link(context, alice));
+  context.fake.setDevices(alice.accountId, [
+    { id: 'd1', name: 'Front Door' },
+    { id: 'd2', name: 'Garage' },
+    { id: 'd3', name: 'Encrypted Shed', encrypted: true },
+  ]);
+  context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1'], expiresAt: NOW + 30 * DAY }]);
+  await context.maintain();
+  return { ...context, cookie };
+}
+
+async function connectDrive(context: Awaited<ReturnType<typeof linked>>) {
+  const res = await request(context.app)
+    .post('/api/drive/connect')
+    .set('Cookie', context.cookie)
+    .set('Origin', ORIGIN)
+    .type('form')
+    .send({ accountId: alice.accountId, timeZone: 'America/New_York' })
+    .expect(303);
+  const state = new URL(res.headers.location!).searchParams.get('state')!;
+  context.google.addCode('google-code');
+  await request(context.app)
+    .get('/api/drive/callback')
+    .set('Cookie', context.cookie)
+    .query({ state, code: 'google-code' })
+    .expect(303);
+}
+
+describe('Pine v4 Aurora static assets and strict CSP', () => {
+  it('serves allowlisted CSS, motion.css, JS and fonts, and blocks traversal', async () => {
+    const context = setup();
+    const css = await request(context.app).get('/assets/pine-v4.css').expect(200);
+    expect(css.headers['content-type']).toContain('text/css');
+    expect(css.text).toContain('--pine-950');
+
+    const motion = await request(context.app).get('/assets/motion.css').expect(200);
+    expect(motion.text).toContain('prefers-reduced-motion: reduce');
+    expect(motion.text).toContain('.is-live');
+
+    const js = await request(context.app).get('/assets/app.js').expect(200);
+    expect(js.headers['content-type']).toContain('text/javascript');
+
+    const font = await request(context.app)
+      .get('/assets/fonts/BricolageGrotesque_700Bold.ttf')
+      .expect(200);
+    expect(font.headers['content-type']).toContain('font/ttf');
+
+    await request(context.app).get('/assets/../package.json').expect(404);
+    await request(context.app).get('/assets/unknown.css').expect(404);
+  });
+
+  it('enforces strict CSP without unsafe-inline and renders zero inline styles', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+
+    for (const path of [
+      '/clips',
+      '/incidents',
+      '/activity',
+      '/settings',
+      '/alerts',
+      '/help',
+      '/how-it-works',
+      '/onboarding',
+      '/ring/linked',
+      '/account/delete',
+    ]) {
+      const res = await request(context.app).get(path).set('Cookie', context.cookie).expect(200);
+      const csp = res.headers['content-security-policy'] ?? '';
+      expect(csp, path).toContain("style-src 'self'");
+      expect(csp, path).toContain("script-src 'self'");
+      expect(csp, path).not.toContain('unsafe-inline');
+      expect(res.text, path).not.toMatch(/\sstyle="/i);
+      expect(res.text, path).toContain('/assets/pine-v4.css');
+      expect(res.text, path).toContain('/assets/motion.css');
+    }
+  });
+});
+
+describe('Pine v4 Aurora live state, billing wording and Drive-only compliance', () => {
+  it('turns aurora .is-live on only when saving actually works, and shows coverage nudge for non-encrypted cameras only', async () => {
+    const context = await linked(false);
+
+    // Before Drive is connected: aurora is OFF, status says paused, no nudge shown above problem.
+    const pausedStatus = await request(context.app)
+      .get('/api/status')
+      .set('Cookie', context.cookie)
+      .expect(200);
+    expect(pausedStatus.body.live).toBe(false);
+    const pausedClips = await request(context.app)
+      .get('/clips')
+      .set('Cookie', context.cookie)
+      .expect(200);
+    expect(pausedClips.text).toContain('Saving is paused');
+    expect(pausedClips.text).not.toContain('class="vault m-live is-live"');
+    expect(pausedClips.text).not.toContain('data-coverage-nudge');
+
+    // Connect Google Drive: aurora turns ON, live status says "Saving new clips", nudge names Garage only (not Encrypted Shed).
+    await connectDrive(context);
+    const liveStatus = await request(context.app)
+      .get('/api/status')
+      .set('Cookie', context.cookie)
+      .expect(200);
+    expect(liveStatus.body.live).toBe(true);
+    expect(liveStatus.body.planActive).toBe(true);
+    expect(liveStatus.body.driveStatus).toBe('active');
+
+    const liveClips = await request(context.app)
+      .get('/clips')
+      .set('Cookie', context.cookie)
+      .expect(200);
+    expect(liveClips.text).toContain('class="vault m-live is-live"');
+    expect(liveClips.text).toContain('Saving new clips');
+    expect(liveClips.text).toContain('data-coverage-nudge');
+    expect(liveClips.text).toContain('Garage · $2.99 each per month');
+    expect(liveClips.text).not.toContain('Encrypted Shed · $2.99');
+  });
+
+  it('shows "Paid through" (never "Renews") in Settings, and stays strictly Drive-only when PC/NAS is off', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+
+    const settings = await request(context.app)
+      .get('/settings')
+      .set('Cookie', context.cookie)
+      .expect(200);
+    expect(settings.text).toContain('Automatic backup');
+    expect(settings.text).toContain('Paid through');
+    expect(settings.text).not.toMatch(/\bRenews\b/i);
+    expect(settings.text).toContain('Clips are saved without sound.');
+    expect(settings.text).toContain('Cancel in Ring My Apps');
+
+    // Drive-only guard (DEC-005 & Board 003 §9): zero PC or NAS mentions across all pages when companion=false.
+    for (const path of [
+      '/clips',
+      '/activity',
+      '/settings',
+      '/alerts',
+      '/help',
+      '/how-it-works',
+      '/onboarding',
+      '/account/delete',
+    ]) {
+      const res = await request(context.app).get(path).set('Cookie', context.cookie).expect(200);
+      expect(res.text, `${path} should not mention PC/NAS in Drive-only mode`).not.toMatch(
+        /\bPC\b|\bNAS\b/i,
+      );
+      // Zero gamification or prohibited legal wording.
+      expect(res.text.toLowerCase(), path).not.toMatch(
+        /streak|wood ring|tree growth|court-ready|tamper-proof|evidence-grade/,
+      );
+    }
+  });
+
+  it('requires authentication on all everyday screens and /api/status', async () => {
+    const context = setup();
+    for (const path of ['/settings', '/activity', '/alerts', '/help', '/onboarding', '/api/status']) {
+      await request(context.app).get(path).expect(401);
+    }
+    // Public landing page and /how-it-works work without sign-in.
+    const home = await request(context.app).get('/').expect(200);
+    expect(home.text).toContain('Own your Ring footage');
+    await request(context.app).get('/how-it-works').expect(200);
+  });
+});

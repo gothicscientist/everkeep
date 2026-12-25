@@ -1,0 +1,62 @@
+/**
+ * Allowlisted static asset router for Pine v4 Aurora CSS, motion.css,
+ * progressive enhancement JS, and bundled OFL fonts. Zero path traversal.
+ */
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Router } from 'express';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+const ALLOWLIST: Record<string, { file: string; type: string }> = {
+  '/assets/pine-v4.css': {
+    file: resolve(ROOT, 'assets', 'ui', 'pine-v4.css'),
+    type: 'text/css; charset=utf-8',
+  },
+  '/assets/motion.css': {
+    file: resolve(ROOT, 'assets', 'ui', 'motion.css'),
+    type: 'text/css; charset=utf-8',
+  },
+  '/assets/app.js': {
+    file: resolve(ROOT, 'assets', 'ui', 'app.js'),
+    type: 'text/javascript; charset=utf-8',
+  },
+  '/assets/fonts/BricolageGrotesque_700Bold.ttf': {
+    file: resolve(ROOT, 'assets', 'fonts', 'BricolageGrotesque_700Bold.ttf'),
+    type: 'font/ttf',
+  },
+  '/assets/fonts/HankenGrotesk_400Regular.ttf': {
+    file: resolve(ROOT, 'assets', 'fonts', 'HankenGrotesk_400Regular.ttf'),
+    type: 'font/ttf',
+  },
+  '/assets/fonts/HankenGrotesk_600SemiBold.ttf': {
+    file: resolve(ROOT, 'assets', 'fonts', 'HankenGrotesk_600SemiBold.ttf'),
+    type: 'font/ttf',
+  },
+};
+
+export function assetsRouter(): Router {
+  const router = Router();
+  const cache = new Map<string, Buffer>();
+
+  for (const [routePath, entry] of Object.entries(ALLOWLIST)) {
+    router.get(routePath, (_req, res) => {
+      let body = cache.get(routePath);
+      if (!body) {
+        body = readFileSync(entry.file);
+        cache.set(routePath, body);
+      }
+      res
+        .status(200)
+        .set({
+          'Content-Type': entry.type,
+          'Cache-Control': 'public, max-age=3600',
+          'X-Content-Type-Options': 'nosniff',
+        })
+        .send(body);
+    });
+  }
+
+  return router;
+}

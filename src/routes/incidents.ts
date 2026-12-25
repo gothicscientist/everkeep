@@ -203,27 +203,30 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     const incidents = await stores.incidents.list(connections.map((c) => c.accountId));
     const list =
       incidents.length > 0
-        ? `<ul>${incidents
+        ? `<ul class="rows">${incidents
             .map((item) => {
               const updated = dateAndTime(item.updatedAt, timeZone);
-              return `<li><a href="/incidents/${encodeURIComponent(item.id)}">${escapeHtml(item.title)}</a> · updated ${updated.date}, ${updated.time}</li>`;
+              return `<li><span class="tick" aria-hidden="true">✓</span><div class="grow"><a href="/incidents/${encodeURIComponent(item.id)}">${escapeHtml(item.title)}</a></div><span class="muted">Updated ${updated.date}, ${updated.time}</span></li>`;
             })
             .join('')}</ul>`
-        : '<p>No incident folders yet. Create one to group clips, offline gaps and notes for sharing.</p>';
+        : '<div class="panel"><p>No incident folders yet. Create one to group clips, offline gaps and notes for sharing.</p></div>';
 
     res.set('Referrer-Policy', 'same-origin');
     send(
       res,
       200,
       'Incidents',
-      `<p>Group clips from multiple cameras, add your own notes or MP4s, and download a clear record in one tap.</p>
-<form method="post" action="/api/incidents">
-<p><label>Incident title <input name="title" maxlength="${MAX_TITLE_LEN}" required></label></p>
-<p><label>Notes <textarea name="note" rows="3" maxlength="${MAX_NOTE_LEN}"></textarea></label></p>
-<button type="submit">Create incident</button>
+      `<section class="panel">
+<p>Group clips from multiple cameras, add your own notes or MP4s, and download a clear record in one tap.</p>
+<form class="stack-sm" method="post" action="/api/incidents">
+<label>Incident title <input name="title" maxlength="${MAX_TITLE_LEN}" required></label>
+<label>Notes <textarea name="note" rows="3" maxlength="${MAX_NOTE_LEN}"></textarea></label>
+<div><button class="btn" type="submit"><span>Create incident</span></button></div>
 </form>
+</section>
 ${list}
-<p><a href="/clips">Clips</a> · <a href="/ring/linked">Your cameras</a></p>`,
+<p class="sub"><a href="/clips">Clips</a> · <a href="/ring/linked">Your cameras</a></p>`,
+      { nav: 'incidents' },
     );
   });
 
@@ -292,30 +295,69 @@ ${list}
 
     const entriesHtml =
       timeline.entries.length > 0
-        ? `<ul>${timeline.entries
+        ? `<ul class="rows">${timeline.entries
             .map((entry) => {
               if (entry.kind === 'gap') {
-                return `<li><strong>Offline gap:</strong> ${escapeHtml(entry.item.cameraName)} offline ${escapeHtml(gapTimes(entry.item.gap, timeZone))}</li>`;
+                return `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow"><strong>Offline gap:</strong> ${escapeHtml(entry.item.cameraName)} offline ${escapeHtml(gapTimes(entry.item.gap, timeZone))}</div></li>`;
               }
               if (entry.kind === 'manual') {
                 const { item } = entry;
                 const when = dateAndTime(item.eventTime, timeZone);
-                return `<li>${when.date}, ${when.time} · <strong>${escapeHtml(item.cameraName)}</strong> · <span>Added by you</span> · ${escapeHtml(item.manual.fileName)} · SHA-256 ${escapeHtml(item.manual.sha256.slice(0, 12))}…
-<form method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/manual/${encodeURIComponent(item.manual.id)}/remove"><button type="submit">Remove</button></form></li>`;
+                return `<li><span class="tick busy" aria-hidden="true">+</span><div class="grow">${when.date}, ${when.time} · <strong>${escapeHtml(item.cameraName)}</strong> · <span class="tag">Added by you</span> · ${escapeHtml(item.manual.fileName)} · SHA-256 ${escapeHtml(item.manual.sha256.slice(0, 12))}…</div>
+<form class="inline" method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/manual/${encodeURIComponent(item.manual.id)}/remove"><button class="btn soft sm" type="submit"><span>Remove</span></button></form></li>`;
               }
               const { item } = entry;
               const when = dateAndTime(item.eventTime, timeZone);
               const hash = item.files[0]?.sha256;
-              return `<li>${when.date}, ${when.time} · <strong>${escapeHtml(item.cameraName)}</strong> · ${escapeHtml(item.eventLabel)} · ${escapeHtml(item.statusLabel)}${hash ? ` · SHA-256 ${escapeHtml(hash.slice(0, 12))}…` : ''}
-<form method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/clips/${encodeURIComponent(item.clip.id)}/remove"><button type="submit">Remove</button></form></li>`;
+              return `<li><span class="tick ${item.clip.status === 'saved' ? '' : 'gap'}" aria-hidden="true">${item.clip.status === 'saved' ? '✓' : '!'}</span><div class="grow">${when.date}, ${when.time} · <strong>${escapeHtml(item.cameraName)}</strong> · ${escapeHtml(item.eventLabel)} · ${escapeHtml(item.statusLabel)}${hash ? ` · SHA-256 ${escapeHtml(hash.slice(0, 12))}…` : ''}</div>
+<form class="inline" method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/clips/${encodeURIComponent(item.clip.id)}/remove"><button class="btn soft sm" type="submit"><span>Remove</span></button></form></li>`;
             })
             .join('')}</ul>`
-        : '<p>No clips in this incident yet.</p>';
+        : '<div class="panel"><p>No clips in this incident yet.</p></div>';
+
+    // Visual multi-camera timeline bar (pure CSS classes, zero inline styles).
+    let laneBarHtml = '';
+    if (
+      timeline.cameras.length > 0 &&
+      timeline.windowStart !== undefined &&
+      timeline.windowEnd !== undefined
+    ) {
+      const span = Math.max(timeline.windowEnd - timeline.windowStart, 60_000);
+      const bucket = (fraction: number, min: number, max: number) =>
+        Math.max(min, Math.min(max, Math.round((fraction * 100) / 5) * 5));
+      const lanes = timeline.cameras
+        .map((lane) => {
+          const segs: string[] = [];
+          for (const g of timeline.gaps.filter((x) => x.cameraName === lane)) {
+            const l = bucket((g.gap.startedAt - timeline.windowStart!) / span, 0, 95);
+            const r = bucket(((g.gap.endedAt ?? timeline.windowEnd!) - timeline.windowStart!) / span, l + 5, 100);
+            segs.push(`<span class="lane-seg gap l-${l} w-${Math.max(5, r - l)}" title="Offline gap"></span>`);
+          }
+          for (const c of timeline.ringClips.filter((x) => x.cameraName === lane)) {
+            const l = bucket((c.eventTime - timeline.windowStart!) / span, 0, 95);
+            const w = bucket(((c.durationSec ?? 30) * 1000) / span, 5, 100 - l);
+            const cls = c.clip.status === 'saved' ? '' : ' unsaved';
+            segs.push(`<span class="lane-seg${cls} l-${l} w-${w}" title="${escapeHtml(c.eventLabel)}"></span>`);
+          }
+          for (const m of timeline.manualClips.filter((x) => x.cameraName === lane)) {
+            const l = bucket((m.eventTime - timeline.windowStart!) / span, 0, 95);
+            const w = bucket(((m.durationSec ?? 30) * 1000) / span, 5, 100 - l);
+            segs.push(`<span class="lane-seg owner l-${l} w-${w}" title="Added by you"></span>`);
+          }
+          return `<div class="lane-row"><span class="lane-name">${escapeHtml(lane)}</span><div class="lane-track">${segs.join('')}</div></div>`;
+        })
+        .join('');
+      laneBarHtml = `<section class="time-card" aria-label="Multi-camera timeline">
+<div class="spread"><h2>Multi-camera timeline</h2><span class="muted">Green = saved · Gold = Added by you · Red = offline</span></div>
+<div>${lanes}</div>
+</section>`;
+    }
 
     const attachForm =
       availableClips.length > 0
-        ? `<h2>Add a Ring clip</h2>
-<form method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/clips">
+        ? `<section class="panel">
+<h2>Add a Ring clip</h2>
+<form class="row" method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/clips">
 <select name="clipId">${availableClips
             .map((clip) => {
               const when = dateAndTime(clip.eventTime, timeZone);
@@ -323,8 +365,9 @@ ${list}
               return `<option value="${escapeHtml(clip.id)}">${escapeHtml(label)}</option>`;
             })
             .join('')}</select>
-<button type="submit">Add clip</button>
-</form>`
+<button class="btn sm" type="submit"><span>Add clip</span></button>
+</form>
+</section>`
         : '';
 
     const cameraOptions = cameras
@@ -334,41 +377,56 @@ ${list}
       )
       .join('');
 
-    const uploadSection = `<h2>Add your own MP4 clip</h2>
-<p>For an encrypted camera or a clip from a neighbour. Stored in your Google Drive and marked Added by you.</p>
+    const uploadSection = `<section class="panel">
+<h2>Add your own MP4 clip</h2>
+<p class="sub">For an encrypted camera or a clip from a neighbour. Stored in your Google Drive and marked Added by you.</p>
 ${
   driveReady
-    ? `<form method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/upload" enctype="multipart/form-data">
-<p><label>Camera <select name="deviceId"><option value="">Other camera (type name below)</option>${cameraOptions}</select></label></p>
-<p><label>Or camera name <input name="cameraName" maxlength="${MAX_CAMERA_NAME_LEN}"></label></p>
-<p><label>Date <input type="date" name="date" required></label> <label>Time <input type="time" name="time" required></label></p>
-<p><label>MP4 file <input type="file" name="file" accept="video/mp4,.mp4" required></label></p>
-<button type="submit">Add clip to incident</button>
+    ? `<form class="stack-sm" method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/upload" enctype="multipart/form-data">
+<label>Camera <select name="deviceId"><option value="">Other camera (type name below)</option>${cameraOptions}</select></label>
+<label>Or camera name <input name="cameraName" maxlength="${MAX_CAMERA_NAME_LEN}"></label>
+<div class="row"><label>Date <input type="date" name="date" required></label> <label>Time <input type="time" name="time" required></label></div>
+<label>MP4 file <input type="file" name="file" accept="video/mp4,.mp4" required></label>
+<div><button class="btn sm" type="submit"><span>Add clip to incident</span></button></div>
 </form>`
     : '<p>Connect Google Drive first to add your own MP4 clips.</p>'
-}`;
+}
+</section>`;
 
     res.set('Referrer-Policy', 'same-origin');
     send(
       res,
       200,
       incident.title,
-      `<p><a href="/incidents/${encodeURIComponent(incident.id)}/export.zip">Download case bundle (ZIP)</a> · <a href="/incidents/${encodeURIComponent(incident.id)}/summary.pdf">Download case summary (PDF)</a></p>
+      `<section class="panel m-case" data-state="idle" data-export-url="/incidents/${encodeURIComponent(incident.id)}/export.zip">
+  <div class="row">
+    <a class="btn gold" data-export-trigger href="/incidents/${encodeURIComponent(incident.id)}/export.zip"><span>Download case bundle (ZIP)</span></a>
+    <a class="btn soft" href="/incidents/${encodeURIComponent(incident.id)}/summary.pdf"><span>Download case summary (PDF)</span></a>
+  </div>
+  <div class="pack-bar"><div class="bar"></div></div>
+  <p class="pack-status" data-export-status>Plain MP4s and a clear 1-page SHA-256 summary PDF.</p>
+</section>
+${laneBarHtml}
+<section class="stack-sm">
 <h2>Timeline</h2>
 ${entriesHtml}
-${timeline.untrackedCameras.length ? `<p>Not tracked for offline gaps: ${escapeHtml(timeline.untrackedCameras.join(', '))}.</p>` : ''}
+${timeline.untrackedCameras.length ? `<p class="sub">Not tracked for offline gaps: ${escapeHtml(timeline.untrackedCameras.join(', '))}.</p>` : ''}
+</section>
+<section class="panel">
 <h2>Notes and title</h2>
-<form method="post" action="/api/incidents/${encodeURIComponent(incident.id)}">
-<p><label>Title <input name="title" value="${escapeHtml(incident.title)}" maxlength="${MAX_TITLE_LEN}" required></label></p>
-<p><label>Notes <textarea name="note" rows="4" maxlength="${MAX_NOTE_LEN}">${escapeHtml(incident.note)}</textarea></label></p>
-<button type="submit">Save notes</button>
+<form class="stack-sm" method="post" action="/api/incidents/${encodeURIComponent(incident.id)}">
+<label>Title <input name="title" value="${escapeHtml(incident.title)}" maxlength="${MAX_TITLE_LEN}" required></label>
+<label>Notes <textarea name="note" rows="4" maxlength="${MAX_NOTE_LEN}">${escapeHtml(incident.note)}</textarea></label>
+<div><button class="btn sm" type="submit"><span>Save notes</span></button></div>
 </form>
+</section>
 ${attachForm}
 ${uploadSection}
 <form method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/delete">
-<button type="submit">Delete incident folder</button>
+<button class="btn danger sm" type="submit"><span>Delete incident folder</span></button>
 </form>
-<p><a href="/incidents">All incidents</a> · <a href="/clips">Clips</a></p>`,
+<p class="sub"><a href="/incidents">All incidents</a> · <a href="/clips">Clips</a></p>`,
+      { nav: 'incidents' },
     );
   });
 

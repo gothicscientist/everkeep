@@ -5,7 +5,8 @@ import type { TokenCipher } from '../crypto.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { NoDestinationError } from '../backup/destination.js';
 import { GoogleAuthError, type GoogleOAuth } from '../drive/oauth.js';
-import { escapeHtml, page } from '../html.js';
+import { BASE_CSP } from '../app.js';
+import { escapeHtml, page, type PageOptions } from '../html.js';
 import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
 import type { RingConnection, Stores } from '../store/types.js';
@@ -45,8 +46,14 @@ export function timeZoneSelect(selected: string): string {
   return `<label>Your time zone, used in folder and file names <select name="timeZone">${zones}</select></label>`;
 }
 
-export function send(res: Response, status: number, title: string, body: string): void {
-  res.status(status).type('html').send(page(title, body));
+export function send(
+  res: Response,
+  status: number,
+  title: string,
+  body: string,
+  options?: PageOptions,
+): void {
+  res.status(status).type('html').send(page(title, body, options));
 }
 
 export function isTimeZone(value: string): boolean {
@@ -179,7 +186,10 @@ ${timeZoneSelect(timeZone)}
       // The Drive form redirects to Google, which browsers check against form-action.
       res.set(
         'Content-Security-Policy',
-        `default-src 'none'; form-action 'self' ${new URL(deps.drive.authUrl).origin}; frame-ancestors 'none'`,
+        BASE_CSP.replace(
+          "form-action 'self'",
+          `form-action 'self' ${new URL(deps.drive.authUrl).origin}`,
+        ),
       );
     }
     // With "no-referrer" browsers send "Origin: null" on form posts.
@@ -188,10 +198,16 @@ ${timeZoneSelect(timeZone)}
       res,
       200,
       'Your cameras',
-      `<p>Signed in as ${escapeHtml(user.email)}.</p>
-<p><a href="/clips">Your clips</a> · <a href="/incidents">Incidents</a></p>${sections.join('')}
+      `<div class="panel">
+<p>Signed in as ${escapeHtml(user.email)}.</p>
+<p><a href="/clips">Your clips</a> · <a href="/incidents">Incidents</a> · <a href="/settings">Settings</a></p>
+</div>
+<div class="panel">${sections.join('')}</div>
+<div class="panel">
 <p>Everkeep saves motion and doorbell clips recorded after linking, without sound.</p>
-<p><a href="/account/delete">Delete my account</a></p>`,
+<p><a href="/account/delete">Delete my account</a></p>
+</div>`,
+      { nav: 'settings' },
     );
   });
 

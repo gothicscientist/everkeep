@@ -20,6 +20,7 @@ import { companionRouter } from './routes/companion.js';
 import { deletionRouter } from './routes/deletion.js';
 import { incidentsRouter } from './routes/incidents.js';
 import { ringLinkingRouter } from './routes/ringLinking.js';
+import { uiRouter } from './routes/ui.js';
 import { ringWebhookRouter } from './routes/webhooks.js';
 import { createSessions } from './session.js';
 import type { Stores } from './store/types.js';
@@ -123,7 +124,19 @@ export function compose(deps: ComposeDeps) {
       drive,
       companionSection: companion?.section,
     }),
-    archiveRouter({ sessions, stores, pc: companion !== undefined }),
+    archiveRouter({
+      sessions,
+      stores,
+      drive: drive?.destination,
+      pc: companion !== undefined,
+    }),
+    uiRouter({
+      sessions,
+      stores,
+      coverage,
+      drive: drive?.destination,
+      pc: companion !== undefined,
+    }),
     incidentsRouter({
       sessions,
       stores,
@@ -138,6 +151,7 @@ export function compose(deps: ComposeDeps) {
       logger,
       publicBaseUrl: config.publicBaseUrl,
       drive: drive?.destination,
+      pc: companion !== undefined,
     }),
   );
 

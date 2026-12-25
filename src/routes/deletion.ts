@@ -19,6 +19,8 @@ export interface DeletionRouterDeps {
   publicBaseUrl: string;
   /** Absent until Google credentials are configured. */
   drive?: DriveDestination;
+  /** True only when PC/NAS companion is enabled. */
+  pc?: boolean;
 }
 
 const BILLING = `<p><strong>Deleting your account does not stop Ring from charging you.</strong> ${CANCEL_STEPS}</p>`;
@@ -50,18 +52,21 @@ export function deletionRouter(deps: DeletionRouterDeps): Router {
       res,
       200,
       'Delete your account',
-      `${BILLING}
+      `<div class="notice warn">${BILLING}</div>
+<section class="panel">
 <p>We erase your account and clip history, and end our access to Ring and Google Drive. This cannot be undone.</p>
-<p>Clips already saved to your Google Drive, PC or NAS stay there.</p>
-<form method="post" action="/api/account/delete">
+<p>Clips already saved to ${deps.pc ? 'your Google Drive, PC or NAS' : 'your Google Drive'} stay there.</p>
+<form class="stack-sm" method="post" action="/api/account/delete">
 ${
   driveActive
-    ? '<p><label><input type="checkbox" name="trashDrive" value="yes"> Also move the Everkeep folder in my Google Drive to the trash, with everything in it</label></p>'
+    ? '<label class="check"><input type="checkbox" name="trashDrive" value="yes"><span>Also move the Everkeep folder in my Google Drive to the trash, with everything in it</span></label>'
     : ''
 }
-<p><label><input type="checkbox" name="confirm" value="yes" required> Delete my Everkeep account</label></p>
-<button type="submit">Delete my account</button>
-</form>${KEEP}`,
+<label class="check"><input type="checkbox" name="confirm" value="yes" required><span>Delete my Everkeep account</span></label>
+<div class="row"><button class="btn danger" type="submit"><span>Delete my account</span></button> ${KEEP}</div>
+</form>
+</section>`,
+      { nav: 'settings' },
     );
   });
 
