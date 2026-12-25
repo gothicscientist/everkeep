@@ -32,10 +32,16 @@
     hideDismissed(document);
   });
 
-  // A first-time customer's own time zone, instead of New York's. They can still change it.
-  for (const select of document.querySelectorAll('select[data-guess-zone]')) {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if ([...select.options].some(({ value }) => value === zone)) select.value = zone;
+  // Auto-detect browser timezone silently for hidden onboarding inputs and Settings dropdowns.
+  const guessedZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (guessedZone) {
+    for (const el of document.querySelectorAll('[data-guess-zone]')) {
+      if (el.localName === 'select') {
+        if ([...el.options].some(({ value }) => value === guessedZone)) el.value = guessedZone;
+      } else if (el.localName === 'input') {
+        el.value = guessedZone;
+      }
+    }
   }
 
   // Ring did not give the picture: the plain clip tile stays, without a broken image on it.
@@ -238,10 +244,10 @@
     const show = (html) => {
       const fresh = new DOMParser().parseFromString(html, 'text/html');
       hideDismissed(fresh);
-      // An open "Add to incident" menu stays open.
-      for (const menu of document.querySelectorAll('[data-clip] .clip-add[open]')) {
+      // Keep any open clip overflow menu open across live updates.
+      for (const menu of document.querySelectorAll('[data-clip] .clip-more[open]')) {
         const row = rowOf(fresh, menu.closest('[data-clip]').dataset.clip);
-        row?.querySelector('.clip-add')?.setAttribute('open', '');
+        row?.querySelector('.clip-more')?.setAttribute('open', '');
       }
       const focused = document.activeElement;
       const focusedClip = focused?.closest('[data-clip]')?.dataset.clip;

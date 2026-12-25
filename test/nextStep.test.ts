@@ -19,20 +19,20 @@ const stopped = { live: false };
 describe('the one next step on Clips', () => {
   it('never says saving works while something stops it, and names the way out', () => {
     const cases: [string, Partial<Situation>, string, string | undefined][] = [
-      ['Ring signed out, although the rest is fine', { ringSignedOut: true }, 'Ring is signed out', undefined],
-      ['no plan', { ...stopped, planActive: false }, 'No active plan', 'How to start'],
-      ['plan over', { ...stopped, planActive: false, planEnded: 'Dec 15, 2026' }, 'Your plan ended Dec 15, 2026', 'How to restart'],
-      ['plan not known', { ...stopped, planActive: false, planUnknown: true }, 'Plan not confirmed', 'Check again'],
-      ['plan over, or renewed while Ring was silent', { ...stopped, planActive: false, planUnknown: true, planEnded: 'Dec 15, 2026' }, 'Plan not confirmed', 'Check again'],
-      ['no plan, and none could save anything', { ...stopped, planActive: false, nothingToSave: true, allEncrypted: true }, 'No camera to save', 'Review cameras'],
-      ['no Drive yet', { ...stopped, driveStatus: 'none' }, 'Not saving yet', 'Connect Google Drive'],
-      ['Drive signed out', { ...stopped, driveStatus: 'needs_reconnect' }, 'Google Drive signed out', 'Reconnect Drive'],
-      ['Drive full', { ...stopped, driveFull: true }, 'Google Drive is full', 'See what fills it'],
-      ['every paid camera encrypted', { nothingToSave: true }, 'No camera to save', 'Review cameras'],
-      ['no camera from Ring', { nothingToSave: true, noCameras: true }, 'No camera to save', 'Review cameras'],
-      ['no camera and no Drive', { ...stopped, driveStatus: 'none', nothingToSave: true, noCameras: true }, 'No camera to save', 'Review cameras'],
-      ['every camera offline', { allOffline: true }, 'Cameras are offline', undefined],
-      ['every camera offline before Ring stopped answering', { allOffline: true, offlineUnsure: true }, 'Cameras may be offline', undefined],
+      ['Ring signed out, although the rest is fine', { ringSignedOut: true }, 'Ring signed out', undefined],
+      ['no plan', { ...stopped, planActive: false }, 'No plan', 'How to start'],
+      ['plan over', { ...stopped, planActive: false, planEnded: 'Dec 15, 2026' }, 'Ended Dec 15, 2026', 'How to restart'],
+      ['plan not known', { ...stopped, planActive: false, planUnknown: true }, 'Unconfirmed', 'Check again'],
+      ['plan over, or renewed while Ring was silent', { ...stopped, planActive: false, planUnknown: true, planEnded: 'Dec 15, 2026' }, 'Unconfirmed', 'Check again'],
+      ['no plan, and none could save anything', { ...stopped, planActive: false, nothingToSave: true, allEncrypted: true }, 'No camera', 'Review cameras'],
+      ['no Drive yet', { ...stopped, driveStatus: 'none' }, 'Setup', 'Connect Drive'],
+      ['Drive signed out', { ...stopped, driveStatus: 'needs_reconnect' }, 'Drive signed out', 'Reconnect Drive'],
+      ['Drive full', { ...stopped, driveFull: true }, 'Drive full', 'Manage storage'],
+      ['every paid camera encrypted', { nothingToSave: true }, 'No camera', 'Review cameras'],
+      ['no camera from Ring', { nothingToSave: true, noCameras: true }, 'No camera', 'Review cameras'],
+      ['no camera and no Drive', { ...stopped, driveStatus: 'none', nothingToSave: true, noCameras: true }, 'No camera', 'Review cameras'],
+      ['every camera offline', { allOffline: true }, 'Offline', undefined],
+      ['every camera offline before Ring stopped answering', { allOffline: true, offlineUnsure: true }, 'Offline', undefined],
     ];
     for (const [name, change, status, action] of cases) {
       for (const kept of [0, 1, 40]) {
@@ -53,9 +53,9 @@ describe('the one next step on Clips', () => {
       expect(nextStep({ ...fine, ...stopped, planActive: false, planEnded }).action?.href).toBe('/ring/linked');
     }
     expect(nextStep({ ...fine, nothingToSave: true }).action?.href).toBe('/ring/linked');
-    expect(nextStep({ ...fine, nothingToSave: true }).detail).toBe('None of them can be saved right now.');
+    expect(nextStep({ ...fine, nothingToSave: true }).detail).toBe('No cameras ready to save.');
     expect(nextStep({ ...fine, nothingToSave: true, noCameras: true }).detail).toBe(
-      'Everkeep has no camera from Ring right now.',
+      'No cameras shared from Ring.',
     );
   });
 
@@ -81,35 +81,31 @@ describe('the one next step on Clips', () => {
 
   it('asks for Google Drive first when clips already wait for it', () => {
     const none = { ...fine, ...stopped, driveStatus: 'none' as const, nothingToSave: true, copying: 2 };
-    expect(nextStep(none).action?.label).toBe('Connect Google Drive');
+    expect(nextStep(none).action?.label).toBe('Connect Drive');
   });
 
   it('counts the clips that wait, in words that fit the number', () => {
     const none = { ...fine, ...stopped, driveStatus: 'none' as const };
-    expect(nextStep(none).detail).toBe('Then new clips save themselves.');
-    expect(nextStep({ ...none, copying: 1 }).detail).toBe('1 clip is waiting. Connect today to save it.');
-    expect(nextStep({ ...none, copying: 1200 }).detail).toBe(
-      '1,200 clips are waiting. Connect today to save them.',
-    );
+    expect(nextStep(none).detail).toBe('One step left to start saving.');
+    expect(nextStep({ ...none, copying: 1 }).detail).toBe('1 clip waiting.');
+    expect(nextStep({ ...none, copying: 1200 }).detail).toBe('1,200 clips waiting.');
   });
 
   it('goes from ready, to on its way, to saved, to an everyday count', () => {
     expect(nextStep(fine).headline).toBe('Ready for your first clip');
-    expect(nextStep({ ...fine, copying: 1 }).headline).toBe('Your first clip is on its way');
+    expect(nextStep({ ...fine, copying: 1 }).headline).toBe('First clip on its way');
     const first = nextStep({ ...fine, kept: 1, last });
-    expect(first).toMatchObject({ first: true, headline: 'Your first clip is saved' });
-    expect(first.action).toEqual({ label: 'Watch it', href: last.url });
-    // A copy that is only on a computer has no page to open.
+    expect(first).toMatchObject({ first: true, headline: 'First clip saved' });
+    expect(first.action).toEqual({ label: 'Watch clip', href: last.url });
     expect(nextStep({ ...fine, kept: 1, last: { ...last, url: undefined } }).action).toBeUndefined();
 
     const everyday = nextStep({ ...fine, kept: 2, last });
-    expect(everyday).toEqual({ live: true, status: 'Saving new clips', detail: `Last clip: ${last.label}.` });
+    expect(everyday).toEqual({ live: true, status: 'Saving' });
   });
 
-  it('says that Ring sent nothing new only when that is so', () => {
+  it('keeps the everyday hero uncluttered without repeating last-clip prose', () => {
     const quiet = { ...fine, kept: 9, last: { ...last, recent: false } };
-    expect(nextStep(quiet).detail).toContain('Nothing new from Ring since.');
-    expect(nextStep({ ...quiet, last: { ...quiet.last, newest: false } }).detail).not.toContain('Nothing new');
+    expect(nextStep(quiet)).toEqual({ live: true, status: 'Saving' });
     expect(nextStep({ ...quiet, kept: 1 }).first).toBeUndefined();
   });
 });

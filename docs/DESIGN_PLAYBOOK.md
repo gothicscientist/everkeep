@@ -54,23 +54,28 @@ Nothing here has been tested on Ring's store yet. Treat every number as a reason
 7. **Pine in every frame, a different light in each.** Aurora, morning, moonlight, dawn, night. The row should look like one place.
 8. **Show two or three large parts of the real page, not the whole screen.** The words that sell need about 48 px or more in the 1024 px file to be read at 160 px. Never redraw a part to make it look better. (Our judgment, C. See [before and after](design-boards/006-conversion-and-certification-pack.md#before-and-after).)
 
-## 3. Words
+## 3. Words & Clean UI Rules
+
+Distilled from Apple HIG, Refactoring UI, X/Reddit mobile design studies (`r/UI_Design`, `r/iOSProgramming`, `r/UXDesign`), and Flighty / Apple Photos / Things 3 / Copilot Money:
+
+1. **The Halving Rule:** Whatever copy is on a screen, cut it in half, then cut it in half again. Zero semantic disclaimers, zero CYA notes, zero storage-math footnotes, zero troubleshooting lectures on primary screens.
+2. **One Primary Action & 0.5-Second Squint Test:** Every screen has one unmistakable focal point and at most one primary button. Never stack warning cards and upsell banners.
+3. **Progressive Disclosure (Apple Photos / Things 3):** Default screens show clean thumbnails, crisp 2-line rows, and generous whitespace. Tuck secondary actions (overflow `⋯`), filters, encryption instructions, manual timezone override, and help/FAQ links behind taps or the Help tab.
+4. **Typography & Whitespace Over Heavy Boxes (Refactoring UI):** Strict 4pt/8pt spacing scale, 2–3 type sizes max, weight and subtle hairline dividers instead of heavy nested borders and drop shadows.
+5. **Thumb-Zone Ergonomics & Smart Defaults (Apple HIG):** Primary controls comfortably reachable (`>= 44px` targets), tinted pine charcoal instead of `#000`, and silent browser timezone detection (`Intl.DateTimeFormat().resolvedOptions().timeZone`) during onboarding instead of raw dropdowns.
+6. **1–2 Word Status Chips:** Cameras and incidents use crisp scannable chips (`Saving`, `Offline`, `Encrypted`, `Not in plan`, `Ready`) — never explanatory paragraphs.
 
 - **Screen title:** up to four words. **Button:** up to three. **Helper line:** only if someone would otherwise get stuck, up to ten words.
-- Read the screen, delete a line, and read it again. If nothing is lost, it stays deleted.
-- Numbers beat adjectives. "11,418 clips kept" beats "Your footage is safe".
-- **Where the must-say facts go**
+- Numbers beat adjectives. "11,418 clips saved" beats "Your footage is safe".
+- **Where key facts live**
 
 | Fact | Place |
 |---|---|
-| Encryption (TAKE and end-to-end) | Listing text. In the app, only when an encrypted camera is found |
-| Starts with new clips, saved without sound | Listing text |
-| Price, no free trial, cancel any time | Listing text. Price and "Cancel any time" on frame 5 |
-| How to cancel (Ring My Apps), and saving goes on through the paid-through date | In the app: Settings, Plan. Never in the listing text |
-| Skipping an encrypted camera does not stop its charge | In the app, one line, only when an encrypted camera is found |
+| Encryption (TAKE and end-to-end) | Listing text; in the app, a crisp `Encrypted` chip plus a collapsed disclosure |
+| Starts with new clips, saved without sound | Listing text and Help |
+| Price, no free trial, cancel any time | Listing text; `$2.99/camera/mo` on Landing and Plan |
+| How to cancel (Ring My Apps) | Settings, Plan (one calm line) |
 | A clip that was not saved | On that clip, in ember |
-
-We move these facts. We never drop them: a surprised customer is a refund, and refunded revenue does not count for us.
 
 **The word "Ring" never appears in our name, short description or detailed description** ([Ring Program Requirements, section 3](https://developer.amazon.com/docs/ring/program-requirements.html)). The short description is one sentence.
 
@@ -261,3 +266,4 @@ When a design choice is about to be made or a result comes in, add one line belo
 | 2026-12-25 | Sub-44 px buttons/links and `< 16 px` mobile inputs hurt thumb accuracy and triggered iOS zoom; raising incident timeline rows to 48 px also increased the frame 4 capture height | Chrome audit of 31 screens (851 controls) and frame 4 re-capture at `0ebf219` | Enforce 44 px minimum touch targets and 16 px form text across all live screens; always re-verify listing cutouts by eye after UI geometry changes |
 | 2026-12-25 | Without a plan, "Check my plan" was the first gold button, before anyone had been told where to start or what they get. The screens promised that new clips save, but not that the clips stay theirs | Captures of 20 screens on the paid path at 320, 390 and 1280 px | Rules 8 to 11 of the paid path in section 7 |
 | 2026-12-25 | After "Ring did not answer", the next page still said "No active plan". With every camera encrypted, three pages asked for payment before saying that nothing could be saved | Codex review of the paid path, then captures of 10 more screens | Rules 4, 12 and 13 of the paid path, and two rows in the first-week table |
+| 2026-12-25 | Stacked warning/upsell boxes, repeated per-row "Saved on Google Drive" / "Open in Google Drive" copy, onboarding storage math, and raw timezone dropdowns made primary screens cluttered and hard to scan | Founder review of live screens + mobile design research (`RESEARCH.md`) | Clean UI & Copy Declutter Overhaul: Halving Rule, 0.5-second squint test, visual-first 2-line clip cards with `⋯` overflow, single slim status bar max, 1–2 word camera chips, silent browser timezone auto-detection on onboarding with manual override in Settings |

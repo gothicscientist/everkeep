@@ -160,14 +160,12 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
       200,
       'Finish linking Ring',
       `<p>${WHAT_YOU_GET}</p>
-<p class="sub">By linking, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
 <form method="post" action="/api/link">
 <input type="hidden" name="nonce" value="${escapeHtml(nonce)}">
 <input type="hidden" name="time" value="${escapeHtml(time)}">
-<button class="btn" type="submit"><span>Finish linking</span></button>
+<div class="act"><button class="btn" type="submit"><span>Finish linking</span></button></div>
 </form>
-<p class="sub">We may ask you to confirm your email.</p>
-<p class="sub">Everkeep cannot save a camera while its video encryption is on. Paying for one? You can cancel in Ring My Apps, in the Ring app.</p>`,
+<p class="sub">By linking, you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>`,
     );
   });
 

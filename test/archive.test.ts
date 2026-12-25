@@ -45,13 +45,14 @@ async function customer(devices: FakeDevice[] = [DOOR, GARAGE]) {
 const get = (context: Context, path: string) =>
   request(context.app).get(path).set('Cookie', context.cookie);
 
-/** What the customer reads in the list, without the search form. */
+/** What the customer reads in the list, without the search form or overflow menu. */
 async function shown(context: Context, params: Record<string, string> = {}) {
   const { text } = await get(context, '/clips').query(params).expect(200);
   return [...text.matchAll(/<li class="clip-row"[^>]*>(.*?)<\/li>/g)].map((match) =>
     match[1]!
+      .replace(/<details class="clip-more">.*?<\/details>/g, '')
       .replace(/<span class="(tick|sr-only)[^>]*>[^<]*<\/span>/g, '')
-      .replace(/<\/(p|a)>/g, ' | ')
+      .replace(/<\/p>/g, ' | ')
       .replace(/<[^>]+>/g, '')
       .replaceAll('&nbsp;', ' ')
       .replace(/( \| )+$/, ''),
@@ -108,9 +109,9 @@ describe('offline gaps', () => {
     await status(context, 'device_offline', FROM + MINUTE); // said twice
 
     expect(await shown(context)).toEqual([
-      '2:00 PM Motion | Front Door | Saved on Google Drive | Open in Google Drive',
-      'Offline from 1:40 PM to 1:55 PM | Garage',
-      '1:30 PM Motion | Front Door | Not saved: the copy failed',
+      'Motion · Front Door | 2:00 PM',
+      'Offline · Garage | from 1:40 PM to 1:55 PM',
+      'Motion · Front Door | 1:30 PM · Not saved: the copy failed',
     ]);
   });
 
@@ -121,13 +122,13 @@ describe('offline gaps', () => {
     await context.maintain();
     later(30 * MINUTE);
     await context.maintain(); // still offline: nothing new
-    expect(await shown(context)).toEqual(['Offline since 3:30 PM or earlier | Garage']);
+    expect(await shown(context)).toEqual(['Offline · Garage | since 3:30 PM or earlier']);
 
     context.fake.setDevices(alice.accountId, [DOOR, GARAGE]);
     later(30 * MINUTE);
     await context.maintain();
     expect(await shown(context)).toEqual([
-      'Offline from 3:30 PM or earlier to 4:30 PM or earlier | Garage',
+      'Offline · Garage | from 3:30 PM or earlier to 4:30 PM or earlier',
     ]);
   });
 
@@ -137,7 +138,7 @@ describe('offline gaps', () => {
     later(30 * MINUTE);
     await context.maintain();
     await status(context, 'device_offline', NOW + 10 * MINUTE);
-    expect(await shown(context)).toEqual(['Offline since 3:10 PM | Garage']);
+    expect(await shown(context)).toEqual(['Offline · Garage | since 3:10 PM']);
   });
 
   it('believes an event over a check made moments later', async () => {
@@ -146,10 +147,10 @@ describe('offline gaps', () => {
     await status(context, 'device_offline', Date.now());
     later(MINUTE);
     await context.maintain();
-    expect(await shown(context)).toEqual(['Offline since 3:10 PM | Garage']);
+    expect(await shown(context)).toEqual(['Offline · Garage | since 3:10 PM']);
     later(10 * MINUTE);
     await context.maintain();
-    expect(await shown(context)).toEqual(['Offline from 3:10 PM to 3:21 PM or earlier | Garage']);
+    expect(await shown(context)).toEqual(['Offline · Garage | from 3:10 PM to 3:21 PM or earlier']);
   });
 
   it('ends when the camera is removed in Ring, and keeps its name', async () => {
@@ -157,7 +158,7 @@ describe('offline gaps', () => {
     await status(context, 'device_offline', FROM);
     context.fake.setDevices(alice.accountId, [DOOR]);
     await context.maintain();
-    expect(await shown(context)).toEqual(['Offline from 1:40 PM to 3:00 PM or earlier | Garage']);
+    expect(await shown(context)).toEqual(['Offline · Garage | from 1:40 PM to 3:00 PM or earlier']);
     expect((await get(context, '/ring/linked')).text).not.toContain('Garage');
   });
 
@@ -171,7 +172,7 @@ describe('offline gaps', () => {
     later(MINUTE);
     await status(context, 'device_offline', Date.now(), 's1');
     await status(context, 'device_offline', Date.now());
-    expect(await shown(context)).toEqual(['Offline since 3:01 PM | Garage']);
+    expect(await shown(context)).toEqual(['Offline · Garage | since 3:01 PM']);
     expect((await get(context, '/ring/linked')).text).not.toContain('Window');
   });
 
@@ -182,7 +183,7 @@ describe('offline gaps', () => {
     later(MINUTE);
     await context.maintain(); // Lagging check sees online 1 minute after the event.
     await status(context, 'device_offline', happened);
-    expect(await shown(context)).toEqual(['Offline since 3:10 PM | Garage']);
+    expect(await shown(context)).toEqual(['Offline · Garage | since 3:10 PM']);
   });
 
   it('uses a check that ran long before a late event arrived', async () => {
@@ -191,7 +192,7 @@ describe('offline gaps', () => {
     await context.maintain();
     later(MINUTE);
     await status(context, 'device_offline', NOW + 10 * MINUTE);
-    expect(await shown(context)).toEqual(['Offline from 3:10 PM to 3:30 PM or earlier | Garage']);
+    expect(await shown(context)).toEqual(['Offline · Garage | from 3:10 PM to 3:30 PM or earlier']);
   });
 
   it('does not end a late gap with a check made a minute after it began', async () => {
@@ -201,7 +202,7 @@ describe('offline gaps', () => {
     await context.maintain();
     later(MINUTE);
     await status(context, 'device_offline', NOW + 29 * MINUTE);
-    expect(await shown(context)).toEqual(['Offline since 3:29 PM | Garage']);
+    expect(await shown(context)).toEqual(['Offline · Garage | since 3:29 PM']);
   });
 
   it('keeps an event from after Ring confirmed the link but before we stored it', async () => {
@@ -226,7 +227,7 @@ describe('offline gaps', () => {
     });
     await deliver(context.app, body).expect(200);
     await context.queue.idle();
-    expect(await shown(context)).toEqual(['Offline since 3:07 PM | Garage']);
+    expect(await shown(context)).toEqual(['Offline · Garage | since 3:07 PM']);
   });
 
   it('keeps nothing from before the current link', async () => {
@@ -251,7 +252,7 @@ describe('offline gaps', () => {
     await context.queue.idle();
     await status(context, 'device_offline', removed - MINUTE); // late, from the old link
     await context.maintain();
-    expect(await shown(context)).toEqual(['Offline since 3:07 PM | Front Door']);
+    expect(await shown(context)).toEqual(['Offline · Front Door | since 3:07 PM']);
     expect((await context.stores.cameras.list([alice.accountId])).map((c) => c.deviceId)).toEqual([
       'd1',
     ]);
@@ -260,7 +261,7 @@ describe('offline gaps', () => {
   it('does not let a wrong clock put a gap in the future', async () => {
     const context = await customer();
     await status(context, 'device_offline', NOW + 90 * MINUTE);
-    expect(await shown(context)).toEqual(['Offline since 3:00 PM | Garage']);
+    expect(await shown(context)).toEqual(['Offline · Garage | since 3:00 PM']);
   });
 });
 
@@ -296,7 +297,7 @@ describe('slow answers from Ring about the cameras', () => {
     });
     await context.maintain();
     expect(await names(context)).toEqual(['Front Door', 'Garage']);
-    expect(await shown(context)).toEqual(['Offline since 3:00 PM | Garage']);
+    expect(await shown(context)).toEqual(['Offline · Garage | since 3:00 PM']);
   });
 });
 
@@ -347,7 +348,7 @@ describe('searching the archive', () => {
     await addClip(context, { eventTime: Date.parse('2026-12-24T07:30:00Z') });
     await addClip(context, { eventTime: Date.parse('2026-12-24T08:30:00Z') });
     const lines = async (params: Record<string, string>) =>
-      (await shown(context, params)).map((line) => line.split(' Motion')[0]);
+      (await shown(context, params)).map((line) => /\d{1,2}:\d\d [AP]M/.exec(line)![0]);
     expect(await lines({ from: '2026-12-24', to: '2026-12-24' })).toEqual(['12:30 AM']);
     expect(await lines({ to: '2026-12-23' })).toEqual(['11:30 PM']);
     expect(
@@ -382,8 +383,8 @@ describe('searching the archive', () => {
     } as Parameters<typeof context.stores.companions.putCopy>[0]);
     await status(context, 'device_offline', NOW - 205 * DAY);
     const { text } = await get(context, '/clips?view=older');
-    expect(text).toMatch(/<div class="num">3<\/div>\s*<p class="what">clips kept\./);
-    expect(text).toContain('>2 past 180 days</a>');
+    expect(text).toMatch(/<div class="num">3<\/div><p class="what">clips saved/);
+    expect(text).toContain('>2 past 180d</a>');
     expect(await shown(context, { view: 'older' })).toHaveLength(2);
     expect(await shown(context, { view: 'older', show: 'drive' })).toHaveLength(1);
     expect(await shown(context, { view: 'older', show: 'pc' })).toHaveLength(1);
@@ -417,7 +418,7 @@ describe('searching the archive', () => {
     await addClip(context, { deviceId: 'd2', status: 'not_saved', reason: 'not_subscribed' });
     expect(await shown(context)).toEqual([]);
     expect(await shown(context, { show: 'not_saved' })).toEqual([
-      '2:00 PM Motion | Garage | Not saved: camera not in your plan',
+      'Motion · Garage | 2:00 PM · Not saved: camera not in your plan',
     ]);
   });
 
@@ -453,7 +454,7 @@ describe('searching the archive', () => {
       ['Remove filter: From Dec 24, 2026, 2:05 PM×', '/clips?camera=d1&type=human'],
     ]);
     expect(text).toContain('href="/clips">Clear all</a>');
-    expect(text).toContain('<summary>Change search</summary>');
+    expect(text).toContain('<span>Edit filters</span>');
     expect(text).not.toContain('data-coverage-key');
 
     const plain = (await get(context, '/clips')).text;
@@ -506,10 +507,13 @@ describe('searching the archive', () => {
       reason: 'failed',
     });
     expect(await shown(context)).toEqual([
-      '2:00 PM Motion | Front Door · 1m 35s | Saved on Google Drive. Ring had only part of it. | Open part 1 | Open part 2',
-      '1:59 PM Motion | Front Door · 42s | Copying',
-      '1:58 PM Motion | Front Door | Not saved: the copy failed',
+      'Motion · Front Door | 2:00 PM · 1m 35s · Partial',
+      'Motion · Front Door | 1:59 PM · 42s · Copying',
+      'Motion · Front Door | 1:58 PM · Not saved: the copy failed',
     ]);
+    const page = (await get(context, '/clips')).text;
+    expect(page).toContain('Open part 1');
+    expect(page).toContain('Open part 2');
   });
 
   it('adds a saved clip to an incident from the list, and then links to it', async () => {
@@ -630,9 +634,9 @@ describe('camera coverage', () => {
       eventTime: NOW - 8 * DAY,
     });
     const text = await linked(context);
-    expect(text).toContain('1 of 2 cameras covered.');
-    expect(text).toContain('1 event was not saved in the past 7 days.');
-    expect(text).toContain('To add a camera, open Ring My Apps');
+    expect(text).toContain('1 of 2 in plan');
+    expect(text).toContain('Not in plan');
+    expect(text).toContain('Add cameras in Ring My Apps');
     expect(text).not.toContain('Pause TAKE');
   });
 
@@ -640,7 +644,7 @@ describe('camera coverage', () => {
     const context = await customer([DOOR, YARD]);
     const text = await linked(context);
     expect(text).toContain('Pause TAKE');
-    expect(text).not.toContain('To add a camera');
+    expect(text).not.toContain('Add cameras in Ring My Apps');
   });
 
   it('checks a camera again right after the customer changed it', async () => {
@@ -674,9 +678,9 @@ describe('camera coverage', () => {
       { id: 'u1', name: 'Maybe Sensor', missing: ['capabilities'] },
     ]);
     const text = await linked(context);
-    expect(text).toContain('0 of 2 cameras covered.');
-    expect(text).toContain('Ring did not say whether this is a camera.');
-    expect(text).not.toContain('To add a camera');
+    expect(text).toContain('0 of 2 in plan');
+    expect(text).toContain('Not a camera');
+    expect(text).not.toContain('Add cameras in Ring My Apps');
     expect((await check(context, 'd2').expect(200)).text).toContain(
       'Ring did not say whether Garage is encrypted',
     );
@@ -725,7 +729,8 @@ describe('camera coverage', () => {
       'no_destination',
     ]);
     const text = await linked(context);
-    expect(text).toContain('1 event was not saved in the past 7 days.');
+    expect(text).toContain('1 of 2 in plan');
+    expect(text).toContain('Not in plan');
   });
 
   it('shows what it knew when Ring does not answer', async () => {
@@ -733,7 +738,7 @@ describe('camera coverage', () => {
     later(60 * MINUTE);
     context.fake.failNext('GET /v1/devices', 400);
     const text = await linked(context);
-    expect(text).toContain('Ring is not answering. This is from Dec 25, 2026, 3:00 PM.');
-    expect(text).toContain('1 of 2 cameras covered.');
+    expect(text).toContain('Last checked Dec 25, 2026, 3:00 PM.');
+    expect(text).toContain('1 of 2 in plan');
   });
 });

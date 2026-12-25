@@ -223,7 +223,7 @@ describe('backup to Google Drive', () => {
     await context.backup.runDue();
 
     const page = await request(context.app).get('/ring/linked').set('Cookie', context.cookie);
-    expect(page.text).toContain('Connect it again');
+    expect(page.text).toContain('Reconnect Google Drive');
   });
 });
 
@@ -333,8 +333,8 @@ describe('first screen and Google connection', () => {
     expect(await page()).toContain('<summary>Disconnect Google Drive</summary>');
     // Said before the click and again after it: Google ends the access for the whole login.
     const facts = [
-      'Other Ring accounts using the same Google login also lose Drive access.',
-      'Saved clips stay in your Drive. Ring billing continues.',
+      'Other Ring accounts on this Google login stop saving too.',
+      'Saved clips stay in Drive. Ring billing continues.',
     ];
     const form = (await page()).split('action="/api/drive/disconnect"')[1]?.split('</form>')[0];
     for (const fact of facts) expect(form).toContain(fact);

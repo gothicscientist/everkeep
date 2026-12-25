@@ -26,7 +26,6 @@ import {
   clipsStay,
   DO_NOT_PAY_AGAIN,
   ENCRYPTED_BEFORE,
-  NEW_HERE,
   offerFor,
   planLater,
   planSteps,
@@ -37,15 +36,14 @@ import {
   ALL_ENCRYPTED,
   MISSING_CLIPS,
   noCameras,
-  OFFLINE_MEANS,
   THESE_ENCRYPTED,
 } from '../ui/ringSettings.js';
 import {
   CANCEL_STEPS,
   DEFAULT_TIME_ZONE,
-  DELETION_BILLING,
   RING_SIGNED_OUT,
   SIGN_IN,
+  timeZoneSelect,
 } from './account.js';
 import { type AccountState, type PlanState, readAccounts, readPlace } from './accountState.js';
 import { clipStatus, clipTick, clipType, gapTimes } from './archive.js';
@@ -141,37 +139,29 @@ function firstNeed(accounts: AccountState[]): AccountState[] {
   return order.map(having).find((group) => group.length > 0) ?? [];
 }
 
-/** One camera in Settings: a mark, its name and what Everkeep does with it. */
+/** One camera in Settings: name + crisp 1-2 word status chip. */
 function cameraState(
   camera: CameraRecord & { online?: boolean },
   paid: boolean,
   signedOut: boolean,
-  /** False when Ring did not answer the latest check. */
   current: boolean,
-  /** False when Ring did not say whether there is a plan. */
   planKnown: boolean,
+  destinationReady: boolean,
 ): string {
-  const [mark, look, words] = camera.encrypted
-    ? ['!', 'gap', 'Encrypted · Cannot save while encryption is on']
+  const [cls, label] = camera.encrypted
+    ? ['warn', 'Encrypted']
     : signedOut
-      ? ['·', 'muted', 'Not saving while Ring is signed out']
+      ? ['off', 'Signed out']
       : !paid
-        ? ['·', 'muted', planKnown ? 'Not in your plan · Not saved' : 'Plan not confirmed']
-        : current && camera.motionOff
-          ? ['!', 'gap', 'In your plan · Motion detection is off in Ring']
-          : current && camera.online === false
-            ? ['!', 'gap', 'In your plan']
+        ? [planKnown ? 'off' : 'warn', planKnown ? 'Not in plan' : 'Unconfirmed']
+        : current && camera.online === false
+          ? ['warn', 'Offline']
+          : current && camera.motionOff
+            ? ['warn', 'Motion off']
             : camera.encrypted === undefined
-              ? ['·', 'muted', 'In your plan · Ring did not say whether it is encrypted']
-              : ['✓', '', 'In your plan'];
-  // While Ring is signed out or not answering, what it said last may no longer be true.
-  const connection =
-    signedOut || !current || camera.online === undefined
-      ? ''
-      : camera.online
-        ? ' · Online'
-        : ' · Offline now';
-  return `<span class="tick ${look}" aria-hidden="true">${mark}</span><div class="grow"><strong>${escapeHtml(camera.name)}</strong><div class="sub">${words}${connection}</div></div>`;
+              ? ['off', 'Unverified']
+              : ['', destinationReady ? 'Saving' : 'In plan'];
+  return `<div class="grow"><strong>${escapeHtml(camera.name)}</strong></div><span class="chip${cls ? ` ${cls}` : ''}">${label}</span>`;
 }
 
 export function uiRouter(deps: UiRouterDeps): Router {
@@ -208,9 +198,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
       .send(
         page(
           'Own your Ring footage',
-          `<p>New motion and doorbell clips from the cameras in your plan, saved automatically to ${pc ? 'your own computer and Google Drive' : 'your own Google Drive'}. Plain MP4s. Yours to keep, even if you cancel.</p>
-<p><strong>${PRICE}.</strong> Billed by Ring. Cancel anytime in Ring My Apps.</p>
-${NEW_HERE}
+          `<p class="sub">Automatic MP4 backup to ${pc ? 'Google Drive or your PC' : 'Google Drive'}. ${PRICE}.</p>
 <div class="row act">
   <a class="btn" href="/how-it-works"><span>How it works</span></a>
   <a class="btn soft" href="/auth/sign-in"><span>Sign in</span></a>
@@ -295,39 +283,35 @@ ${NEW_HERE}
     async function planWords({ accountId, plan, until, encrypted }: AccountState): Promise<string> {
       switch (plan) {
         case 'signed_out':
-          return '<span class="chip off">Saving is paused</span> Your plan can be checked after Ring is linked again.';
+          return '<span class="chip off">Paused</span> Ring signed out.';
         case 'active':
           return `<span class="chip">Active</span> <strong>Paid through ${day(until)}</strong>${
-            encrypted ? ` <span class="chip off">No camera to save</span> ${encryptedWords}` : ''
+            encrypted ? ' <span class="chip warn">Encrypted</span>' : ''
           }`;
         case 'unknown':
-          return '<span class="chip warn">Plan not confirmed</span>';
+          return '<span class="chip warn">Unconfirmed</span>';
         case 'blocked':
-          return `<span class="chip off">No camera to save</span> ${encryptedWords}`;
+          return `<span class="chip warn">Encrypted</span> ${encryptedWords}`;
         case 'ended': {
           const { kept } = await stores.archive.counts([accountId], 0);
-          return `<span class="chip warn">Saving is paused</span> Your plan ended ${day(until)}. ${clipsStay(kept)}`;
+          return `<span class="chip warn">Ended ${day(until)}</span> ${clipsStay(kept)}`;
         }
         case 'new':
-          return `<span class="chip off">Not saving yet</span>${checked ? '' : ' Ring shows no active plan.'}`;
+          return '<span class="chip off">No plan</span>';
       }
     }
 
-    // One set of steps, for the accounts that need it first. The others lead to Your cameras.
     const group = firstNeed(accounts);
     const need = group[0]?.plan ?? 'new';
     const ended = group.length === 1 ? day(group[0]!.until) : undefined;
     const whose = several
-      ? `<p class="sub">For the ${group.map(({ label }) => escapeHtml(label)).join(' and the ')}.</p>`
+      ? `<p class="sub">${group.map(({ label }) => escapeHtml(label)).join(' & ')}</p>`
       : '';
-    const plans = group.length > 1 ? 'plans' : 'plan';
-    const cancel = `<h3>Change or cancel</h3>
-  <p>${CANCEL_STEPS} Saved clips stay where they are.</p>`;
+    const cancel = `<p class="sub">${CANCEL_STEPS} Saved clips stay in Drive.</p>`;
     const reviewCameras = (look: string) =>
       `<div class="act"><a class="btn ${look}" href="/ring/linked"><span>Review cameras</span></a></div>`;
     const steps = {
       signed_out: cancel,
-      // With several accounts, each line above has its own link.
       active: `${!several && group[0]?.encrypted ? `${reviewCameras('gold')}\n  ` : ''}${cancel}`,
       unknown: `${whose}${planUnknown({
         page: '/settings',
@@ -338,18 +322,16 @@ ${NEW_HERE}
   ${cancel}`,
       blocked: `${planLater(ended)}
   ${reviewCameras('gold')}`,
-      ended: `<h3>Restart your ${plans} in Ring My Apps</h3>
-  ${whose}${planSteps(true, '/settings', checked)}`,
-      new: `<h3>Start your ${plans} in the Ring Appstore</h3>
-  ${whose}${planSteps(false, '/settings', checked)}`,
+      ended: `${whose}${planSteps(true, '/settings', checked)}`,
+      new: `${whose}${planSteps(false, '/settings', checked)}`,
     }[need];
     const wayOn = (account: AccountState): string => {
       const label =
         account.plan === 'blocked' || (account.plan === 'active' && account.encrypted)
-          ? 'Review cameras'
+          ? 'Review'
           : group.includes(account)
             ? undefined
-            : { ended: 'How to restart', new: 'How to start' }[account.plan as string];
+            : { ended: 'Restart', new: 'Start' }[account.plan as string];
       return label ? `<a href="/ring/linked">${label}</a>` : '';
     };
     const planCopy = several
@@ -361,9 +343,8 @@ ${NEW_HERE}
             ),
           )
         ).join('')}</ul>`
-      : `<p>${accounts[0] ? await planWords(accounts[0]) : '<span class="chip off">Not saving yet</span>'}</p>`;
+      : `<div class="row">${accounts[0] ? await planWords(accounts[0]) : '<span class="chip off">No plan</span>'}</div>`;
 
-    // What a check found. An unknown plan says so above its own button.
     const asked = accounts.filter(({ plan }) => plan !== 'signed_out');
     const active = asked.filter(({ plan }) => plan === 'active');
     let notice = '';
@@ -382,14 +363,13 @@ ${NEW_HERE}
     ) => {
       const name = `<strong>Google Drive</strong>${label ? `<div class="sub">${escapeHtml(label)}</div>` : ''}`;
       return driveStatus === 'active' && driveFull
-        ? `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow">${name}<div class="bad">Full · Free up space today to save waiting clips</div></div><a href="/ring/linked">Manage</a></li>`
+        ? `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow">${name}<div class="bad">Full</div></div><a href="/ring/linked">Manage</a></li>`
         : driveStatus === 'active'
-          ? `<li><span class="tick" aria-hidden="true">✓</span><div class="grow">${name}<div class="sub">Connected · Plain MP4s in the Everkeep folder</div></div><a href="/ring/linked">Manage</a></li>`
+          ? `<li><span class="tick" aria-hidden="true">✓</span><div class="grow">${name}<div class="sub">Connected</div></div><a href="/ring/linked">Manage</a></li>`
           : driveStatus === 'needs_reconnect'
-            ? `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow">${name}<div class="bad">Signed out · Reconnect today to save waiting clips</div></div><a class="btn soft sm" href="/ring/linked"><span>Reconnect</span></a></li>`
-            : `<li><span class="tick muted" aria-hidden="true">·</span><div class="grow">${name}<div class="sub">Not connected yet</div></div><a class="btn sm" href="/ring/linked"><span>Connect Google Drive</span></a></li>`;
+            ? `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow">${name}<div class="bad">Signed out</div></div><a class="btn soft sm" href="/ring/linked"><span>Reconnect</span></a></li>`
+            : `<li><span class="tick muted" aria-hidden="true">·</span><div class="grow">${name}<div class="sub">Not connected</div></div><a class="btn sm" href="/ring/linked"><span>Connect</span></a></li>`;
     };
-    // One line, unless what is true for one Ring account is not true for another.
     const sameDrive = accounts.every(
       ({ place }) =>
         place.driveStatus === accounts[0]!.place.driveStatus &&
@@ -400,14 +380,15 @@ ${NEW_HERE}
       : accounts.map(({ place, label }) => driveRowOf(place, label)).join('');
 
     const pcRow = pc
-      ? `<li><span class="tick ${status.pcPaired > 0 ? '' : 'muted'}" aria-hidden="true">${status.pcPaired > 0 ? '✓' : '·'}</span><div class="grow"><strong>PC or NAS</strong><div class="sub">${status.pcPaired > 0 ? `${status.pcPaired} connected` : 'Not connected yet'}</div></div><a href="/ring/linked">Manage</a></li>`
+      ? `<li><span class="tick ${status.pcPaired > 0 ? '' : 'muted'}" aria-hidden="true">${status.pcPaired > 0 ? '✓' : '·'}</span><div class="grow"><strong>PC or NAS</strong><div class="sub">${status.pcPaired > 0 ? `${status.pcPaired} connected` : 'Not connected'}</div></div><a href="/ring/linked">Manage</a></li>`
       : '';
 
+    const readyByAccount = new Map(accounts.map(({ accountId, place }) => [accountId, place.ready]));
     const cameraRows = (list: CameraRecord[]) =>
       `<ul class="rows">${list
         .map(
           (c) =>
-            `<li>${cameraState(c, paid(c), signedOutOf(c), current(c), deps.coverage.isPlanCurrent(c.accountId))}<a href="/ring/linked">Details</a></li>`,
+            `<li>${cameraState(c, paid(c), signedOutOf(c), current(c), deps.coverage.isPlanCurrent(c.accountId), readyByAccount.get(c.accountId) ?? false)}</li>`,
         )
         .join('')}</ul>`;
     const cameraListHtml =
@@ -421,33 +402,26 @@ ${NEW_HERE}
                   )
                   .join('')
               : cameraRows(cameras)
-          }${
-            cameras.some((c) => !signedOutOf(c) && current(c) && c.online === false)
-              ? `<p class="sub">${OFFLINE_MEANS}</p>`
-              : ''
-          }${
-            cameras.some((c) => !signedOutOf(c) && !current(c))
-              ? '<p class="sub">Ring did not answer the last time we asked, so camera details may be out of date.</p>'
-              : ''
           }`
         : signedOut
-          ? '<p class="sub">Your cameras can be checked after Ring is linked again.</p>'
+          ? '<p class="sub">Link Ring to view cameras.</p>'
           : !answered
-            ? '<p class="sub">We could not read your cameras from Ring. Try again in a few minutes.</p>'
-            : // Without a plan, the plan panel above already says how to start in Ring.
-              noCameras(status.planActive ? '/settings' : undefined);
+            ? '<p class="sub">Could not load cameras. Try again shortly.</p>'
+            : noCameras(status.planActive ? '/settings' : undefined);
 
-    const body = `${signedOut ? RING_SIGNED_OUT : ''}
+    const tzSaved = req.query.tz === '1' ? '<p class="notice" role="status">Time zone updated.</p>' : '';
+
+    const body = `${signedOut ? RING_SIGNED_OUT : ''}${tzSaved}
 <section class="panel">
-  <h2>Plan · Automatic backup</h2>
+  <h2>Plan</h2>
   ${notice}
   ${planCopy}
-  <p class="sub">${paidCount ? `${paidCount} ${paidCount === 1 ? 'camera' : 'cameras'} in your ${active.length > 1 ? 'plans' : 'plan'}. ` : ''}${showPrice ? `${PRICE}. Billed by Ring.` : ''}</p>
+  ${paidCount || showPrice ? `<p class="sub">${paidCount ? `${paidCount} ${paidCount === 1 ? 'camera' : 'cameras'} · ` : ''}${showPrice ? `${PRICE} · Billed by Ring` : ''}</p>` : ''}
   ${steps}
 </section>
 
 <section class="stack-sm">
-  <h2>Where clips are saved</h2>
+  <h2>Storage</h2>
   <ul class="rows">
     ${driveRow}
     ${pcRow}
@@ -457,27 +431,36 @@ ${NEW_HERE}
 <section class="stack-sm">
   <div class="spread">
     <h2>Cameras</h2>
-    <a href="/ring/linked">Add another camera</a>
+    <a href="/ring/linked">Manage</a>
   </div>
   ${cameraListHtml}
 </section>
 
-<section class="panel">
-  <h2>Sound and alerts</h2>
-  <p>Clips are saved without sound.</p>
-  <p class="sub">Time zone: <strong>${escapeHtml(timeZone)}</strong> · Signed in as <strong>${escapeHtml(user.email)}</strong></p>
-  <div class="row">
-    <a class="btn soft sm" href="/settings/emails"><span>Email alerts</span></a>
-    <a class="btn soft sm" href="/onboarding"><span>Setup guide</span></a>
-  </div>
+<section class="stack-sm">
+  <h2>Preferences</h2>
+  <ul class="rows">
+    <li><div class="grow"><strong>Email alerts</strong><div class="sub">${escapeHtml(user.email)}</div></div><a href="/settings/emails">Manage</a></li>
+    <li><div class="grow"><strong>Setup checklist</strong></div><a href="/onboarding">Open</a></li>
+  </ul>
+  <details class="panel inc-disclosure">
+    <summary><span>Time zone</span><span class="inc-summary-hint">${escapeHtml(timeZone)}</span></summary>
+    <div class="inc-disclosure-body">
+      <form class="stack-sm" method="post" action="/api/settings/timezone">
+        ${timeZoneSelect(user.timeZone)}
+        <button class="btn sm" type="submit"><span>Save time zone</span></button>
+      </form>
+    </div>
+  </details>
 </section>
 
 <section class="panel">
-  <h2>Account</h2>
-  <p class="sub">${DELETION_BILLING}</p>
-  <div class="row"><a class="btn danger sm" href="/account/delete"><span>Delete my account</span></a> <a href="/delete-data">What gets deleted</a></div>
+  <div class="spread">
+    <div><strong>Account</strong><p class="sub">${escapeHtml(user.email)}</p></div>
+    <a class="btn danger sm" href="/account/delete"><span>Delete my account</span></a>
+  </div>
 </section>`;
 
+    res.set('Referrer-Policy', 'same-origin');
     res.status(200).type('html').send(page('Settings', body, { nav: 'settings' }));
   });
 
@@ -531,8 +514,8 @@ ${NEW_HERE}
       })
       .join('')}</ul>`;
     const keyHtml = missed
-      ? `<p class="sub bar-key"><span><i aria-hidden="true"></i>${count(saved)} saved</span> <span><i class="missed" aria-hidden="true"></i>${count(missed)} not saved</span></p>`
-      : '<p class="sub">Saved clips per day.</p>';
+      ? `<p class="sub bar-key"><span><i aria-hidden="true"></i>${count(saved)} saved</span> <span><i class="missed" aria-hidden="true"></i>${count(missed)} missed</span></p>`
+      : '';
 
     const feedHtml =
       items.length > 0
@@ -541,28 +524,27 @@ ${NEW_HERE}
               const when = dateAndTime(item.time, timeZone);
               if (item.gap) {
                 const name = byId.get(item.gap.deviceId)?.name ?? 'Camera';
-                return `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow"><strong>${escapeHtml(name)} offline</strong><div class="sub">${escapeHtml(gapTimes(item.gap, timeZone, current(item.gap.accountId)))}</div></div><span class="muted">${escapeHtml(when.date)}</span></li>`;
+                return `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow"><strong>${escapeHtml(name)} · Offline</strong><div class="sub">${escapeHtml(gapTimes(item.gap, timeZone, current(item.gap.accountId)))}</div></div><span class="act-time">${escapeHtml(when.date)}</span></li>`;
               }
               const { clip } = item;
               const name = byId.get(clip.deviceId)?.name ?? clip.deviceName ?? 'Camera';
-              const statusText = pc
-                ? clipStatus(clip, item.onPc)
-                : clip.status === 'saved'
-                  ? 'In Google Drive'
-                  : clip.status === 'waiting' && clip.reason !== 'storage_full'
-                    ? 'Saving clip'
-                    : clipStatus(clip, false);
-              return `<li>${clipTick(clip.status)}<div class="grow"><strong>${escapeHtml(name)} · ${escapeHtml(clipType(clip))}</strong><div class="sub">${escapeHtml(statusText)}</div></div><span class="muted">${escapeHtml(when.date)}, ${escapeHtml(when.time)}</span></li>`;
+              const extra =
+                clip.status === 'saved'
+                  ? pc && item.onPc && !clip.saved
+                    ? 'On PC · '
+                    : ''
+                  : `${clipStatus(clip, item.onPc)} · `;
+              return `<li>${clipTick(clip.status)}<div class="grow"><strong>${escapeHtml(clipType(clip))} · ${escapeHtml(name)}</strong><div class="sub">${escapeHtml(extra)}${escapeHtml(when.time)} · ${escapeHtml(when.date)}</div></div></li>`;
             })
             .join('')}</ul>`
-        : '<div class="panel"><p>Nothing yet. Clips and offline times show here.</p></div>';
+        : '<div class="panel"><p class="sub">No activity yet.</p></div>';
 
     const body = `<section class="panel">
-  <h2>Past 7 days</h2>
+  <div class="spread"><h2>Past 7 days</h2>${saved > 0 ? `<span class="chip">${count(saved)} saved</span>` : ''}</div>
   ${saved + missed > 0 ? `${keyHtml}\n  ${barsHtml}` : '<p class="sub">No clips saved.</p>'}
 </section>
 <section class="stack-sm">
-  <h2>Recent activity</h2>
+  <h2>Recent</h2>
   ${feedHtml}
 </section>`;
 
@@ -746,26 +728,23 @@ ${tour({ pc })}`;
       done: boolean;
       words: string;
       action?: [string, string];
-      /** Its link shows even while an earlier step is next. */
       urgent?: boolean;
     }[] = [
       {
         title: 'Ring linked',
         done: linked,
-        words: linked ? '' : 'Open Everkeep from the Ring app.',
+        words: linked ? '' : 'Open Everkeep from Ring',
       },
       {
         title: planDone && paying.length > 1 ? 'Plans active' : 'Plan active',
         done: planDone,
         words: {
-          active: `${whose}Paid through ${paidThrough.join(' and ')}.`,
-          signed_out: planDone
-            ? `Paid through ${paidThrough.join(' and ')}.`
-            : 'Your plan can be checked after Ring is linked again.',
-          unknown: `${whose}Ring did not answer, so your ${group.length > 1 ? 'plans are' : 'plan is'} not confirmed.${ended ? ` Ring last showed a plan that ended ${ended}.` : ''} ${DO_NOT_PAY_AGAIN}${encryptedBefore ? ` ${ENCRYPTED_BEFORE}` : ''}`,
-          blocked: 'A plan would not save anything now.',
-          ended: `${whose}${ended ? `Your plan ended ${ended}.` : 'Your plans ended.'} ${PRICE}, billed by Ring.`,
-          new: `${whose}${PRICE}, billed by Ring.`,
+          active: `${whose}Paid through ${paidThrough.join(' & ')}`,
+          signed_out: planDone ? `Paid through ${paidThrough.join(' & ')}` : 'Link Ring to check',
+          unknown: `${whose}Plan unconfirmed. ${DO_NOT_PAY_AGAIN}${encryptedBefore ? ` ${ENCRYPTED_BEFORE}` : ''}`,
+          blocked: 'Turn off encryption first',
+          ended: `${whose}${ended ? `Ended ${ended}` : 'Ended'} · ${PRICE}`,
+          new: `${whose}${PRICE} · Billed by Ring`,
         }[need],
         action:
           need === 'unknown'
@@ -773,34 +752,35 @@ ${tour({ pc })}`;
             : [need === 'ended' ? 'How to restart' : 'How to start', '/settings'],
       },
       {
-        title: pc ? 'Google Drive or your PC connected' : 'Google Drive connected',
+        title: pc ? 'Drive or PC' : 'Google Drive',
         done: placeDone,
         words: `${nameOf(alike)}${
           driveFull
-            ? 'It is full. Free up space today to save waiting clips.'
+            ? 'Full · Free up space'
             : driveStatus === 'needs_reconnect'
-              ? 'Google signed Everkeep out.'
-              : 'Clips go to a folder called Everkeep.'
+              ? 'Signed out'
+              : placeDone
+                ? 'Connected'
+                : 'Everkeep folder'
         }`,
         action: driveFull
-          ? ['See what fills it', GOOGLE_STORAGE]
+          ? ['Manage storage', GOOGLE_STORAGE]
           : [driveStatus === 'needs_reconnect' ? 'Reconnect' : 'Connect', '/ring/linked'],
         urgent: fixDrive,
       },
       {
-        title: 'First clip saved',
+        title: 'First clip',
         done: kept > 0,
         words:
           kept > 0
-            ? `${kept.toLocaleString('en-US')} ${kept === 1 ? 'clip' : 'clips'} saved.`
+            ? `${kept.toLocaleString('en-US')} saved`
             : noCamera || accounts.every(({ encrypted }) => encrypted)
-              ? 'It comes once a camera can be saved.'
-              : 'Press your doorbell or walk past a camera. It takes a few minutes.',
+              ? 'Needs readable camera'
+              : 'Walk past a camera',
         action: ['Open Clips', '/clips'],
       },
     ];
     const left = steps.filter(({ done }) => !done).length;
-    // No step can be next while there is no camera to save.
     const next = noCamera ? -1 : steps.findIndex(({ done }) => !done);
 
     const body = `<section class="panel">
@@ -810,20 +790,20 @@ ${tour({ pc })}`;
   ${
     noCamera
       ? `<h2>No camera to save</h2>
-  <p>${noCameraWords}</p>
+  <p class="sub">${noCameraWords}</p>
   <div class="act"><a class="btn gold" href="/ring/linked"><span>Review cameras</span></a></div>`
-      : `<h2>${left === 0 ? 'Everkeep is set up' : `${['One step', 'Two steps', 'Three steps', 'Four steps'][left - 1]} left`}</h2>`
+      : `<h2>${left === 0 ? 'All set' : `${['1 step', '2 steps', '3 steps', '4 steps'][left - 1]} left`}</h2>`
   }
   <ol class="rows bare">${steps
     .map(({ title, done, words, action, urgent }, index) => {
       const look = done ? '' : index === next ? ' busy' : ' muted';
       const button =
         index === next && action
-          ? `<div class="act"><a class="btn gold sm" href="${action[1]}"><span>${action[0]}</span></a></div>`
+          ? `<a class="btn gold sm" href="${action[1]}"><span>${action[0]}</span></a>`
           : urgent && action
-            ? `<p><a href="${action[1]}">${action[0]}</a></p>`
+            ? `<a href="${action[1]}">${action[0]}</a>`
             : '';
-      return `<li><span class="tick${look}" aria-hidden="true">${done ? '✓' : index + 1}</span><div class="grow"><strong>${title}</strong><span class="sr-only">${done ? ', done' : ', not done yet'}</span>${words ? `<div class="sub">${words}</div>` : ''}${button}</div></li>`;
+      return `<li><span class="tick${look}" aria-hidden="true">${done ? '✓' : index + 1}</span><div class="grow"><strong>${title}</strong><span class="sr-only">${done ? ', done' : ', not done yet'}</span>${words ? `<div class="sub">${words}</div>` : ''}</div>${button}</li>`;
     })
     .join('')}</ol>
   ${left === 0 && !noCamera ? '<div class="act"><a class="btn" href="/clips"><span>Open Clips</span></a></div>' : ''}

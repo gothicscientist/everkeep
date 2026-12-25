@@ -253,8 +253,8 @@ export function archiveRouter(deps: ArchiveRouterDeps): Router {
     const active = chips(params, cameras);
     // Closed, so the newest clip is on the first screen. The chips say what is active.
     return `<div class="stack-sm">
-<details class="panel search clip-search">
-<summary>${active ? 'Change search' : 'Search clips'}</summary>
+<details class="clip-search">
+<summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>${active ? 'Edit filters' : 'Search clips'}</span></summary>
 <form method="get" action="/clips">
 ${older ? '<input type="hidden" name="view" value="older">' : ''}
 ${select(
@@ -288,16 +288,14 @@ ${active}
   const driveUrl = (fileId: string) =>
     `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`;
 
-  /** What Ring said before it stopped answering, told as the past. */
+  /** What Ring said before it stopped answering, told concisely. */
   function unsureNotice(offline: CameraRecord[]): string {
     if (offline.length === 0) return '';
-    const lines = offline.map(
-      ({ name }) => `<strong>${escapeHtml(name)} was offline when Ring last told us</strong>`,
-    );
-    return `<aside class="notice">${lines.join('')}<p>Ring did not answer the last time we asked, so this may have changed. <a href="/ring/linked">Check again</a></p></aside>`;
+    const names = new Intl.ListFormat('en-US').format(offline.map(({ name }) => name));
+    return `<aside class="slim-bar info"><span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>${escapeHtml(names)} last seen offline</span></span><span class="slim-bar-actions"><a class="slim-bar-link" href="/ring/linked">Check</a></span></aside>`;
   }
 
-  /** Paid cameras that are offline right now. Only those cost the customer clips. */
+  /** Calm single-line offline status bar (no troubleshooting lecture). */
   async function offlineNotice(
     offline: CameraRecord[],
     accountIds: string[],
@@ -308,20 +306,28 @@ ${active}
       await Promise.all(accountIds.map((id) => stores.archive.gaps(id, now(), now() + 1)))
     ).flat();
     const today = dateAndTime(now(), timeZone).date;
-    const lines = offline.map((camera) => {
-      const gap = gaps.find(
-        ({ accountId, deviceId, endedAt }) =>
-          accountId === camera.accountId && deviceId === camera.deviceId && endedAt === undefined,
-      );
-      if (!gap) return `<strong>${escapeHtml(camera.name)} is offline</strong>`;
-      const { date } = dateAndTime(gap.startedAt, timeZone);
-      return `<strong>${escapeHtml(camera.name)} is offline ${gapTimes(gap, timeZone)}${date === today ? '' : `, ${date}`}</strong>`;
-    });
-    return `<aside class="notice warn">${lines.join('')}<p>${lines.length === 1 ? 'It records nothing until it is back. Check its' : 'They record nothing until they are back. Check their'} power and Wi-Fi.</p></aside>`;
+    const first = offline[0]!;
+    const gap = gaps.find(
+      ({ accountId, deviceId, endedAt }) =>
+        accountId === first.accountId && deviceId === first.deviceId && endedAt === undefined,
+    );
+    const label =
+      offline.length > 1
+        ? `${offline.length} cameras offline`
+        : gap
+          ? `${first.name} offline · ${gapTimes(gap, timeZone)}${dateAndTime(gap.startedAt, timeZone).date === today ? '' : `, ${dateAndTime(gap.startedAt, timeZone).date}`}`
+          : `${first.name} offline`;
+    return `<aside class="slim-bar warn"><span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>${escapeHtml(label)}</span></span><span class="slim-bar-actions"><a class="slim-bar-link" href="/ring/linked">Cameras</a></span></aside>`;
   }
 
-  /** Adds a saved clip to a case without leaving the list to look for it again. */
-  function addToIncident(clip: ClipRecord, incidents: OpenIncident[], more: boolean, what: string) {
+  /** Clean overflow menu (⋯) for adding a saved clip to an incident or opening extra parts. */
+  function clipOverflow(
+    clip: ClipRecord,
+    files: string[],
+    incidents: OpenIncident[],
+    more: boolean,
+    what: string,
+  ): string {
     const own = incidents.filter(({ accountId }) => accountId === clip.accountId);
     const url = (incident: OpenIncident) => `/incidents/${encodeURIComponent(incident.id)}`;
     const inside = own
@@ -333,8 +339,19 @@ ${active}
         (incident) =>
           `<button type="submit" formaction="/api${url(incident)}/clips">${escapeHtml(incident.title)}</button>`,
       );
-    if (open.length === 0) return inside.join('');
-    return `${inside.join('')}<details class="clip-add"><summary>Add to incident<span class="sr-only">: ${what}</span></summary><form method="post"><input type="hidden" name="clipId" value="${escapeHtml(clip.id)}">${open.join('')}${more ? '<a href="/incidents">All incidents</a>' : ''}</form></details>`;
+    const parts =
+      files.length > 1
+        ? files.map((id, i) => `<a href="${driveUrl(id)}">Open part ${i + 1}</a>`).join('')
+        : files.length === 1
+          ? `<a href="${driveUrl(files[0]!)}">Open in Google Drive</a>`
+          : '';
+    const incidentItems =
+      open.length > 0
+        ? `<div class="clip-menu-head">Add to incident</div><form method="post"><input type="hidden" name="clipId" value="${escapeHtml(clip.id)}">${open.join('')}${more ? '<a href="/incidents">All incidents</a>' : ''}</form>`
+        : '';
+    const items = `${parts}${inside.join('')}${incidentItems}`;
+    if (!items) return '';
+    return `<details class="clip-more"><summary aria-label="More options for ${escapeHtml(what)}"><span aria-hidden="true">⋯</span></summary><div class="clip-menu">${items}</div></details>`;
   }
 
   function line(
@@ -350,7 +367,7 @@ ${active}
     const name = escapeHtml(camera?.name ?? item.clip?.deviceName ?? 'Camera');
     if (item.gap) {
       const times = gapTimes(item.gap, timeZone, current(item.gap.accountId)).replace(/ (?=[AP]M)/g, '&nbsp;');
-      return `<li class="clip-row"><span class="thumb off"><span class="tick gap" aria-hidden="true">!</span></span><div class="clip-body"><p class="clip-top"><strong class="bad">Offline</strong> ${times}</p><p class="clip-where">${name}</p></div></li>`;
+      return `<li class="clip-row"><div class="clip-main"><span class="thumb off"><span class="tick gap" aria-hidden="true">!</span></span><div class="clip-body"><p class="clip-title"><span class="bad">Offline</span> <span class="clip-cam">· ${name}</span></p><p class="clip-meta">${times}</p></div></div></li>`;
     }
     const { clip } = item;
     const { time } = dateAndTime(item.time, timeZone);
@@ -358,21 +375,25 @@ ${active}
     const where = `${name}${module ? ` (${escapeHtml(module)})` : ''}`;
     const length = clipLength(clip);
     const files = clip.saved?.fileIds ?? [];
-    const links = files.map((id, index) => {
-      // Two long links would not fit on a phone, and the line above says where the parts are.
-      const label =
-        files.length > 1
-          ? `Open part ${index + 1}<span class="sr-only"> in Google Drive: ${where}, ${time}</span>`
-          : `Open in Google Drive<span class="sr-only">: ${where}, ${time}</span>`;
-      return `<a href="${driveUrl(id)}">${label}</a>`;
-    });
-    const actions = `${links.join('')}${
+    const primaryHref = files[0] ? driveUrl(files[0]) : undefined;
+    // Visual-first: saved clips show clean 2-line metadata (zero repeated "Saved on Google Drive").
+    const statusBadge =
       clip.status === 'saved'
-        ? addToIncident(clip, incidents, moreIncidents, `${where}, ${time}`)
-        : ''
-    }`;
-    const tone = { saved: 'saved', waiting: 'waiting', not_saved: 'bad' }[clip.status];
-    return `<li class="clip-row" data-clip="${escapeHtml(clip.id)}" data-status="${clip.status}">${thumb(clip, camera)}<div class="clip-body"><p class="clip-top"><strong>${time}</strong> ${clipType(clip)}</p><p class="clip-where">${where}${length ? ` · ${length}` : ''}</p><p class="clip-state ${tone}">${clipStatus(clip, item.onPc)}${clip.partial ? '. Ring had only part of it.' : ''}</p></div>${actions ? `<div class="clip-actions">${actions}</div>` : ''}</li>`;
+        ? clip.partial
+          ? ' · <span class="clip-state waiting">Partial</span>'
+          : !clip.saved && item.onPc
+            ? ' · <span class="clip-state saved">On PC</span>'
+            : ''
+        : ` · <span class="clip-state ${clip.status === 'waiting' ? 'waiting' : 'bad'}">${escapeHtml(clipStatus(clip, item.onPc))}${clip.partial ? ' · Partial' : ''}</span>`;
+    const inner = `${thumb(clip, camera)}<div class="clip-body"><p class="clip-title">${clipType(clip)} <span class="clip-cam">· ${where}</span></p><p class="clip-meta">${time}${length ? ` · ${length}` : ''}${statusBadge}</p></div>`;
+    const main = primaryHref
+      ? `<a class="clip-main" href="${primaryHref}">${inner}</a>`
+      : `<div class="clip-main">${inner}</div>`;
+    const menu =
+      clip.status === 'saved'
+        ? clipOverflow(clip, files, incidents, moreIncidents, `${where}, ${time}`)
+        : '';
+    return `<li class="clip-row" data-clip="${escapeHtml(clip.id)}" data-status="${clip.status}">${main}${menu}</li>`;
   }
 
   /** Passes one small picture from Ring to the customer, straight through. */
@@ -616,7 +637,6 @@ ${active}
       const whose = `For the ${about.map(({ label }) => label).join(' and the ')}.`;
       step.detail = step.detail ? `${whose} ${step.detail}` : whose;
     }
-    // The card is about one Ring account. Never let it hide what stops another one.
     const othersHtml = each
       .filter(
         ({ account, step: other }) =>
@@ -625,9 +645,10 @@ ${active}
           other.action &&
           ['unknown', 'active'].includes(account.plan),
       )
+      .slice(0, 1)
       .map(
         ({ account, step: other }) =>
-          `<aside class="notice warn"><strong>${escapeHtml(`${other.status}: ${account.label}`)}</strong><p>${escapeHtml(other.detail ?? '')}</p><p><a href="${escapeHtml(other.action!.href)}">${escapeHtml(other.action!.label)}</a></p></aside>`,
+          `<aside class="slim-bar warn"><span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>${escapeHtml(`${other.status} · ${account.label}`)}</span></span><span class="slim-bar-actions"><a class="slim-bar-link" href="${escapeHtml(other.action!.href)}">${escapeHtml(other.action!.label)}</a></span></aside>`,
       )
       .join('');
     const statusPill = `<span class="pill ${step.live ? 'live' : 'warn'}"><span class="beat" aria-hidden="true"></span><span>${escapeHtml(step.status)}</span></span>`;
@@ -636,7 +657,7 @@ ${active}
     const destPills = [
       places.some(({ driveFull }) => driveFull)
         ? step.live
-          ? '<span class="pill"><span class="tick gap" aria-hidden="true">!</span>Google Drive is full</span>'
+          ? '<span class="pill"><span class="tick gap" aria-hidden="true">!</span>Drive full</span>'
           : ''
         : places.some(({ driveStatus }) => driveStatus === 'active')
           ? '<span class="pill"><span class="tick" aria-hidden="true">✓</span>Google Drive</span>'
@@ -648,43 +669,40 @@ ${active}
       .filter(Boolean)
       .join('');
 
-    // Conditional uncovered-camera nudge (only when saving works, never for encrypted/unknown devices,
-    // and not in the way of someone who is looking for a clip).
-    // While Ring is silent about a plan, its cameras may be paid for by now.
+    const offlineHtml =
+      othersHtml || (await offlineNotice(offlineNow, accountIds, timeZone)) || unsureNotice(offlineBefore);
+
+    // Never stack an upsell bar beneath an offline/status bar: at most one slim bar on screen.
     const known = accounts.filter(
       ({ accountId, plan }) => plan !== 'signed_out' && deps.coverage.isPlanCurrent(accountId),
     );
-    const uncovered = step.live && !filtered
-      ? known.flatMap((account) =>
-          account.cameras
-            .filter((camera) => camera.isCamera && camera.encrypted === false && !paid(camera))
-            .map((camera) => ({ name: camera.name, plan: account.plan })),
-        )
-      : [];
+    const uncovered =
+      step.live && !filtered && !offlineHtml
+        ? known.flatMap((account) =>
+            account.cameras
+              .filter((camera) => camera.isCamera && camera.encrypted === false && !paid(camera))
+              .map((camera) => ({ name: camera.name, plan: account.plan })),
+          )
+        : [];
     const uncoveredCameras = uncovered.map(({ name }) => name);
-    // A plan that never started is not in Ring My Apps. The next page says where it is.
-    const where = uncovered.every(({ plan }) => plan === 'active') ? ' in Ring My Apps' : '';
+    const nudgeLabel =
+      uncoveredCameras.length === 1
+        ? `${uncoveredCameras[0]} not in plan · $2.99/mo`
+        : `${uncoveredCameras.length} cameras not in plan · $2.99/mo`;
     const nudgeHtml =
       uncoveredCameras.length > 0
-        ? `<aside class="nudge" data-coverage-nudge data-coverage-key="${escapeHtml(uncoveredCameras.join(','))}">
-  <div class="stack-sm">
-    <strong>${uncoveredCameras.length} ${uncoveredCameras.length === 1 ? 'camera is' : 'cameras are'} not backed up yet</strong>
-    <p class="sub">${escapeHtml(uncoveredCameras.join(', '))} · $2.99 ${uncoveredCameras.length === 1 ? '' : 'each '}per month${where}.</p>
-  </div>
-  <div class="row">
-    <a class="btn ${step.action ? 'soft' : 'gold'}" href="/ring/linked"><span>Review cameras</span></a>
-    <button class="btn soft" type="button" data-dismiss-nudge><span>Dismiss</span></button>
-  </div>
+        ? `<aside class="slim-bar" data-coverage-nudge data-coverage-key="${escapeHtml(uncoveredCameras.join(','))}">
+  <span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>${escapeHtml(nudgeLabel)}</span></span>
+  <span class="slim-bar-actions"><a class="slim-bar-link" href="/ring/linked">Add</a><button class="icon-btn" type="button" data-dismiss-nudge aria-label="Dismiss">×</button></span>
 </aside>`
         : '';
 
     const older = counts.older
-      ? `<a class="pill" href="/clips?view=older">${number(counts.older)} past 180 days</a>`
+      ? `<a class="pill" href="/clips?view=older">${number(counts.older)} past 180d</a>`
       : '';
     const words = step.headline
       ? `<p class="headline">${escapeHtml(step.headline)}</p>`
-      : `<div class="num">${number(counts.kept)}</div>
-    <p class="what">${counts.kept === 1 ? 'clip' : 'clips'} kept.${step.live && copying ? ` ${number(copying)} not copied yet.` : ''}</p>`;
+      : `<div class="vault-stat"><div class="num">${number(counts.kept)}</div><p class="what">${counts.kept === 1 ? 'clip saved' : 'clips saved'}${step.live && copying ? ` · ${number(copying)} copying` : ''}</p></div>`;
     const action = step.action
       ? `<a class="btn gold" href="${escapeHtml(step.action.href)}"><span>${escapeHtml(step.action.label)}</span></a>`
       : '';
@@ -697,11 +715,7 @@ ${active}
     ${action}
   </div>
 </section>`;
-    const offlineHtml =
-      othersHtml +
-      (await offlineNotice(offlineNow, accountIds, timeZone)) + unsureNotice(offlineBefore);
     const notice = `<div data-live-notice${offlineHtml ? '' : ' hidden'}>${offlineHtml}</div>`;
-    // An open page swaps these parts, so its version is made from every word in them.
     const offer = `<div data-live-offer${nudgeHtml ? '' : ' hidden'}>${nudgeHtml}</div>`;
     const clips = `<div class="stack" data-live-list>${list.join('')}${next}</div>`;
     const version = createHash('sha256').update(hero + notice + offer + clips).digest('base64url');
@@ -719,8 +733,7 @@ ${active}
 ${notice}
 ${offer}
 ${items.length > 0 || filtered ? filters(params, cameras, search.older) : ''}
-${clips}
-<p class="clip-links"><a href="/incidents">Incidents</a><a href="/ring/linked">Your cameras</a></p>`,
+${clips}`,
       { nav: 'clips' },
     );
   });
