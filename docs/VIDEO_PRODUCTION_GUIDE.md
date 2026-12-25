@@ -5,7 +5,7 @@
 - **Hard External Deadline:** **Submit PR Cut by Feb 10, 2027** (Ring PR review requires **10–12 business days** before the **March 1, 2027** launch)
 - **PR Review Contact:** `rbks-pr-team@amazon.com` (and your primary Ring Appstore contact) — include exact target publication date (`March 1, 2027`).
 - **Active Submission Mode:** **Google Drive only** (`DEC-005`) unless Ring confirms the PC/NAS companion in writing before Feb 10. Swap lines for the PC/NAS variant are clearly marked below.
-- **Screens checked against:** `main` at `9dd2c5f`. Film the deployed app at that version or later; it must be linked to real Ring cameras, so it cannot be filmed before a server is running.
+- **Screens checked against:** `main` at `2c4ef9e` (all 6 certification build gaps closed, including the first-visit tour on `/ring/linked`). Film the deployed app at `2c4ef9e` or later; filming requires a live deployed server, a real US Ring test account with 3 cameras, a real Google Drive account, and the six production company details, so it cannot be filmed before live infrastructure is up.
 - **Storyboards & Captions:** Captions are ready to upload in `docs/design-boards/pine-v4-full/` (`everkeep-video-drive-only.srt`, `everkeep-video-30s-drive-only.srt`, and the PC/NAS versions `everkeep-video.srt`, `everkeep-video-30s.srt`). They match the scripts below. The storyboard picture (`png/video-storyboard.png`) shows older headlines, sample photos and older screens: use it only for the order of shots. **The scripts in sections 4 and 5 win.**
 
 ---
