@@ -125,14 +125,16 @@ export function createDriveDestination(options: DriveDestinationOptions) {
     token: string,
     path: ClipFile['folders'],
   ): Promise<string> {
+    const levels = path.map(({ key, name }) => ({ name, value: marker(accountId, key) }));
+    // Looked up together, made one after another: a new folder needs the one it goes in.
+    const found = await Promise.all(
+      levels.map(({ value }) => api.find(token, 'everkeep_folder', value)),
+    );
     let parentId: string | undefined;
-    for (const { key, name } of path) {
-      const value = marker(accountId, key);
+    for (const [index, { name, value }] of levels.entries()) {
       parentId =
-        (await api.find(token, 'everkeep_folder', value)) ??
-        (await api.createFolder(token, name, parentId, {
-          everkeep_folder: value,
-        }));
+        found[index] ??
+        (await api.createFolder(token, name, parentId, { everkeep_folder: value }));
     }
     return parentId!;
   }

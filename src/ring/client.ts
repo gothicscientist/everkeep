@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import { readBody } from '../readBody.js';
 import { parseRetryAfterMs, RingApiError, type RingFetch, type RingRequest } from './http.js';
 
 export interface RingTokens {
@@ -188,41 +189,8 @@ function isBlockedRedirectHost(rawHostname: string): boolean {
   return !host.includes('.');
 }
 
-/** Reads a media body into memory up to `maxBytes`, aborting if larger so one file cannot OOM the server. */
-async function readBoundedMedia(
-  response: Response,
-  maxBytes: number,
-  operation: string,
-): Promise<Buffer> {
-  const declared = Number(response.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    await response.body?.cancel();
-    throw new Error(`Ring ${operation} exceeded ${maxBytes} bytes`);
-  }
-  if (!response.body) {
-    const data = Buffer.from(await response.arrayBuffer());
-    if (data.length > maxBytes) throw new Error(`Ring ${operation} exceeded ${maxBytes} bytes`);
-    return data;
-  }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        throw new Error(`Ring ${operation} exceeded ${maxBytes} bytes`);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return Buffer.concat(chunks, total);
-}
+const readMedia = (response: Response, maxBytes: number, operation: string) =>
+  readBody(response, maxBytes, () => new Error(`Ring ${operation} exceeded ${maxBytes} bytes`));
 
 export function createRingClient(options: RingClientOptions) {
   const now = options.now ?? Date.now;
@@ -522,7 +490,7 @@ export function createRingClient(options: RingClientOptions) {
 
     async downloadClip(auth: RingAuth, deviceId: string, clip: ClipRequest): Promise<RingClip> {
       const { response, partial } = await openClip(auth, deviceId, clip);
-      return { data: await readBoundedMedia(response, maxClipBytes, 'media download'), partial };
+      return { data: await readMedia(response, maxClipBytes, 'media download'), partial };
     },
 
     /** One small JPEG from Ring's own recording. Undefined when we cannot read what Ring sent. */
@@ -545,7 +513,7 @@ export function createRingClient(options: RingClientOptions) {
       );
       let data: Buffer;
       try {
-        data = await readBoundedMedia(response, maxPictureBytes, 'picture download');
+        data = await readMedia(response, maxPictureBytes, 'picture download');
       } catch {
         return undefined;
       }

@@ -122,7 +122,7 @@ export function createFakeGoogle() {
       if (!upload) return json(404, {});
       if (headers['Content-Range']?.startsWith('bytes */')) return resumeFrom(upload);
 
-      const chunk = Buffer.from(init.body as Uint8Array);
+      const chunk = Buffer.from(await new Response(init.body).arrayBuffer());
       if (cutUploadAfter !== undefined) {
         upload.received = chunk.subarray(0, cutUploadAfter);
         cutUploadAfter = undefined;

@@ -6,6 +6,9 @@
  *
  * Every recording gets a record, saved or not, so gaps are visible.
  *
+ * Several customers are served at once, each with one recording at a time: a long
+ * recording of one does not hold up the others, and nobody's folders are made twice.
+ *
  * Google Drive copies are made here. A paired PC or NAS fetches its own copy:
  * this worker only works out which recording it should ask for.
  */
@@ -19,6 +22,7 @@ import { RingApiError } from '../ring/http.js';
 import type { ClipRecord, NotSavedReason, Stores } from '../store/types.js';
 import type { RingEvent } from '../webhooks/ringEvent.js';
 import { type ClipFile, type Destination, NoDestinationError } from './destination.js';
+import { createMemoryBudget } from './memoryBudget.js';
 import { clipPath, clipRanges } from './naming.js';
 
 const SECOND = 1000;
@@ -36,6 +40,15 @@ const NOT_READY_LIMIT = 2 * MINUTE;
 const NOT_READY_DELAYS = [5, 10, 20, 30].map((seconds) => seconds * SECOND);
 /** Problems the customer or a service can fix are retried this long. */
 const GIVE_UP_AFTER = 24 * HOUR;
+/** How many customers are served at once. */
+const MAX_PARALLEL = 8;
+/** On the safe side: a megabyte per second is far more than Ring's cameras record. */
+const BYTES_PER_MS = 1000;
+/** Video in memory at once: many short recordings, or one part of 15 minutes. */
+const MEMORY_BUDGET = 512 * 1024 * 1024;
+
+/** The server is stopping before this recording was begun. It is still due. */
+class StoppedError extends Error {}
 
 export interface BackupOptions {
   stores: Stores;
@@ -45,6 +58,8 @@ export interface BackupOptions {
   destination: Destination;
   logger: Logger;
   now?: () => number;
+  maxParallel?: number;
+  memoryBudget?: number;
 }
 
 interface Outcome {
@@ -52,10 +67,21 @@ interface Outcome {
   again?: number;
 }
 
+interface Due {
+  record: ClipRecord;
+  devices: () => Promise<RingDevice[]>;
+}
+
 export function createBackup(options: BackupOptions) {
   const { stores, client, connections, billing, destination, logger } = options;
   const now = options.now ?? Date.now;
-  let running: Promise<void> | undefined;
+  const maxParallel = options.maxParallel ?? MAX_PARALLEL;
+  const inBudget = createMemoryBudget(options.memoryBudget ?? MEMORY_BUDGET);
+  /** The accounts being served. */
+  const active = new Map<string, Promise<void>>();
+  /** What the last look found due and nobody has begun. */
+  let pending: Due[] = [];
+  let looking: Promise<void> | undefined;
   let stopped = false;
 
   const recordId = (...parts: string[]) =>
@@ -137,10 +163,11 @@ export function createBackup(options: BackupOptions) {
       .get(record.accountId)
       .then((connection) => connection && stores.users.findById(connection.userId));
     const fileIds: string[] = [];
-    const files: NonNullable<ClipRecord['saved']>['files'] = [];
+    const files: NonNullable<NonNullable<ClipRecord['saved']>['files']> = [];
     let partial = false;
 
-    for (const [index, { start, duration }] of clipRanges(event.start, event.end).entries()) {
+    /** False when we cannot read what Ring sent. */
+    async function copyPart(index: number, start: number, duration: number): Promise<boolean> {
       const clip = await connections.withAuth(record.accountId, (auth) =>
         client.downloadClip(auth, record.deviceId, {
           start,
@@ -149,9 +176,7 @@ export function createBackup(options: BackupOptions) {
         }),
       );
       // Never count something we cannot read as a backup.
-      if (clip.data.length < 8 || clip.data.toString('latin1', 4, 8) !== 'ftyp') {
-        return undefined;
-      }
+      if (clip.data.length < 8 || clip.data.toString('latin1', 4, 8) !== 'ftyp') return false;
       partial ||= clip.partial;
       const sha256 = createHash('sha256').update(clip.data).digest('hex');
       const file: ClipFile = {
@@ -175,6 +200,17 @@ export function createBackup(options: BackupOptions) {
         sha256,
         savedAt: now(),
       });
+      return true;
+    }
+
+    for (const [index, { start, duration }] of clipRanges(event.start, event.end).entries()) {
+      const readable = await inBudget(duration * BYTES_PER_MS, () => {
+        if (stopped && index === 0) throw new StoppedError();
+        // Not before its turn: Ring's "not ready yet" is only retried for a while.
+        record.firstDownloadAt ??= now();
+        return copyPart(index, start, duration);
+      });
+      if (!readable) return undefined;
     }
     return { fileIds, files, partial };
   }
@@ -224,7 +260,6 @@ export function createBackup(options: BackupOptions) {
       return untilRecheck > 0 ? { again: untilRecheck } : {};
     }
 
-    record.firstDownloadAt ??= now();
     const copied = await copy(record, event);
     if (!copied) return giveUp(record, 'unreadable');
 
@@ -361,6 +396,7 @@ export function createBackup(options: BackupOptions) {
       try {
         await recheck(record);
       } catch (error) {
+        if (error instanceof StoppedError) throw error;
         // The first copy stays. Stop at once if access ended or the device is gone.
         const stopRecheck =
           error instanceof NeedsRelinkError ||
@@ -392,6 +428,7 @@ export function createBackup(options: BackupOptions) {
       // isDuplicate removed it: do not write it back.
       if (!(await stores.clips.get(record.id))) return;
     } catch (error) {
+      if (error instanceof StoppedError) throw error;
       outcome = onError(record, error);
       record.attempts += 1; // counts failures only, so backoff starts small
     }
@@ -399,31 +436,58 @@ export function createBackup(options: BackupOptions) {
     await persist(record);
   }
 
-  async function pass(): Promise<void> {
+  async function serve({ record, devices }: Due): Promise<void> {
+    try {
+      await handle(record, devices);
+    } catch (error) {
+      if (error instanceof StoppedError) return;
+      // Still due. The clips after it must not wait for whatever is wrong with this one.
+      logger.error('backup record not handled', {
+        accountId: record.accountId,
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+    }
+  }
+
+  /** Begins what there is room for, one recording per account. */
+  function begin(): void {
+    while (!stopped && active.size < maxParallel) {
+      const index = pending.findIndex(({ record }) => !active.has(record.accountId));
+      if (index < 0) return;
+      const [due] = pending.splice(index, 1);
+      const { accountId } = due!.record;
+      active.set(
+        accountId,
+        serve(due!).finally(() => {
+          active.delete(accountId);
+          begin();
+        }),
+      );
+    }
+  }
+
+  /** Finds what is due now, also while earlier recordings are still on their way. */
+  async function look(): Promise<void> {
     if (stopped) return;
     const deviceLists = new Map<string, Promise<RingDevice[]>>();
-    for (const record of await stores.clips.listDue(now())) {
-      if (stopped) return; // still due, so the next start picks it up
-      // One device list per account per pass.
-      const devices = () => {
-        let list = deviceLists.get(record.accountId);
-        if (!list) {
-          list = connections.withAuth(record.accountId, (auth) => client.listDevices(auth));
-          list.catch(() => deviceLists.delete(record.accountId));
-          deviceLists.set(record.accountId, list);
-        }
-        return list;
-      };
-      try {
-        await handle(record, devices);
-      } catch (error) {
-        // Still due. The clips after it must not wait for whatever is wrong with this one.
-        logger.error('backup record not handled', {
-          accountId: record.accountId,
-          error: error instanceof Error ? error.name : 'unknown',
-        });
+    // One device list per account per look.
+    const devicesOf = (accountId: string) => {
+      let list = deviceLists.get(accountId);
+      if (!list) {
+        list = connections.withAuth(accountId, (auth) => client.listDevices(auth));
+        list.catch(() => deviceLists.delete(accountId));
+        deviceLists.set(accountId, list);
       }
-    }
+      return list;
+    };
+    const due = await stores.clips.listDue(now());
+    pending = due.map((record) => ({ record, devices: () => devicesOf(record.accountId) }));
+    begin();
+  }
+
+  /** Whoever finishes begins the next, so nobody active means nothing left. */
+  async function idle(): Promise<void> {
+    while (active.size > 0) await Promise.all(active.values());
   }
 
   return {
@@ -453,21 +517,22 @@ export function createBackup(options: BackupOptions) {
       }
     },
 
-    /** Does everything that is due. Calls made while one is running share it. */
-    runDue(): Promise<void> {
-      running ??= pass().finally(() => (running = undefined));
-      return running;
+    /**
+     * Does everything that is due. A call made meanwhile adds what became due since, so a
+     * recording that takes minutes does not hold up another customer.
+     */
+    async runDue(): Promise<void> {
+      looking ??= look().finally(() => (looking = undefined));
+      await looking;
+      await idle();
     },
 
-    /** Resolves when the pass in progress, if any, is over. */
-    async idle(): Promise<void> {
-      await running;
-    },
-
-    /** Finishes the recording in progress, if any, and starts no other. */
+    /** Finishes the recordings in progress and starts no other. */
     async stop(): Promise<void> {
       stopped = true;
-      await running;
+      pending = [];
+      await looking?.catch(() => {}); // whoever asked for it reports the problem
+      await idle();
     },
   };
 }
