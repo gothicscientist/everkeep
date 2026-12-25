@@ -99,6 +99,9 @@ sudo chown -R 1000:1000 /srv/everkeep/backups
 |---|---|
 | **Down** | `https://<host>/readyz`. No answer: `sudo docker compose ps`, then the logs. `database`: the disk (`df -h`). `not_configured`: the Ring keys are missing. |
 | **NoBackup** | The logs for `database backup failed`: its `reason` names the step. `deletion record not stored` usually has the same cause, and is tried again every 15 seconds. |
+| **RingRefreshFailed** | The logs for `ring refresh rejected` or `ring refresh failed`. A single rejected account means the customer has to link Ring again; many accounts at once points to Ring credentials or a Ring outage (`node dist/ops/smokeRing.js`). |
+| **RingBlocked** | Ring returned HTTP 406 (firewall or IP block, not retryable). Check the logs for `ring request blocked`, then contact Ring Developer Support with the stack's `IpAddress` output and the time it started. |
+| **ServerErrors** | The logs for `request failed` with `status >= 500`, and check `/readyz` plus disk space (`df -h`). |
 
 ## Deleted data and the 14 days
 

@@ -2,10 +2,14 @@
  * Outbound calls to Ring. Every request carries the User-Agent and
  * Hardware_Id headers; Ring's firewall answers 406 without them.
  */
+import type { Logger } from '../log.js';
+
 export class RingApiError extends Error {
   constructor(
     readonly operation: string,
     readonly httpStatus: number,
+    /** Milliseconds Ring asked us to wait (from Retry-After), when given. */
+    readonly retryAfterMs?: number,
   ) {
     super(`Ring ${operation} failed with status ${httpStatus}`);
     this.name = 'RingApiError';
@@ -16,6 +20,8 @@ export interface RingHttpOptions {
   userAgent: string;
   fetch?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
+  logger?: Logger;
+  now?: () => number;
 }
 
 export interface RingRequest {
@@ -33,10 +39,31 @@ export interface RingRequest {
 const MAX_ATTEMPTS = 3;
 /** A longer Retry-After is left to the caller's queue instead of holding the request. */
 const MAX_WAIT_MS = 10_000;
+/** Cap parsed Retry-After so a bad header cannot stall background queues forever. */
+const MAX_RETRY_AFTER_MS = 15 * 60_000;
+
+/** Parses an RFC 9110 Retry-After header (delta-seconds or HTTP-date) into milliseconds. */
+export function parseRetryAfterMs(header: string | null, now = Date.now()): number | undefined {
+  if (!header) return undefined;
+  const trimmed = header.trim();
+  if (!trimmed) return undefined;
+  const seconds = Number(trimmed);
+  let waitMs: number;
+  if (Number.isFinite(seconds)) {
+    waitMs = Math.ceil(seconds * 1000);
+  } else {
+    const until = Date.parse(trimmed);
+    if (!Number.isFinite(until)) return undefined;
+    waitMs = until - now;
+  }
+  if (waitMs <= 0) return undefined;
+  return Math.min(waitMs, MAX_RETRY_AFTER_MS);
+}
 
 export function createRingHttp(options: RingHttpOptions) {
   const doFetch = options.fetch ?? fetch;
   const sleep = options.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms)));
+  const now = options.now ?? Date.now;
 
   return async function ringFetch(request: RingRequest): Promise<Response> {
     const headers: Record<string, string> = {
@@ -63,14 +90,23 @@ export function createRingHttp(options: RingHttpOptions) {
         signal: AbortSignal.timeout(request.timeoutMs ?? 15_000),
       });
 
+      // 406 is a Ring WAF/IP block and is not retryable; log loudly so alarms fire.
+      if (response.status === 406) {
+        options.logger?.error('ring request blocked', {
+          operation: request.operation,
+          status: 406,
+        });
+        return response;
+      }
+
       // 429 means Ring did not act, so any method may retry. A 5xx is only
       // retried for reads: a repeated write could spend a one-time code or nonce.
       const retryable =
         response.status === 429 || (response.status >= 500 && request.method === 'GET');
       if (!retryable || attempt === MAX_ATTEMPTS) return response;
 
-      const retryAfter = Number(response.headers.get('retry-after'));
-      const waitMs = retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** (attempt - 1);
+      const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), now());
+      const waitMs = retryAfterMs ?? 1000 * 2 ** (attempt - 1);
       if (waitMs > MAX_WAIT_MS) return response;
       await sleep(waitMs);
     }

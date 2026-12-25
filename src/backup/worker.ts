@@ -277,17 +277,41 @@ export function createBackup(options: BackupOptions) {
     if (error instanceof DriveError && error.storageFull) {
       return retryForADay(record, HOUR, 'storage_full');
     }
-    if (error instanceof RingApiError && error.operation === 'media download') {
-      if (error.httpStatus === 416 || error.httpStatus === 425) {
-        const deadline =
-          Math.max(record.firstDownloadAt ?? now(), record.saved?.end ?? 0) + NOT_READY_LIMIT;
-        if (now() > deadline) return giveUp(record, 'no_recording');
-        const delay = NOT_READY_DELAYS[Math.min(record.attempts, NOT_READY_DELAYS.length - 1)]!;
-        return wait(record, delay + Math.floor(Math.random() * SECOND));
+    if (error instanceof RingApiError) {
+      if (error.operation === 'media download') {
+        if (error.httpStatus === 416 || error.httpStatus === 425) {
+          const deadline =
+            Math.max(record.firstDownloadAt ?? now(), record.saved?.end ?? 0) + NOT_READY_LIMIT;
+          if (now() > deadline) return giveUp(record, 'no_recording');
+          const delay = NOT_READY_DELAYS[Math.min(record.attempts, NOT_READY_DELAYS.length - 1)]!;
+          return wait(record, delay + Math.floor(Math.random() * SECOND));
+        }
+        if (error.httpStatus === 422) return giveUp(record, 'unreadable');
+        if (error.httpStatus === 400 || error.httpStatus === 404) return giveUp(record, 'failed');
       }
+      // 403 (forbidden or before consent date) and 404 on device reads never self-heal.
       if (error.httpStatus === 403) return giveUp(record, 'not_authorized');
-      if (error.httpStatus === 422) return giveUp(record, 'unreadable');
-      if (error.httpStatus === 400 || error.httpStatus === 404) return giveUp(record, 'failed');
+      if (
+        error.httpStatus === 404 &&
+        (error.operation === 'event history read' || error.operation === 'configuration read')
+      ) {
+        return giveUp(record, 'not_authorized');
+      }
+      if (error.httpStatus === 406) {
+        logger.error('backup attempt blocked by ring', {
+          accountId: record.accountId,
+          attempts: record.attempts,
+        });
+        return retryForADay(record, HOUR, 'failed');
+      }
+      if (error.retryAfterMs !== undefined) {
+        logger.error('backup attempt rate limited', {
+          accountId: record.accountId,
+          attempts: record.attempts,
+          status: error.httpStatus,
+        });
+        return retryForADay(record, Math.max(backoff(record), error.retryAfterMs), 'failed');
+      }
     }
     logger.error('backup attempt failed', {
       accountId: record.accountId,
@@ -307,14 +331,22 @@ export function createBackup(options: BackupOptions) {
       try {
         await recheck(record);
       } catch (error) {
-        // The first copy stays. Try the second look a few more times.
+        // The first copy stays. Stop at once if access ended or the device is gone.
+        const stopRecheck =
+          error instanceof NeedsRelinkError ||
+          (error instanceof RingApiError &&
+            (error.httpStatus === 403 || error.httpStatus === 404));
         record.attempts += 1;
         logger.error('backup recheck failed', {
           accountId: record.accountId,
           error: error instanceof Error ? error.name : 'unknown',
         });
-        if (record.attempts < 5) {
-          record.nextAttemptAt = now() + backoff(record);
+        if (!stopRecheck && record.attempts < 5) {
+          const waitMs =
+            error instanceof RingApiError && error.retryAfterMs !== undefined
+              ? Math.max(backoff(record), error.retryAfterMs)
+              : backoff(record);
+          record.nextAttemptAt = now() + waitMs;
           await persist(record);
           return;
         }

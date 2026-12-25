@@ -17,7 +17,7 @@ Parameters:
     AllowedPattern: ^(Z[A-Z0-9]+)?$
   AlarmEmail:
     Type: String
-    Description: Gets a message when the server is down or a backup is missing
+    Description: Gets a message when the server is down, a backup is missing, Ring refuses requests, or token refreshes fail
     AllowedPattern: ^[^@\s]+@[^@\s]+$
   Image:
     Type: AWS::EC2::Image::Id
@@ -301,6 +301,30 @@ Resources:
       MetricTransformations:
         - { MetricNamespace: Everkeep, MetricName: DatabaseBackups, MetricValue: "1" }
 
+  RingRefreshFailure:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref Logs
+      FilterPattern: '{ ($.message = "ring refresh rejected") || ($.message = "ring refresh failed") }'
+      MetricTransformations:
+        - { MetricNamespace: Everkeep, MetricName: RingRefreshFailures, MetricValue: "1" }
+
+  RingBlock:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref Logs
+      FilterPattern: '{ $.message = "ring request blocked" }'
+      MetricTransformations:
+        - { MetricNamespace: Everkeep, MetricName: RingBlockedRequests, MetricValue: "1" }
+
+  ServerError:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref Logs
+      FilterPattern: '{ ($.message = "request failed") && ($.status >= 500) }'
+      MetricTransformations:
+        - { MetricNamespace: Everkeep, MetricName: Server5xxErrors, MetricValue: "1" }
+
   Alarms:
     Type: AWS::SNS::Topic
     Properties:
@@ -318,6 +342,51 @@ Resources:
       Threshold: 1
       ComparisonOperator: LessThanThreshold
       TreatMissingData: breaching
+      AlarmActions: [!Ref Alarms]
+      OKActions: [!Ref Alarms]
+
+  RingRefreshFailed:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A Ring token refresh failed or was rejected. See "When an alarm arrives" in deploy/README.md.
+      Namespace: Everkeep
+      MetricName: RingRefreshFailures
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Alarms]
+      OKActions: [!Ref Alarms]
+
+  RingBlocked:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Ring answered HTTP 406 (WAF or IP block). Contact Ring Developer Support with the server's static IP. See "When an alarm arrives" in deploy/README.md.
+      Namespace: Everkeep
+      MetricName: RingBlockedRequests
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Alarms]
+      OKActions: [!Ref Alarms]
+
+  ServerErrors:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Five or more HTTP 5xx server errors in 5 minutes. See "When an alarm arrives" in deploy/README.md.
+      Namespace: Everkeep
+      MetricName: Server5xxErrors
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
       AlarmActions: [!Ref Alarms]
       OKActions: [!Ref Alarms]
 

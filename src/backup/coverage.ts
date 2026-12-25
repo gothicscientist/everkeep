@@ -96,6 +96,29 @@ export function createCoverage(options: CoverageOptions) {
         state: 'removed',
         source: 'check',
       });
+      await cancelScheduledClips(accountId, camera.deviceId);
+    }
+  }
+
+  /** Stops pending downloads and rechecks for a removed device without deleting saved clips. */
+  async function cancelScheduledClips(accountId: string, deviceId: string): Promise<void> {
+    let cancelled = 0;
+    for (const clip of await stores.clips.listByAccount(accountId)) {
+      if (clip.deviceId !== deviceId || clip.nextAttemptAt === undefined) continue;
+      if (clip.status === 'saved') {
+        await stores.clips.update({ ...clip, nextAttemptAt: undefined });
+      } else {
+        await stores.clips.update({
+          ...clip,
+          status: 'not_saved',
+          reason: 'not_authorized',
+          nextAttemptAt: undefined,
+        });
+      }
+      cancelled += 1;
+    }
+    if (cancelled > 0) {
+      logger.info('removed device jobs cancelled', { accountId, cancelled });
     }
   }
 
