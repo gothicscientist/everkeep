@@ -113,7 +113,7 @@ async function customer({ drive = true, companion = false } = {}) {
       .field('time', '14:56')
       .attach('file', MP4, name)
       .expect(303);
-  return { ...context, get, incident, id, attach, upload };
+  return { ...context, cookie, get, incident, id, attach, upload };
 }
 
 /** The smallest file that counts as an MP4: `ftyp`, `moov` with `mvhd`, and `mdat`. */
@@ -173,6 +173,15 @@ describe('incident timeline lanes', () => {
         }
       }
     }
+  });
+
+  it('keeps the end of a block open when the end of one of its gaps is not known', () => {
+    const gap = (from: number, to: number, open: boolean) => ({ ...clip('gap', from, to), open });
+    const size = { min: 1, step: 1 };
+    const open = (items: LaneItem<string>[]) => layoutLane(items, size).blocks.map((b) => b.open);
+    expect(open([gap(0.1, 0.2, false), gap(0.5, 1, true)])).toEqual([false, true]);
+    expect(open([gap(0.1, 0.5, false), gap(0.5, 1, true)])).toEqual([true]);
+    expect(open([gap(0.1, 0.5, false), clip('saved', 0.7)])).toEqual([false, false]);
   });
 
   it('has a style for each place that the page can use', () => {
@@ -299,6 +308,13 @@ describe('case summary PDF words', () => {
       // The bar on the timeline has its own label.
       expect(texts[0]).toContain(words.replace('Door', 'Door:'));
       expect(texts[0]).not.toContain(not.replace('Door', 'Door:'));
+      // The bar fades out, and the key says why, only while the end is not known.
+      const open = words === unknown;
+      expect(/class="lane-seg gap open /.test(texts[0]!)).toBe(open);
+      expect(texts[0]!.includes('Fading = offline, end not known')).toBe(open);
+      for (const pdf of texts.slice(1)) {
+        expect(pdf.includes('Fading orange = offline, end not known')).toBe(open);
+      }
     };
     await says(goesOn, unknown);
 
@@ -327,6 +343,36 @@ describe('case summary PDF words', () => {
     await says('Front Door offline from 2:54 PM to 2:55 PM', 'end not known');
   });
 
+  it('asks Ring once after a restart before it says that a gap goes on', async () => {
+    const context = await customer();
+    await context.attach('c1', 'drive');
+    await context.stores.cameras.observe({
+      accountId: alice.accountId,
+      deviceId: 'd1',
+      at: NOW - 6 * MINUTE,
+      state: 'offline',
+      source: 'event',
+    });
+    const goesOn = 'Front Door offline since 2:54 PM';
+    // Back online while Everkeep was restarting, and Ring's message about it was missed.
+    context.fake.setDevices(alice.accountId, [{ id: 'd1', name: 'Front Door' }]);
+    const { app } = setup(context);
+    const get = (path: string) => request(app).get(path).set('Cookie', context.cookie);
+    const asked = () => context.fake.calls('GET', '/v1/devices').length;
+    const before = asked();
+    // Opened together, they share one question to Ring.
+    const [page, pdf] = await Promise.all([
+      get(context.incident).expect(200),
+      pdfWords(() => get(`${context.incident}/summary.pdf`).expect(200)),
+      get('/incidents').expect(200),
+    ]);
+    for (const text of [page.text, pdf]) {
+      expect(text).toContain('Front Door offline from 2:54 PM to 3:00 PM');
+      expect(text).not.toContain(goesOn);
+    }
+    expect(asked()).toBe(before + 1);
+  });
+
   it('marks each run of unknown characters once', () => {
     const latin = (codePoint: number) => codePoint < 0x100;
     expect(markMissing('Café\n10:30', latin)).toBe('Café\n10:30');
@@ -336,12 +382,13 @@ describe('case summary PDF words', () => {
 
   it('says which characters it could not show, and only then', async () => {
     const context = await customer();
+    const coverage = { isCurrent: () => true, checkFirst: async () => undefined };
     await context.upload('駐車場 🚐.mp4');
     const incident = (await context.stores.incidents.get(context.id))!;
     const words = async (note: string) =>
       pdfWords(async () =>
         renderCaseSummaryPdf(
-          await buildIncidentTimeline(context.stores, { ...incident, note }, ZONE, NOW, () => true),
+          await buildIncidentTimeline(context.stores, { ...incident, note }, ZONE, NOW, coverage),
         ),
       );
     const marked = await words('Van 🚐 left at 10:30');

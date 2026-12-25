@@ -211,6 +211,8 @@ ${timeZoneSelect(savedZone)}
     planActive: boolean;
     until?: number;
     savable?: boolean;
+    /** With a plan, new clips would be saved, and nothing on the page warns that they are not. */
+    working?: boolean;
     signedOut: boolean;
   }> {
     let cameras: Camera[] | undefined;
@@ -259,6 +261,16 @@ ${timeZoneSelect(savedZone)}
     const canAdd = planMode === 'active' && cameras.some(isWorthAdding);
     const paidButUnsavable =
       planMode === 'active' && cameras.some((camera) => camera.inPlan && camera.encrypted);
+    // Before a plan, every camera that could be in it counts.
+    const working =
+      !paidButUnsavable &&
+      cameras.some(
+        (camera) =>
+          (planActive ? camera.inPlan : camera.isCamera) &&
+          camera.encrypted === false &&
+          camera.online !== false &&
+          !camera.motionOff,
+      );
     const old = !signedOut && asOf !== undefined ? dateAndTime(asOf, timeZone) : undefined;
     const planLine = signedOut
       ? '<p>Your plan can be checked after Ring is linked again.</p>'
@@ -295,7 +307,7 @@ ${timeZoneSelect(savedZone)}
         : '',
       '<p class="sub"><a href="/help">Is a camera missing here?</a></p>',
     ].join('');
-    return { html, plan, planActive, until, savable: covered > 0, signedOut };
+    return { html, plan, planActive, until, savable: covered > 0, working, signedOut };
   }
 
   /** The first thing to do: nothing is saved before it is done. */
@@ -350,7 +362,7 @@ ${planSteps(ended !== undefined, '/ring/linked')}</div>`;
       trouble ||=
         cameras.signedOut ||
         cameras.plan === 'no_answer' ||
-        noSavableCamera ||
+        !cameras.working ||
         (needsPlan && cameras.until !== undefined) || // the plan ended
         (drive.todo && !drive.isNew); // full, or signed out
       ready &&= cameras.planActive && !drive.todo && !noSavableCamera && !cameras.signedOut;

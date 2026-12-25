@@ -16,7 +16,7 @@ The pictures inside the tour are drawings with sample words. The household behin
 |---|---|---|
 | ![New clips save themselves](png/01-phone.png) | ![Find any clip fast](png/02-phone.png) | ![Show what happened](png/03-phone.png) |
 
-[Help with the Quick tour button](png/04-help-phone.png)
+[Help with the Quick tour button](png/04-help-phone.png) · [Focus ring after Finish setup](png/05-next-step-phone.png)
 
 ## Desktop
 

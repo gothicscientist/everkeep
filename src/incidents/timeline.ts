@@ -3,6 +3,7 @@
  * integrity records, owner-added clips, Ring-reported offline gaps, and
  * untracked camera list for both the web page and the PDF/ZIP export.
  */
+import type { Coverage } from '../backup/coverage.js';
 import { clipPath } from '../backup/naming.js';
 import { clipStatus, clipType } from '../routes/archive.js';
 import type {
@@ -55,6 +56,10 @@ export interface TimelineGap {
   /** False while Ring cannot tell whether a gap that has no end yet is over. */
   current: boolean;
 }
+
+/** True when nobody can say yet whether a gap is over. */
+export const endNotKnown = ({ gap, current }: TimelineGap) =>
+  gap.endedAt === undefined && !current;
 
 export interface IncidentTimeline {
   incident: IncidentRecord;
@@ -152,16 +157,16 @@ export async function buildIncidentTimeline(
   incident: IncidentRecord,
   timeZone: string,
   now: number,
-  /** False when Ring did not answer the latest camera check of an account. */
-  isCurrent: (accountId: string) => boolean,
+  coverage: Pick<Coverage, 'isCurrent' | 'checkFirst'>,
 ): Promise<IncidentTimeline> {
-  const [rawClips, manualRecords, cameraList, connection] = await Promise.all([
+  const connection = await stores.connections.get(incident.accountId);
+  if (connection?.status === 'active') await coverage.checkFirst([incident.accountId]);
+  const [rawClips, manualRecords, cameraList] = await Promise.all([
     stores.incidents.listClips(incident.id),
     stores.incidents.listManualClips(incident.id),
     stores.cameras.list([incident.accountId]),
-    stores.connections.get(incident.accountId),
   ]);
-  const current = connection?.status === 'active' && isCurrent(incident.accountId);
+  const current = connection?.status === 'active' && coverage.isCurrent(incident.accountId);
 
   const copiesByClip = await stores.companions.listCopies(rawClips.map((clip) => clip.id));
   const cameraById = new Map<string, CameraRecord>(

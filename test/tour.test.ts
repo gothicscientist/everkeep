@@ -12,6 +12,12 @@ type Context = ReturnType<typeof setup>;
 const cookieOf = (res: request.Response) => res.headers['set-cookie']![0]!.split(';')[0]!;
 const script = readFileSync(new URL('../assets/ui/app.js', import.meta.url), 'utf8');
 
+/** A new customer who shares one camera that Everkeep can save, and has no plan yet. */
+async function newCustomer(context: Context, who = alice) {
+  context.fake.setDevices(who.accountId, [{ id: 'd1', name: 'Garage' }]);
+  return cookieOf(await link(context, who));
+}
+
 /** One page with its real script, in a browser stand-in that talks to the real app. */
 async function open(context: Context, cookie: string, path: string) {
   const window = new Window({ url: `${ORIGIN}${path}` });
@@ -49,7 +55,7 @@ async function open(context: Context, cookie: string, path: string) {
 describe('first-visit tour', () => {
   it('opens by itself once per customer, also in another browser', async () => {
     const context = setup();
-    const cookie = cookieOf(await link(context, alice));
+    const cookie = await newCustomer(context);
     const first = await open(context, cookie, '/ring/linked');
     expect(first.isOpen()).toBe(true);
     expect(await first.answers()).toEqual([204]);
@@ -59,13 +65,13 @@ describe('first-visit tour', () => {
     expect(again.document.querySelector('[data-tour]')).toBeNull();
     expect(await again.answers()).toEqual([]);
 
-    const other = await open(context, cookieOf(await link(context, bob)), '/ring/linked');
+    const other = await open(context, await newCustomer(context, bob), '/ring/linked');
     expect(other.isOpen()).toBe(true);
   });
 
   it('can be skipped, or read in three steps', async () => {
     const context = setup();
-    const cookie = cookieOf(await link(context, alice));
+    const cookie = await newCustomer(context);
     const skipped = await open(context, cookie, '/ring/linked');
     skipped.click('[data-tour-skip]');
     expect(skipped.isOpen()).toBe(false);
@@ -97,6 +103,7 @@ describe('first-visit tour', () => {
     const { accountId } = alice;
     const { stores, fake } = context;
     const camera = { id: 'd1', name: 'Garage' };
+    const second = { id: 'd2', name: 'Porch' };
     const plan = (days: number) =>
       fake.setSubscriptions(accountId, [{ devices: ['d1'], expiresAt: Date.now() + days * 86_400_000 }]);
     const drive = (status: 'active' | 'needs_reconnect') =>
@@ -124,8 +131,31 @@ describe('first-visit tour', () => {
       ['Your plan ended', () => plan(-1), () => plan(30)],
       ['Ring is not answering', () => fake.failNext('GET /v1/devices', 400), () => undefined],
       [
-        'encrypt',
+        'Video encryption is on',
         () => fake.setDevices(accountId, [{ ...camera, encrypted: true }]),
+        () => fake.setDevices(accountId, [camera]),
+      ],
+      [
+        'You are paying for a camera that cannot be saved',
+        () => {
+          fake.setDevices(accountId, [camera, { ...second, encrypted: true }]);
+          fake.setSubscriptions(accountId, [
+            { devices: ['d1', 'd2'], expiresAt: Date.now() + 30 * 86_400_000 },
+          ]);
+        },
+        () => {
+          fake.setDevices(accountId, [camera]);
+          plan(30);
+        },
+      ],
+      [
+        'Offline',
+        () => fake.setDevices(accountId, [{ ...camera, offline: true }]),
+        () => fake.setDevices(accountId, [camera]),
+      ],
+      [
+        'Motion detection is off',
+        () => fake.setDevices(accountId, [{ ...camera, motion: 'off' }]),
         () => fake.setDevices(accountId, [camera]),
       ],
     ];
@@ -144,9 +174,32 @@ describe('first-visit tour', () => {
     expect((await open(context, cookie, '/ring/linked')).isOpen()).toBe(true);
   });
 
+  it('waits before a plan too, while no shared camera could be saved', async () => {
+    const context = setup();
+    const { accountId } = alice;
+    const garage = { id: 'd1', name: 'Garage' };
+    const porch = { id: 'd2', name: 'Porch' };
+    const cookie = cookieOf(await link(context, alice));
+    for (const [words, devices] of [
+      ['Ring shared no cameras', []],
+      ['Video encryption is on', [garage, porch].map((camera) => ({ ...camera, encrypted: true }))],
+      ['Offline', [{ ...garage, offline: true }]],
+    ] as const) {
+      context.fake.setDevices(accountId, [...devices]);
+      const page = await open(context, cookie, '/ring/linked');
+      expect(page.document.body.textContent).toContain(words);
+      expect(page.document.body.textContent).toContain('Start your plan');
+      expect(page.document.querySelector('[data-tour]'), words).toBeNull();
+      expect(await page.answers()).toEqual([]);
+    }
+    // One camera that can be saved is enough to start a plan for.
+    context.fake.setDevices(accountId, [garage, { ...porch, encrypted: true }]);
+    expect((await open(context, cookie, '/ring/linked')).isOpen()).toBe(true);
+  });
+
   it('hands over to the first open setup step', async () => {
     const context = setup();
-    const page = await open(context, cookieOf(await link(context, alice)), '/ring/linked');
+    const page = await open(context, await newCustomer(context), '/ring/linked');
     while (page.next() === 'Next') page.click('[data-tour-next]');
     expect(page.next()).toBe('Finish setup');
     page.click('[data-tour-next]');
@@ -171,7 +224,7 @@ describe('first-visit tour', () => {
   it('names the computer only when it can be used', async () => {
     for (const companion of [false, true]) {
       const context = setup({ companion });
-      const cookie = cookieOf(await link(context, alice));
+      const cookie = await newCustomer(context);
       const { document } = await open(context, cookie, '/ring/linked');
       const words = document.querySelector('[data-tour]')!.textContent;
       expect(words.includes(' or PC')).toBe(companion);

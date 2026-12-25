@@ -228,7 +228,7 @@ export function compose(deps: ComposeDeps) {
       logger,
       drive: drive?.destination,
       pc: companion !== undefined,
-      isCurrent: coverage.isCurrent,
+      coverage,
     }),
     uiRouter({
       sessions,
@@ -244,7 +244,7 @@ export function compose(deps: ComposeDeps) {
       publicBaseUrl: config.publicBaseUrl,
       drive: drive?.destination,
       pc: companion !== undefined,
-      isCurrent: coverage.isCurrent,
+      coverage,
     }),
     deletionRouter({
       sessions,

@@ -8,6 +8,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import Busboy from 'busboy';
 import express, { type Request, Router } from 'express';
+import type { Coverage } from '../backup/coverage.js';
 import { NoDestinationError } from '../backup/destination.js';
 import { safeName } from '../backup/naming.js';
 import { DriveError } from '../drive/api.js';
@@ -19,6 +20,7 @@ import { renderCaseSummaryPdf } from '../incidents/pdf.js';
 import {
   buildIncidentTimeline,
   type BundleClipFile,
+  endNotKnown,
   exportState,
   notInDrive,
 } from '../incidents/timeline.js';
@@ -64,8 +66,7 @@ export interface IncidentsRouterDeps {
   drive?: DriveDestination;
   /** The PC and NAS program is switched on. */
   pc?: boolean;
-  /** False when Ring did not answer the latest camera check of an account. */
-  isCurrent: (accountId: string) => boolean;
+  coverage: Pick<Coverage, 'isCurrent' | 'checkFirst'>;
   maxUploadBytes?: number;
   now?: () => number;
 }
@@ -293,7 +294,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       const summaries = await Promise.all(
         incidents.map(async (item) => ({
           item,
-          timeline: await buildIncidentTimeline(stores, item, timeZone, at, deps.isCurrent),
+          timeline: await buildIncidentTimeline(stores, item, timeZone, at, deps.coverage),
         })),
       );
       const driveReady = new Map(
@@ -423,7 +424,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     const { incident } = found;
     const at = now();
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
-    const timeline = await buildIncidentTimeline(stores, incident, timeZone, at, deps.isCurrent);
+    const timeline = await buildIncidentTimeline(stores, incident, timeZone, at, deps.coverage);
     const allCameras = await stores.cameras.list([incident.accountId]);
     const cameras = allCameras.filter((c) => !c.removedAt);
     const cameraById = new Map<string, CameraRecord>(allCameras.map((c) => [c.deviceId, c]));
@@ -582,13 +583,15 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       const lanes = timeline.cameras
         .map((lane) => {
           const items: LaneItem<{ at: number; href?: string; title: string; label: string }>[] = [];
-          for (const { gap, cameraName, current } of timeline.gaps) {
+          for (const timelineGap of timeline.gaps) {
+            const { gap, cameraName, current } = timelineGap;
             if (cameraName !== lane) continue;
             const label = `${lane}: offline ${gapTimes(gap, timeZone, current)}`;
             items.push({
               status: 'gap',
               from: share(gap.startedAt),
               to: share(gap.endedAt ?? timeline.windowEnd!),
+              open: endNotKnown(timelineGap),
               item: {
                 at: gap.startedAt,
                 href: gapAnchor.get(`${gap.deviceId}:${gap.startedAt}`),
@@ -626,8 +629,10 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
 
           // 11% is at least 24 px on the smallest phones. The style sheet has a class for each 1%.
           const { blocks, rows } = layoutLane(items, { min: 11, step: 1 });
-          const segs = blocks.map(({ status, left, width, row, items: held }) => {
-            const { cls, word } = LANE_LOOK[status];
+          const segs = blocks.map(({ status, left, width, row, open, items: held }) => {
+            const look = LANE_LOOK[status];
+            const cls = open ? `${look.cls} open` : look.cls;
+            const word = open ? `${look.word}, end not known` : look.word;
             const first = held[0]!;
             let { title, label } = first;
             if (held.length > 1) {
@@ -661,7 +666,12 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     <li><span class="leg-swatch waiting" aria-hidden="true">…</span><span>Dashed = copying or waiting</span></li>
     <li><span class="leg-swatch owner" aria-hidden="true">+</span><span>Added by you</span></li>
     <li><span class="leg-swatch unsaved" aria-hidden="true">—</span><span>Not saved</span></li>
-    <li><span class="leg-swatch gap" aria-hidden="true">!</span><span>Offline</span></li>
+    <li><span class="leg-swatch gap" aria-hidden="true">!</span><span>Offline</span></li>${
+      timeline.gaps.some(endNotKnown)
+        ? `
+    <li><span class="leg-swatch gap open" aria-hidden="true">!</span><span>Fading = offline, end not known</span></li>`
+        : ''
+    }
   </ul>
   <div class="lane-grid">${axisRow}${lanes}</div>
 </section>`;
@@ -1110,7 +1120,7 @@ ${deleteSection}
       return;
     }
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
-    const timeline = await buildIncidentTimeline(stores, found.incident, timeZone, now(), deps.isCurrent);
+    const timeline = await buildIncidentTimeline(stores, found.incident, timeZone, now(), deps.coverage);
     const pdf = await renderCaseSummaryPdf(timeline);
     const filename = headerFilename(found.incident.title, '-summary.pdf');
     res
@@ -1137,7 +1147,7 @@ ${deleteSection}
     }
     const { incident } = found;
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
-    const timeline = await buildIncidentTimeline(stores, incident, timeZone, now(), deps.isCurrent);
+    const timeline = await buildIncidentTimeline(stores, incident, timeZone, now(), deps.coverage);
     const videoEntries: ZipEntry[] = [];
     const driveReady = drive ? await drive.ready(incident.accountId) : false;
 

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ClipRecord } from '../src/store/types.js';
 import { auroraBannerSvg } from '../src/ui/pine.js';
 import { link, ORIGIN, setup } from './helpers/setup.js';
 
@@ -371,6 +372,9 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
       setInterval: (poll: () => Promise<void>) => (tick = poll),
       location: { href: `${ORIGIN}/clips`, reload },
       localStorage: window.localStorage,
+      scrollY: 0,
+      innerHeight: 300,
+      scrollBy: (_x: number, y: number) => void (page.scrollY += y),
     };
     const fetch = async (url: string, { headers = {} }: { headers?: Record<string, string> }) => {
       const { pathname, search } = new URL(url, ORIGIN);
@@ -392,6 +396,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const hero = () => document.querySelector('[data-live-poll]')!;
     return {
       window,
+      page,
       document,
       answers,
       reload,
@@ -599,6 +604,39 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(hero().textContent).toContain('clips kept.');
   });
 
+  it('keeps the clips in place under a new one, but shows it at the top of the page', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    for (const id of ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']) await addClip(context, id, 'saved');
+    const tab = await openClips(context);
+    const ids = () =>
+      [...tab.document.querySelectorAll('[data-clip]')].map((row) => row.getAttribute('data-clip')!);
+    // Every clip is 100 px high, and the first one starts at 50 px.
+    const topOf = (id: string) => 50 + ids().indexOf(id) * 100 - tab.page.scrollY;
+    tab.window.HTMLElement.prototype.getBoundingClientRect = function (this: { dataset: { clip?: string } }) {
+      const top = this.dataset.clip ? topOf(this.dataset.clip) : -tab.page.scrollY;
+      return { top, bottom: top + 100 } as never;
+    };
+    const arrives = async (id: string) => {
+      await addClip(context, id, 'saved');
+      const clip = (await context.stores.clips.get(id))!;
+      await context.stores.clips.update({ ...clip, eventTime: NOW + 5000 });
+      await tab.check();
+      expect(ids()).toContain(id);
+    };
+
+    await arrives('n1');
+    expect(tab.page.scrollY).toBe(0);
+
+    tab.page.scrollY = 280;
+    const reading = ids()[3]!;
+    const before = topOf(reading);
+    await arrives('n2');
+    expect(ids().indexOf(reading)).toBe(4);
+    expect(topOf(reading)).toBe(before);
+    expect(tab.page.scrollY).toBe(380);
+  });
+
   it('stops saying that saving works when Ring signs Everkeep out', async () => {
     const context = await linked(false);
     await connectDrive(context);
@@ -692,6 +730,86 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(tab.words()).toContain('Ring is signed out');
     expect(tab.list()).toMatch(/Offline from .+, end not known/);
     expect(await activity()).toMatch(/>from \d.+, end not known/);
+  });
+
+  /** The chart of the past week: day, saved clips, and clips that could not be saved. */
+  async function week(context: Context) {
+    const window = new Window();
+    window.document.write(await read(context, '/activity'));
+    return [...window.document.querySelectorAll('.bar-col')].map((bar) => {
+      const [saved, day] = [...bar.querySelectorAll('span')].map((span) => span.textContent);
+      const missed = bar.querySelector('.bar-miss')?.getAttribute('title');
+      return [day, saved, missed].filter(Boolean).join(' ');
+    });
+  }
+
+  /** Linked 11 days before `now`: older clips are never kept. */
+  async function linkedBefore(now: number) {
+    vi.setSystemTime(now - 11 * DAY);
+    const context = await linked(false);
+    await connectDrive(context);
+    vi.setSystemTime(now);
+    return context;
+  }
+
+  it('counts every clip of the past week, on a busy week too', async () => {
+    const context = await linkedBefore(NOW);
+    const busy = (id: string, time: number, more: Partial<ClipRecord> = {}) =>
+      context.stores.clips.add({
+        id,
+        accountId: alice.accountId,
+        deviceId: 'd1',
+        kind: 'motion',
+        eventTime: time,
+        createdAt: time,
+        status: 'saved',
+        attempts: 0,
+        ...more,
+      });
+    // Dec 25, 3 PM in New York. 40 clips on each of ten days.
+    for (let day = 0; day < 10; day++) {
+      for (let n = 0; n < 40; n++) await busy(`c${day}-${n}`, NOW - day * DAY - n * 60_000);
+    }
+    await busy('late', NOW - 6 * DAY, { status: 'not_saved', reason: 'no_recording' });
+    await busy('unpaid', NOW, { deviceId: 'd2', status: 'not_saved', reason: 'not_subscribed' });
+    await busy('coming', NOW, { status: 'waiting' });
+    // Just before and just after midnight between Dec 23 and 24 in New York.
+    await busy('before', Date.parse('2026-12-24T04:59:59Z'));
+    await busy('after', Date.parse('2026-12-24T05:00:00Z'));
+
+    expect(await week(context)).toEqual([
+      'Sat 40 1 not saved',
+      'Sun 40',
+      'Mon 40',
+      'Tue 40',
+      'Wed 41',
+      'Thu 41',
+      'Fri 40',
+    ]);
+    const window = new Window();
+    window.document.write(await read(context, '/activity'));
+    expect(window.document.querySelectorAll('.rows > li')).toHaveLength(30);
+  });
+
+  it.each([
+    // Clocks go back on Nov 1, 2026, a day of 25 hours, and forward on Mar 14, 2027.
+    ['back', '2026-11-02T04:30:00Z', '2026-11-01T04:10:00Z', 'Sun 1', 'Mon,Tue,Wed,Thu,Fri,Sat,Sun'],
+    ['forward', '2027-03-15T04:30:00Z', '2027-03-14T05:10:00Z', 'Sun 1', 'Tue,Wed,Thu,Fri,Sat,Sun,Mon'],
+  ])('shows seven different days when clocks go %s', async (_, now, clip, bar, names) => {
+    const context = await linkedBefore(Date.parse(now));
+    await context.stores.clips.add({
+      id: 'c1',
+      accountId: alice.accountId,
+      deviceId: 'd1',
+      kind: 'motion',
+      eventTime: Date.parse(clip),
+      createdAt: Date.parse(clip),
+      status: 'saved',
+      attempts: 0,
+    });
+    const days = await week(context);
+    expect(days.map((day) => day.split(' ')[0]).join()).toBe(names);
+    expect(days.filter((day) => !day.endsWith(' 0'))).toEqual([bar]);
   });
 
   it('speaks of two offline cameras in the plural', async () => {
@@ -1027,8 +1145,9 @@ describe('Board 006 follow-ups: links and words', () => {
 
   it('uses styled buttons on the sign-in and email settings pages', async () => {
     const context = await linked(false);
+    const emailTransport = { send: async () => ({ messageId: 'm1' }) };
     const pages = [
-      (await request(context.app).get('/auth/sign-in').expect(200)).text,
+      (await request(setup({ emailTransport }).app).get('/auth/sign-in').expect(200)).text,
       await read(context, '/settings/emails'),
     ];
     for (const text of pages) {

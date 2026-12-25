@@ -10,7 +10,7 @@ import type { EmailTransport } from '../email/ses.js';
 import type { Logger } from '../log.js';
 import { createRateLimit } from '../rateLimit.js';
 import type { ErasureWatch, PendingLink, Stores, User } from '../store/types.js';
-import type { RingAuth, RingClient } from './client.js';
+import type { RingAuth, RingClient, RingTokens } from './client.js';
 import { openTokens, sealTokens } from './connections.js';
 import { type CodeRequest, createEmailProof } from './emailProof.js';
 import { RingApiError } from './http.js';
@@ -18,6 +18,8 @@ import { isFreshTimestamp, maskEmail, nonceMatches } from './nonce.js';
 
 const PENDING_TTL_MS = 15 * 60_000;
 const LOCK_TTL_MS = 60_000;
+/** Only Ring's own codes get this far, so more than this means something is wrong. */
+const MAX_HELD = 500;
 
 export type LinkResult =
   | { status: 'linked'; user: User; accountId: string }
@@ -28,6 +30,25 @@ export type LinkResult =
   | { status: 'email_needed'; canSend: boolean }
   | { status: 'code_wrong'; email: string }
   | CodeRequest;
+
+/** A token Ring gave us while it could not say whose it is. */
+interface HeldToken {
+  tokens: RingTokens;
+  hardwareId: string;
+  receivedAt: number;
+  /** Open since before Ring issued the token, so no removal is missed. */
+  watch: ErasureWatch;
+  /** Forgets the token. */
+  drop: () => void;
+  /** Set while we ask Ring again, so that clicks at the same time share one answer. */
+  reading?: Promise<void>;
+}
+
+/** Ring may answer the same question later. Not when it refuses the token. */
+function isTemporary(error: unknown): boolean {
+  if (!(error instanceof RingApiError)) return true;
+  return error.httpStatus === 429 || error.httpStatus >= 500;
+}
 
 export interface LinkingOptions {
   stores: Stores;
@@ -58,6 +79,11 @@ export function createRingLinking(options: LinkingOptions) {
   const allowCodeRequest = createRateLimit(MAX_IP_PER_WINDOW, IP_WINDOW_MS);
   const allowCodeTry = createRateLimit(MAX_VERIFY_IP_PER_WINDOW, IP_WINDOW_MS);
   const emailContext = (accountId: string) => `ring-email:${accountId}`;
+  /**
+   * Ring's code works once, so losing the token would end the link. In memory
+   * only: a stored token without an owner would be missed by an account deletion.
+   */
+  const held = new Set<HeldToken>();
 
   async function livePending(): Promise<PendingLink[]> {
     const live: PendingLink[] = [];
@@ -71,31 +97,141 @@ export function createRingLinking(options: LinkingOptions) {
     return live;
   }
 
+  /** Notes removals until `end` is called. */
+  function openWatch(): Promise<{ watch: ErasureWatch; end: () => void }> {
+    return new Promise((resolve, reject) => {
+      stores
+        .watchErasures((watch) => new Promise<void>((end) => resolve({ watch, end })))
+        .catch(reject);
+    });
+  }
+
+  function hold(token: Omit<HeldToken, 'drop'>, end: () => void): void {
+    const timer = setTimeout(() => entry.drop(), PENDING_TTL_MS);
+    timer.unref();
+    const entry: HeldToken = {
+      ...token,
+      drop() {
+        clearTimeout(timer);
+        held.delete(entry);
+        end();
+      },
+    };
+    held.add(entry);
+  }
+
+  /** Stores a token for the customer to claim, now that Ring has said whose it is. */
+  async function keep(
+    { tokens, hardwareId, receivedAt, watch }: Omit<HeldToken, 'drop'>,
+    { accountId, email }: { accountId: string; email?: string },
+  ): Promise<void> {
+    await livePending(); // drops expired tokens
+    // No waiting between this check and the write.
+    if (watch.erased(accountId, tokens.grantedAt)) {
+      throw new Error('The account was erased while Ring was answering');
+    }
+    await stores.pendingLinks.put({
+      accountId,
+      sealedTokens: sealTokens(cipher, accountId, tokens),
+      hardwareId,
+      createdAt: receivedAt,
+      grantedAt: tokens.grantedAt,
+      ...(email && { sealedEmail: cipher.seal(email, emailContext(accountId)) }),
+    });
+    logger.info('ring token received', { accountId });
+  }
+
+  /** Asks Ring again whose token this is. Throws while Ring still cannot say. */
+  async function readOwner(token: HeldToken): Promise<void> {
+    let profile: { accountId: string; email?: string };
+    try {
+      profile = await client.getProfile({
+        accessToken: token.tokens.accessToken,
+        hardwareId: token.hardwareId,
+      });
+    } catch (error) {
+      if (isTemporary(error)) throw error;
+      logger.error('ring token dropped', {
+        status: error instanceof RingApiError ? error.httpStatus : 0,
+      });
+      token.drop();
+      return;
+    }
+    const { accountId } = profile;
+    const { grantedAt } = token.tokens;
+    // They may have started again from the Ring app meanwhile. The newer token wins.
+    const connection = await stores.connections.get(accountId);
+    const waiting = await reread(accountId);
+    const outdated =
+      (connection !== undefined && connection.confirmedAt > grantedAt) ||
+      (waiting !== undefined && waiting.grantedAt > grantedAt);
+    if (!outdated && !token.watch.erased(accountId, grantedAt)) await keep(token, profile);
+    // Not after a failed write: the next click can try again.
+    token.drop();
+  }
+
+  /** Throws when a token is still without an owner: it may be the one asked for. */
+  async function readHeld(): Promise<void> {
+    const reads = [...held].flatMap((token) => {
+      if (now() - token.receivedAt > PENDING_TTL_MS) {
+        token.drop();
+        return [];
+      }
+      token.reading ??= readOwner(token).finally(() => {
+        token.reading = undefined;
+      });
+      return [token.reading];
+    });
+    const failed = (await Promise.allSettled(reads)).find((read) => read.status === 'rejected');
+    if (failed) throw failed.reason;
+  }
+
+  async function findPending(nonce: string, time: string): Promise<PendingLink | undefined> {
+    return (await livePending()).find(({ accountId }) =>
+      nonceMatches(nonce, hmacKey, time, accountId),
+    );
+  }
+
+  /** The waiting token this nonce belongs to. */
+  async function matchPending(nonce: string, time: string): Promise<PendingLink | undefined> {
+    const match = await findPending(nonce, time);
+    if (match || held.size === 0) return match;
+    let failure: { error: unknown } | undefined;
+    try {
+      await readHeld();
+    } catch (error) {
+      failure = { error };
+    }
+    const found = await findPending(nonce, time);
+    if (!found && failure) throw failure.error;
+    return found;
+  }
+
   return {
-    /** Token Exchange URL: Ring's code is valid for 60 seconds. */
-    receiveCode(code: string): Promise<void> {
-      return stores.watchErasures(async (watch) => {
+    /** Token Exchange URL: Ring's code is valid for 60 seconds, and only once. */
+    async receiveCode(code: string): Promise<void> {
+      const { watch, end } = await openWatch();
+      let holding = false;
+      try {
         const hardwareId = randomUUID();
         const tokens = await client.exchangeCode(code, hardwareId);
-        const { accountId, email } = await client.getProfile({
-          accessToken: tokens.accessToken,
-          hardwareId,
-        });
-        await livePending(); // drops expired tokens
-        // No waiting between this check and the write.
-        if (watch.erased(accountId, tokens.grantedAt)) {
-          throw new Error('The account was erased while Ring was answering');
+        const token = { tokens, hardwareId, receivedAt: now(), watch };
+        let profile: { accountId: string; email?: string };
+        try {
+          profile = await client.getProfile({ accessToken: tokens.accessToken, hardwareId });
+        } catch (error) {
+          if (!isTemporary(error) || held.size >= MAX_HELD) throw error;
+          hold(token, end);
+          holding = true;
+          logger.info('ring token held, owner not known yet', {
+            status: error instanceof RingApiError ? error.httpStatus : 0,
+          });
+          return;
         }
-        await stores.pendingLinks.put({
-          accountId,
-          sealedTokens: sealTokens(cipher, accountId, tokens),
-          hardwareId,
-          createdAt: now(),
-          grantedAt: tokens.grantedAt,
-          ...(email && { sealedEmail: cipher.seal(email, emailContext(accountId)) }),
-        });
-        logger.info('ring token received', { accountId });
-      });
+        await keep(token, profile);
+      } finally {
+        if (!holding) end();
+      }
     },
 
     /**
@@ -167,9 +303,7 @@ export function createRingLinking(options: LinkingOptions) {
     return stores.watchErasures(async (watch) => {
       if (!isFreshTimestamp(time, now())) return { status: 'expired' };
 
-      const match = (await livePending()).find((candidate) =>
-        nonceMatches(nonce, hmacKey, time, candidate.accountId),
-      );
+      const match = await matchPending(nonce, time);
       if (!match) return { status: 'not_found' };
       const { accountId } = match;
       if (!(await stores.pendingLinks.lock(accountId, now(), LOCK_TTL_MS))) {

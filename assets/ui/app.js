@@ -212,6 +212,28 @@
   const words = () => live().querySelector('.headline, .pill.warn')?.textContent ?? '';
   const rowOf = (page, id) =>
     [...page.querySelectorAll('[data-clip]')].find((row) => row.dataset.clip === id);
+  // Remembers where the clips are on the screen, and returns a function that puts them back there.
+  // A new clip at the top must not push another clip under the customer's finger.
+  const holdPlace = () => {
+    if (!(window.scrollY > 0)) return () => {}; // at the top, a new clip comes into view
+    const topOf = (el) => el.getBoundingClientRect().top;
+    const onScreen = (el) => topOf(el) < window.innerHeight && el.getBoundingClientRect().bottom > 0;
+    const rows = [...document.querySelectorAll('[data-clip]')].filter((row) => topOf(row) < window.innerHeight);
+    const inUse = document.activeElement?.closest('.search :is(input, select), [data-clip]');
+    const spots = [
+      ...(inUse && onScreen(inUse) ? [inUse] : []), // the clip or search field in use goes first
+      ...rows.filter(onScreen),
+      ...rows.reverse(), // none of those left, or below the list: the nearest clip above
+    ].map((el) => [el, topOf(el)]);
+    return () => {
+      for (const [el, top] of spots) {
+        const same = el.isConnected ? el : rowOf(document, el.dataset.clip);
+        if (!same) continue; // that clip is gone
+        window.scrollBy(0, topOf(same) - top);
+        return;
+      }
+    };
+  };
   if (live()) {
     const show = (html) => {
       const fresh = new DOMParser().parseFromString(html, 'text/html');
@@ -227,6 +249,7 @@
         [...document.querySelectorAll('[data-clip]')].map((row) => [row.dataset.clip, row.dataset.status]),
       );
       const hadNone = live().dataset.kept === '0';
+      const putBack = holdPlace();
       const wordsBefore = words();
       for (const part of ['[data-live-poll]', '[data-live-notice]', '[data-live-offer]', '[data-live-list]']) {
         const old = document.querySelector(part);
@@ -252,6 +275,7 @@
         // The page must not jump: the customer may have scrolled away from that clip.
         if (next) next.focus({ preventScroll: true });
       }
+      putBack();
     };
     const poll = async () => {
       // By the next check it is no longer "just".

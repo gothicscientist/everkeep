@@ -28,11 +28,15 @@ const vite = await createVite({
 });
 const { setup, link, ORIGIN } = await vite.ssrLoadModule('/test/helpers/setup.ts');
 
-/** A customer who has just linked Ring, on a real local server. */
-async function newCustomer() {
+const FRONT = { id: 'front', name: 'Front Door' };
+const DRIVE = { id: 'drive', name: 'Driveway' };
+
+/** A customer who has just linked Ring, on a real local server. `paid`: the cameras in the plan. */
+async function newCustomer(devices = [FRONT, DRIVE], paid = []) {
   const ctx = setup();
   const customer = { accountId: 'ava1.ring.account.sample', email: 'sample@example.com' };
-  ctx.fake.setDevices(customer.accountId, [{ id: 'front', name: 'Front Door' }, { id: 'drive', name: 'Driveway' }]);
+  ctx.fake.setDevices(customer.accountId, devices);
+  if (paid.length) ctx.fake.setSubscriptions(customer.accountId, [{ devices: paid, expiresAt: Date.now() + 30 * 86_400_000 }]);
   const cookie = (await link(ctx, customer)).headers['set-cookie'][0].split(';')[0];
   await ctx.maintain();
   const server = createServer((req, res) => {
@@ -84,8 +88,8 @@ const go = async (url) => {
 const resize = (width, height) =>
   call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1.5, mobile: width < 700 });
 const motion = (value) => call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
-const key = async (name, code) => {
-  for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code });
+const key = async (name, code, text) => {
+  for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code, text: type === 'keyDown' ? text : undefined });
   await sleep(100);
 };
 const press = async (part) => {
@@ -151,6 +155,48 @@ try {
     house.close();
     log(`checked ${width} by ${height}`);
   }
+
+  // By keyboard: the step that gets the focus also shows it, with the ring of the app.
+  where = 'keyboard';
+  await resize(390, 844);
+  const typist = await newCustomer();
+  await go(`${typist.url}/ring/linked`);
+  for (let step = 0; step < 3; step++) {
+    await evaluate(`document.querySelector('[data-tour-next]').focus()`);
+    await key('Enter', 13, '\r');
+  }
+  check(!(await isOpen()), 'Enter does not close the tour');
+  const ring = await evaluate(`(() => { const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(document.activeElement); return [document.activeElement.textContent, outlineStyle, outlineWidth, outlineColor].join(' '); })()`);
+  const ink = await evaluate(`(() => { const i = document.createElement('i'); i.style.color = 'var(--ink)'; document.body.append(i); return getComputedStyle(i).color; })()`);
+  check(ring === `Start your plan solid 3px ${ink}`, `the focus ring is: ${ring}`);
+  writeFileSync(join(out, '05-next-step-phone.png'), (await call('Page.captureScreenshot', { format: 'png' })).data, 'base64');
+  typist.close();
+
+  // Nothing could be saved, or the page warns: the tour waits, and is not used up.
+  const encrypted = [FRONT, DRIVE].map((camera) => ({ ...camera, encrypted: true }));
+  for (const [name, devices, paid] of [
+    ['no plan, no cameras', []],
+    ['no plan, all encrypted', encrypted],
+    ['plan, all encrypted', encrypted, ['front', 'drive']],
+    ['plan, one of two encrypted', [FRONT, { ...DRIVE, encrypted: true }], ['front', 'drive']],
+    ['plan, all offline', [{ ...FRONT, offline: true }], ['front']],
+    ['plan, motion detection off', [{ ...FRONT, motion: 'off' }], ['front']],
+  ]) {
+    where = name;
+    const waiting = await newCustomer(devices, paid);
+    await go(`${waiting.url}/ring/linked`);
+    check(!(await isOpen()), 'the tour opens over a warning');
+    check(!(await waiting.seen()), 'the tour is used up');
+    waiting.close();
+  }
+  for (const [name, devices, paid] of [['no plan, one of two encrypted', [FRONT, { ...DRIVE, encrypted: true }]], ['plan, all good', [FRONT, DRIVE], ['front', 'drive']]]) {
+    where = name;
+    const fine = await newCustomer(devices, paid);
+    await go(`${fine.url}/ring/linked`);
+    check(await isOpen(), 'the tour did not open');
+    fine.close();
+  }
+  log('checked the keyboard and the warnings');
 
   // Skip, the Escape key, the keyboard, and the way back from Help.
   await resize(390, 844);
