@@ -7,7 +7,7 @@
  * stored here.
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import express, { type Request, type Response, Router } from 'express';
 import { clipPath, clipRanges } from '../backup/naming.js';
@@ -47,6 +47,8 @@ const JOB_LIMIT = 20;
 const NOT_READY_MS = 2 * 60_000;
 /** A large clip over a slow home line takes a while. */
 const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
+/** Matches Ring client clip cap so a runaway stream cannot cause unbounded egress. */
+const DEFAULT_MAX_CLIP_BYTES = 512 * 1024 * 1024;
 
 export interface CompanionDeps {
   sessions: Sessions;
@@ -56,6 +58,7 @@ export interface CompanionDeps {
   billing: Billing;
   logger: Logger;
   publicBaseUrl: string;
+  maxClipBytes?: number;
   now?: () => number;
 }
 
@@ -78,6 +81,7 @@ function computerName(value: unknown): string {
 
 export function companionRouter(deps: CompanionDeps) {
   const { sessions, stores, client, connections, billing, logger, publicBaseUrl } = deps;
+  const maxClipBytes = deps.maxClipBytes ?? DEFAULT_MAX_CLIP_BYTES;
   const now = deps.now ?? Date.now;
   const router = Router();
   const form = express.urlencoded({ extended: false, limit: '4kb' });
@@ -331,24 +335,30 @@ ${timeZoneSelect(timeZone)}
     res.json(body);
   });
 
-  /** This computer can never have this recording, so stop offering it. */
-  async function skip(companion: Companion, offered: ClipRecord, reason: NotSavedReason) {
-    // Read again: Ring was slow to answer, and the account may be gone by now.
+  /** This computer can never have this recording version, so stop offering it. */
+  async function skip(
+    companion: Companion,
+    offered: ClipRecord,
+    expectedVersion: string,
+    reason: NotSavedReason,
+  ) {
+    // Read again: Ring was slow to answer, and the account or recording version may have changed.
     const record = await ownRecord(companion, offered.id);
-    if (!record) return;
+    if (!record?.recording || record.recording.version !== expectedVersion) return;
     await stores.companions.putCopy({
       companionId: companion.id,
       clipId: record.id,
       accountId: record.accountId,
-      version: record.recording!.version,
+      version: expectedVersion,
       status: 'skipped',
       at: now(),
     });
-    // Re-read after awaiting putCopy/hasSavedCopy so a concurrent Google Drive save is never clobbered.
+    // Re-read after awaiting putCopy/hasSavedCopy so a concurrent Google Drive save or revision is never clobbered.
     const hasPc = await stores.companions.hasSavedCopy(record.id);
     const latest = await ownRecord(companion, record.id);
     if (
       latest &&
+      latest.recording?.version === expectedVersion &&
       !latest.saved &&
       !hasPc &&
       latest.status === 'waiting' &&
@@ -412,7 +422,7 @@ ${timeZoneSelect(timeZone)}
       };
       const reason = lost[status];
       if (reason) {
-        await skip(companion, record, reason);
+        await skip(companion, record, recording.version, reason);
         res.status(410).json({ error: reason });
         return;
       }
@@ -428,14 +438,35 @@ ${timeZoneSelect(timeZone)}
       res.status(502).json({ error: 'ring_unavailable' });
       return;
     }
+    if (req.destroyed || res.destroyed) {
+      await clip.response.body.cancel();
+      return;
+    }
+    const length = clip.response.headers.get('content-length');
+    const declaredBytes = length ? Number(length) : undefined;
+    if (declaredBytes !== undefined && Number.isFinite(declaredBytes) && declaredBytes > maxClipBytes) {
+      await clip.response.body.cancel();
+      res.status(502).json({ error: 'ring_unavailable' });
+      return;
+    }
     res.status(200).type('video/mp4');
     if (clip.partial) res.set(PARTIAL_HEADER, '1');
-    const length = clip.response.headers.get('content-length');
     if (length && !clip.response.headers.get('content-encoding')) res.set('Content-Length', length);
+    let streamed = 0;
+    const cap = new Transform({
+      transform(chunk: Buffer, _encoding, done) {
+        streamed += chunk.length;
+        if (streamed > maxClipBytes) {
+          done(new Error('Companion clip stream exceeded byte cap'));
+          return;
+        }
+        done(null, chunk);
+      },
+    });
     try {
-      await pipeline(Readable.fromWeb(clip.response.body), res);
+      await pipeline(Readable.fromWeb(clip.response.body), cap, res);
     } catch {
-      // Either side hung up. The program sees a broken download and asks again.
+      // Either side hung up or exceeded the stream cap. The program sees a broken download and asks again.
       logger.info('companion download interrupted', { accountId: record.accountId });
     }
   });
@@ -508,7 +539,7 @@ ${timeZoneSelect(timeZone)}
       res.status(404).json({ error: 'not_found' });
       return;
     }
-    await skip(companion, record, 'unreadable');
+    await skip(companion, record, record.recording.version, 'unreadable');
     res.status(204).end();
   });
 

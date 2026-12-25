@@ -6,7 +6,7 @@
  * (disk snapshots, bucket versions) may keep the database for longer.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { createDeletionMark } from '../crypto.js';
@@ -21,7 +21,8 @@ const BACKUP_NAME = /^everkeep-(\d{8}T\d{6})Z\.db\.enc$/;
 const PENDING_NAME = /^everkeep-(\d{8}T\d{6})Z\.db\.enc\.pending$/;
 
 /** Written by deletionRecords.ts. As old as the backups that still need it. */
-const DELETION_NAME = /^deletion-(\d{8}T\d{6})Z-/;
+const DELETION_NAME = /^deletion-(\d{8}T\d{6})Z-[0-9a-f]{16}\.json$/;
+const STALE_PARTIAL_MS = 5 * 60_000;
 
 /** Writes a consistent copy of the database to a new file. */
 export async function copyDatabase(databasePath: string, to: string): Promise<void> {
@@ -83,7 +84,17 @@ export function createDatabaseBackup(options: DatabaseBackupOptions) {
         continue;
       }
       const made = (BACKUP_NAME.exec(name) ?? DELETION_NAME.exec(name))?.[1];
-      if (made ? tooOld(made) : name.startsWith('everkeep-')) await rm(join(folder, name));
+      if (made) {
+        if (tooOld(made)) await rm(join(folder, name), { force: true });
+      } else if (name.startsWith('everkeep-')) {
+        await rm(join(folder, name), { force: true });
+      } else if (name.startsWith('deletion-') && name.endsWith('.partial')) {
+        // Leave an active concurrent write alone; remove only leftovers from a crashed run.
+        const info = await stat(join(folder, name)).catch(() => undefined);
+        if (info && info.mtimeMs <= now() - STALE_PARTIAL_MS) {
+          await rm(join(folder, name), { force: true });
+        }
+      }
     }
     // Restoring keeps the database that it replaced.
     const replaced = `${basename(databasePath)}.replaced-`;

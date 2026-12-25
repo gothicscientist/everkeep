@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,6 +14,7 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { silentLogger } from '../src/log.js';
+import { decryptFile } from '../src/ops/backupFile.js';
 import {
   createDatabaseBackup,
   restoreDatabase,
@@ -225,5 +227,54 @@ describe('database backups', () => {
     });
     await expect(backup.run()).rejects.toThrow();
     expect(files()).toEqual([]);
+  });
+
+  it('removes unauthenticated output if decryptFile fails GCM verification', async () => {
+    const server = await running();
+    const { key } = server;
+    const backup = createDatabaseBackup({ databasePath, folder, key, logger: silentLogger });
+    const file = await backup.run();
+    server.stores.close();
+
+    const tampered = join(root, 'tampered.enc');
+    const bytes = Buffer.from(readFileSync(file));
+    bytes[bytes.length - 1]! ^= 0xff;
+    writeFileSync(tampered, bytes);
+
+    const out = join(root, 'unauthenticated.db');
+    await expect(decryptFile(tampered, out, key)).rejects.toThrow('damaged');
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it('prunes stale crashed deletion .partial files while keeping fresh ones and valid records', async () => {
+    const { key } = await running();
+    const clock = Date.parse('2026-12-25T20:00:00Z');
+    mkdirSync(folder, { recursive: true });
+
+    const validRecord = 'deletion-20261225T190000Z-0123456789abcdef.json';
+    const stalePartial = 'deletion-20261225T190000Z-0123456789abcdef.json.partial';
+    const freshPartial = 'deletion-20261225T195900Z-fedcba9876543210.json.partial';
+    writeFileSync(join(folder, validRecord), '{}');
+    writeFileSync(join(folder, stalePartial), '{');
+    writeFileSync(join(folder, freshPartial), '{');
+    const staleDate = new Date(clock - 10 * 60_000);
+    const freshDate = new Date(clock - 60_000);
+    utimesSync(join(folder, stalePartial), staleDate, staleDate);
+    utimesSync(join(folder, freshPartial), freshDate, freshDate);
+
+    const backup = createDatabaseBackup({
+      databasePath,
+      folder,
+      key,
+      logger: silentLogger,
+      now: () => clock,
+    });
+    await backup.run();
+
+    expect(files()).toEqual([
+      validRecord,
+      freshPartial,
+      'everkeep-20261225T200000Z.db.enc',
+    ]);
   });
 });
