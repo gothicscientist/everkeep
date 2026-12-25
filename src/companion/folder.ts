@@ -86,13 +86,30 @@ export async function checkFolder(
   if (disk.blocks > 0 && disk.bavail * disk.bsize < reserve) throw new FolderError('full');
 }
 
-/** Removes downloads that a power cut left unfinished. Returns how many. */
+/**
+ * Removes downloads that a power cut left unfinished. Returns how many. Skips folders
+ * inside that Everkeep may not open, such as "System Volume Information" on a drive.
+ */
 export async function removeUnfinished(folder: string): Promise<number> {
   let removed = 0;
-  for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !/^\.[0-9a-f]{12}\.part$/.test(entry.name)) continue;
-    await rm(join(entry.parentPath, entry.name), { force: true });
-    removed += 1;
+  const waiting = [folder];
+  while (waiting.length > 0) {
+    const inside = waiting.pop()!;
+    let entries;
+    try {
+      entries = await readdir(inside, { withFileTypes: true });
+    } catch (error) {
+      const { code = '' } = error as NodeJS.ErrnoException;
+      if (inside !== folder && ['EACCES', 'EPERM', 'ENOENT'].includes(code)) continue;
+      throw error;
+    }
+    for (const entry of entries) {
+      const path = join(inside, entry.name);
+      if (entry.isDirectory()) waiting.push(path);
+      if (!entry.isFile() || !/^\.[0-9a-f]{12}\.part$/.test(entry.name)) continue;
+      await rm(path, { force: true });
+      removed += 1;
+    }
   }
   return removed;
 }

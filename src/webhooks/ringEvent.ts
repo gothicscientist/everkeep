@@ -24,6 +24,17 @@ export interface RingEvent {
   deviceIds: string[];
 }
 
+/**
+ * `meta.time` as epoch milliseconds. Ring writes it in whole seconds, while a link is
+ * confirmed to the millisecond. A subscription event has no other time, so it counts as
+ * the end of its second: one that follows the link at once must not look older than it.
+ */
+function sentAt(time: unknown, type: string): number | undefined {
+  const at = Date.parse(String(time)) || undefined;
+  const wholeSecond = at !== undefined && !/[.,]\d/.test(String(time));
+  return wholeSecond && type.startsWith('subscription_') ? at + 999 : at;
+}
+
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 
 /** Returns undefined for anything that does not look like a Ring event. */
@@ -65,7 +76,7 @@ export function parseRingEvent(rawBody: Buffer): RingEvent | undefined {
     timestamp:
       typeof attributes?.timestamp === 'number'
         ? attributes.timestamp
-        : Date.parse(String(payload.meta?.time)) || undefined,
+        : sentAt(payload.meta?.time, type),
     componentIds: Array.isArray(components) ? components.filter(text) : undefined,
     deviceIds: Array.isArray(devices)
       ? devices.flatMap((device: { id?: unknown }) => (text(device?.id) ? [device.id] : []))
