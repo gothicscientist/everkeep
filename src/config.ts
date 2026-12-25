@@ -1,4 +1,5 @@
 import { dirname, join } from 'node:path';
+import { normalizeEmail } from './auth/emailAuth.js';
 
 export interface Config {
   nodeEnv: 'development' | 'test' | 'production';
@@ -289,6 +290,9 @@ export function loadEmailConfig(env: Env): EmailConfig | undefined {
       throw new Error('SES_FROM_EMAIL is required on a live server: sign-in codes are sent from it');
     }
     return undefined;
+  }
+  if (!normalizeEmail(fromEmail)) {
+    throw new Error('SES_FROM_EMAIL must be one email address, such as hello@example.com');
   }
 
   const simulatorUrl = env.EMAIL_SIMULATOR_URL;

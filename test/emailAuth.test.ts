@@ -290,6 +290,19 @@ describe('returning-customer passwordless email sign-in', () => {
     expect(known).toContain('open Everkeep from the Ring app');
     expect(known).not.toMatch(/we sent|Check your email/i);
     expect(await ask('nobody@example.com')).toBe(known);
+
+    // A failed code or link does not offer a new one that cannot be sent.
+    const post = (path: string, body: object) =>
+      request(ctx.app).post(path).set('Origin', ORIGIN).type('form').send(body).expect(400);
+    const failed = [
+      await post('/auth/verify', { email: 'known@example.com', code: '000000' }),
+      await post('/auth/magic', { token: 'x'.repeat(43) }),
+      await request(ctx.app).get('/auth/magic?token=short').expect(400),
+    ];
+    for (const { text } of failed) {
+      expect(text).toContain('open Everkeep from the Ring app');
+      expect(text).not.toMatch(/fresh|new code|new link/i);
+    }
   });
 
   it('wipes pending auth challenges on account deletion so pre-erasure codes cannot sign in', async () => {

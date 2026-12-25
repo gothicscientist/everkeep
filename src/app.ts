@@ -18,6 +18,8 @@ export interface AppDeps {
   trustedProxies?: number;
   /** Why the server cannot take customers right now, if it cannot. */
   notReady?: () => string | undefined;
+  /** True when the browser has a session. Error pages then keep the app's tabs. */
+  signedIn?: (req: Request) => boolean;
   /** Feature routers. Each one declares its own body parser. */
   routers?: Router[];
 }
@@ -25,7 +27,7 @@ export interface AppDeps {
 /** Browsers ask for a page by name. Ring, the PC program and scripts get JSON. */
 const wantsPage = (req: Request) => (req.get('accept') ?? '').includes('text/html');
 
-function sendErrorPage(req: Request, res: Response, status: number): void {
+function sendErrorPage(req: Request, res: Response, status: number, signedIn: boolean): void {
   const read = req.method === 'GET' || req.method === 'HEAD';
   const [title, next] =
     status >= 500
@@ -37,10 +39,12 @@ function sendErrorPage(req: Request, res: Response, status: number): void {
               : 'Go back and reload the page to see if it worked. If not, try again in a moment.'
           }`,
         ]
-      : read
+      : read || status === 404
         ? [
             'We could not find that page',
-            'Check the address for a typing mistake, or start again from Everkeep.',
+            read
+              ? 'Check the address for a typing mistake, or start again from Everkeep.'
+              : 'Nothing was changed. Go back and reload the page, or start again from Everkeep.',
           ]
         : [
             'That did not work',
@@ -48,21 +52,34 @@ function sendErrorPage(req: Request, res: Response, status: number): void {
               ? 'It was too long to send. Go back, make it shorter, and try again.'
               : 'We could not read what was sent. Go back, reload the page, and try again.',
           ];
+  const body = `<p>${next}</p>
+<p><a class="btn" href="/"><span>Go to Everkeep</span></a></p>
+<p class="sub">Still not working? <a href="/support">Contact support</a>.</p>`;
   res
     .status(status)
     .type('html')
     .send(
-      page(
-        title,
-        `<p>${next}</p>
-<p><a class="btn" href="/"><span>Go to Everkeep</span></a></p>
-<p class="sub">Still not working? <a href="/support">Contact support</a>.</p>`,
-        { standalone: true },
-      ),
+      signedIn
+        ? page(title, `<section class="panel">${body}</section>`, { nav: 'none' })
+        : page(title, body, { standalone: true }),
     );
 }
 
-export function createApp({ logger, trustedProxies = 0, notReady, routers = [] }: AppDeps): Express {
+export function createApp({
+  logger,
+  trustedProxies = 0,
+  notReady,
+  signedIn = () => false,
+  routers = [],
+}: AppDeps): Express {
+  // The database may be what failed, and an error page must still go out.
+  const hasSession = (req: Request) => {
+    try {
+      return signedIn(req);
+    } catch {
+      return false;
+    }
+  };
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', trustedProxies);
@@ -94,7 +111,7 @@ export function createApp({ logger, trustedProxies = 0, notReady, routers = [] }
   for (const router of routers) app.use(router);
 
   app.use((req, res) => {
-    if (wantsPage(req)) sendErrorPage(req, res, 404);
+    if (wantsPage(req)) sendErrorPage(req, res, 404, hasSession(req));
     else res.status(404).json({ error: 'not_found' });
   });
 
@@ -107,7 +124,7 @@ export function createApp({ logger, trustedProxies = 0, notReady, routers = [] }
       error: error instanceof Error ? error.name : 'unknown',
     });
     if (wantsPage(req)) {
-      sendErrorPage(req, res, status);
+      sendErrorPage(req, res, status, hasSession(req));
       return;
     }
     res.status(status).json({ error: status === 500 ? 'internal_error' : 'bad_request' });

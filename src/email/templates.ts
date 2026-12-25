@@ -387,6 +387,8 @@ export function renderOfflineGapEmail(input: {
   sinceText: string;
   /** For cameras that did not drop together: the time of each one. */
   sinceEach?: string[];
+  /** Offline since before an earlier email that named them. */
+  stillOffline?: string[];
   activeOthers: string[];
   openUrl: string;
   emailsUrl: string;
@@ -395,20 +397,26 @@ export function renderOfflineGapEmail(input: {
   postalAddress: string;
   pc: boolean;
 }): RenderedEmail {
-  const several = input.cameras.length > 1;
+  const still = input.stillOffline ?? [];
+  const count = input.cameras.length + still.length;
+  const several = count > 1;
   const title = several
-    ? `${input.cameras.length} cameras are offline`
+    ? `${count} cameras are offline`
     : `${input.cameras[0] ?? 'Camera'} is offline`;
   const { sinceEach } = input;
-  const since = sinceEach
+  const newlyOffline = sinceEach
     ? `${sinceEach.map((time, index) => `${input.cameras[index]} since ${time}`).join('; ')}.`
     : several
       ? `${joinList(input.cameras)}, since ${input.sinceText}.`
       : `Since ${input.sinceText}.`;
+  const since =
+    still.length > 0
+      ? `${newlyOffline} ${joinList(still)} ${still.length === 1 ? 'is' : 'are'} still offline.`
+      : newlyOffline;
   const effect = `New clips can't be saved until ${several ? 'they reconnect' : 'it reconnects'}.`;
   const steps = several
     ? [
-        sinceEach ? 'Check your Wi-Fi.' : 'Check your Wi-Fi. They dropped together.',
+        sinceEach || still.length > 0 ? 'Check your Wi-Fi.' : 'Check your Wi-Fi. They dropped together.',
         'Check their power.',
         'Open the Ring app, then Device Health.',
       ]
@@ -424,11 +432,19 @@ export function renderOfflineGapEmail(input: {
   const stepsHtml = `<ol style="margin:14px 0 16px 0;padding-left:20px;">${steps
     .map((s) => `<li style="margin:6px 0;">${escapeHtml(s)}</li>`)
     .join('')}</ol>`;
-  const listHtml = sinceEach
-    ? `<ul style="margin:0 0 14px 0;padding:0;list-style:none;">${sinceEach
+  const showList = Boolean(sinceEach) || still.length > 0;
+  const rows = [
+    ...input.cameras.map((camera, index) => ({
+      name: camera,
+      detail: `Since ${sinceEach?.[index] ?? input.sinceText}`,
+    })),
+    ...still.map((camera) => ({ name: camera, detail: 'Still offline' })),
+  ];
+  const listHtml = showList
+    ? `<ul style="margin:0 0 14px 0;padding:0;list-style:none;">${rows
         .map(
-          (time, index) =>
-            `<li style="padding:8px 0;border-bottom:1px solid #EAE5D5;"><strong>${escapeHtml(input.cameras[index] ?? 'Camera')}</strong><br><span style="color:#55665E;">Since ${escapeHtml(time)}</span></li>`,
+          (row) =>
+            `<li style="padding:8px 0;border-bottom:1px solid #EAE5D5;"><strong>${escapeHtml(row.name)}</strong><br><span style="color:#55665E;">${escapeHtml(row.detail)}</span></li>`,
         )
         .join('')}</ul>`
     : `<p style="margin:0 0 8px 0;">${escapeHtml(effect)}</p>`;
@@ -442,7 +458,7 @@ ${others ? `<p style="margin:0 0 6px 0;">${escapeHtml(others)}</p>` : ''}
     preview: `${since} ${effect}`,
     bannerTone: 'quiet',
     headline: title,
-    subline: sinceEach ? effect : since,
+    subline: showList ? effect : since,
     bodyHtml,
     cta: { label: 'Open Everkeep', url: input.openUrl },
     footer: {

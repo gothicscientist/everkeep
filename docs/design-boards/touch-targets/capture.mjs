@@ -285,17 +285,27 @@ try {
       'email-week': {
         cameras: ['Front Door', 'Driveway', LONG_NAME], sinceText: 'Dec 13, 2026, 9:05 AM', activeOthers: ['Garage'],
         sinceEach: ['Dec 13, 2026, 9:05 AM', 'Dec 15, 2026, 6:12 PM', '1:40 PM'],
+        stillOffline: ['Back Porch'],
+      },
+      'email-week-still': {
+        cameras: ['Driveway'], sinceText: '1:40 PM', activeOthers: ['Garage'],
+        stillOffline: ['Front Door'],
       },
     };
     const { frameTree } = await call('Page.getFrameTree');
     for (const [name, words] of Object.entries(mails)) {
+      const rendered = renderOfflineGapEmail({ ...mail, ...words });
+      const visible = rendered.html.slice(rendered.html.indexOf('<table'));
+      for (const cam of [...words.cameras, ...(words.stillOffline ?? [])]) {
+        if (visible.split(cam).length - 1 !== 1) problem(name, `"${cam}" is not listed exactly once`, 320);
+      }
       for (const width of [320, 390]) {
         // Clear the app's strict CSP before rendering an email with inline styles.
         const blank = new Promise((done) => { loaded = done; });
         await call('Page.navigate', { url: 'about:blank' });
         await blank;
         await call('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1.5, mobile: true });
-        await call('Page.setDocumentContent', { frameId: frameTree.frame.id, html: renderOfflineGapEmail({ ...mail, ...words }).html });
+        await call('Page.setDocumentContent', { frameId: frameTree.frame.id, html: rendered.html });
         await sleep(100);
         if (await evaluate('document.documentElement.scrollWidth > innerWidth')) problem(name, 'the email is wider than the screen', width);
         await picture(name, width, await evaluate('document.documentElement.scrollHeight'));

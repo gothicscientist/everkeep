@@ -87,17 +87,22 @@ describe('public pages', () => {
     expect(privacy).toContain('once when your first clip is saved');
     expect(privacy).toContain('in business since 2026');
     // Everything the app reads from Ring about a camera and an event.
-    const [ring] = privacy.split('<li>').filter((item) => item.includes('From your Ring account'));
+    const ring = privacy.slice(privacy.indexOf('From your Ring account'), privacy.indexOf('From other places'));
     for (const kept of [
       'the identifier of the Ring location it is at (not the address)',
       'the names and identifiers of its camera modules',
-      'whether it is online',
+      'the encrypted keys that let Everkeep reach your Ring account',
+      'whether it is online, and when it went offline or came back',
       'whether motion detection is turned off',
       'whether its video encryption is on',
       'such as a person, a vehicle or a package',
       'the cameras and locations it covers',
     ]) {
       expect(ring).toContain(kept);
+    }
+    // Short enough to scan on a phone.
+    for (const item of ring.split('<li>').slice(1)) {
+      expect(item.replace(/<[^>]*>/g, '').trim().split(/\s+/).length).toBeLessThanOrEqual(40);
     }
     expect(privacy).toContain('notes you write on incidents');
     expect(privacy).not.toContain('on clips or cases');

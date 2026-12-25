@@ -122,13 +122,13 @@ ${NEW_HERE}`,
         res,
         400,
         'Code did not work',
-        `<p>That code was wrong or has expired. Enter the 6-digit code again or request a fresh one.</p>
+        `<p>That code was wrong or has expired. Enter the 6-digit code again${auth.canSend ? ' or request a fresh one' : ''}.</p>
 <form class="stack-sm" method="post" action="/auth/verify">
 <input type="hidden" name="email" value="${escapeHtml(email)}">
 <p><label>6-digit code <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label></p>
 <button class="btn" type="submit"><span>Sign in</span></button>
 </form>
-<p><a href="/auth/sign-in">Send a new code</a></p>`,
+${auth.canSend ? '<p><a href="/auth/sign-in">Send a new code</a></p>' : EMAIL_OFF}`,
       );
       return;
     }
@@ -144,7 +144,9 @@ ${NEW_HERE}`,
         res,
         400,
         'Sign-in link expired',
-        '<p>This sign-in link is not valid. Request a fresh link.</p><p><a href="/auth/sign-in">Sign in</a></p>',
+        auth.canSend
+          ? '<p>This sign-in link is not valid. Request a fresh link.</p><p><a href="/auth/sign-in">Sign in</a></p>'
+          : `<p>This sign-in link is not valid.</p>${EMAIL_OFF}`,
       );
       return;
     }
@@ -172,7 +174,7 @@ ${NEW_HERE}`,
         res,
         400,
         'Sign-in link expired',
-        '<p>This sign-in link was already used or has expired.</p><p><a href="/auth/sign-in">Send a new link</a></p>',
+        `<p>This sign-in link was already used or has expired.</p>${auth.canSend ? '<p><a href="/auth/sign-in">Send a new link</a></p>' : EMAIL_OFF}`,
       );
       return;
     }

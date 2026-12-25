@@ -222,11 +222,20 @@ ${NEW_HERE}
     const checked = req.query.checked === '1';
     let answered = true;
     const known = await stores.cameras.list(accountIds);
-    const unchecked = accountIds.some((id) => !deps.coverage.wasChecked(id));
-    if (!status.planActive || checked || unchecked || known.every((c) => c.removedAt)) {
-      // "Check my plan" leads here, often right after paying: ask Ring now.
-      // And only Ring can say that it shares no cameras, or what is true after a restart.
-      answered = await askRing(accountIds);
+    // Only Ring can say what is true after a restart. A customer who asks for a check gets a full one.
+    const first = checked ? [] : accountIds.filter((id) => !deps.coverage.wasChecked(id));
+    // "Check my plan" leads here, often right after paying: ask Ring now.
+    // And only Ring can say that it shares no cameras.
+    const again =
+      !status.planActive || checked || known.every((c) => c.removedAt)
+        ? accountIds.filter((id) => !first.includes(id))
+        : [];
+    if (first.length + again.length > 0) {
+      const [, answeredAgain] = await Promise.all([
+        deps.coverage.checkFirst(first),
+        askRing(again),
+      ]);
+      answered = answeredAgain && first.every((id) => deps.coverage.isCurrent(id));
       status = await readLiveStatus(deps, accountIds, now());
     }
     const connections = await stores.connections.listByUser(user.id);
@@ -389,12 +398,21 @@ ${NEW_HERE}
       }),
     );
     const maxSaved = Math.max(1, ...days.map((d) => d.saved));
-    const barsHtml = `<div class="bars">${days
+    const count = (n: number) => n.toLocaleString('en-US');
+    const saved = days.reduce((sum, d) => sum + d.saved, 0);
+    const missed = days.reduce((sum, d) => sum + d.missed, 0);
+    // An empty place under the other days keeps all bars on one line.
+    const missedHtml = (n: number) =>
+      missed ? `<span class="bar-miss">${n ? `${count(n)}<span class="sr-only"> not saved</span>` : ''}</span>` : '';
+    const barsHtml = `<ul class="bars">${days
       .map((d) => {
         const level = d.saved > 0 ? Math.max(1, Math.min(10, Math.round((d.saved / maxSaved) * 10))) : 0;
-        return `<div class="bar-col"><span>${d.saved}</span><div class="bar-fill h-${level}" title="${d.saved} saved"></div>${d.missed > 0 ? `<div class="bar-miss" title="${d.missed} not saved"></div>` : ''}<span>${escapeHtml(d.label)}</span></div>`;
+        return `<li class="bar-col"><span>${count(d.saved)}<span class="sr-only"> saved</span></span><div class="bar-fill h-${level}"></div>${missedHtml(d.missed)}<span>${escapeHtml(d.label)}</span></li>`;
       })
-      .join('')}</div>`;
+      .join('')}</ul>`;
+    const keyHtml = missed
+      ? `<p class="sub bar-key"><span><i aria-hidden="true"></i>${count(saved)} saved</span> <span><i class="missed" aria-hidden="true"></i>${count(missed)} not saved</span></p>`
+      : '<p class="sub">Saved clips per day.</p>';
 
     const feedHtml =
       items.length > 0
@@ -421,7 +439,7 @@ ${NEW_HERE}
 
     const body = `<section class="panel">
   <h2>Past 7 days</h2>
-  <p class="sub">Saved clips per day${days.some((d) => d.missed > 0) ? ' · ember marks any clip that could not be saved' : ''}.</p>
+  ${keyHtml}
   ${barsHtml}
 </section>
 <section class="stack-sm">
