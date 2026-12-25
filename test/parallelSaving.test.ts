@@ -1,0 +1,452 @@
+/** Many customers at once: nobody waits for somebody else's long recording. */
+import { createServer, type IncomingMessage, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ClipFile } from '../src/backup/destination.js';
+import { createMemoryBudget } from '../src/backup/memoryBudget.js';
+import { createBackup } from '../src/backup/worker.js';
+import type { Billing } from '../src/billing/ring.js';
+import { createTokenCipher } from '../src/crypto.js';
+import { createDriveApi, type DriveApi } from '../src/drive/api.js';
+import { createDriveDestination } from '../src/drive/destination.js';
+import type { GoogleOAuth } from '../src/drive/oauth.js';
+import { silentLogger } from '../src/log.js';
+import { readBody } from '../src/readBody.js';
+import type { RingClient } from '../src/ring/client.js';
+import type { RingConnections } from '../src/ring/connections.js';
+import { RingApiError } from '../src/ring/http.js';
+import { openSqliteStores, type SqliteStores } from '../src/store/sqlite.js';
+import type { ClipRecord } from '../src/store/types.js';
+import { fakeMp4 } from './helpers/fakeRing.js';
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const NOW = Date.parse('2026-12-01T12:00:00Z');
+const MB = 1024 * 1024;
+
+const open: SqliteStores[] = [];
+const servers: Server[] = [];
+afterEach(() => {
+  for (const stores of open.splice(0)) stores.close();
+  for (const server of servers.splice(0)) {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+function gate() {
+  let release = () => {};
+  const passed = new Promise<void>((done) => (release = done));
+  return { passed, release };
+}
+
+/** Real stores, with Ring and the customer's Drive played by the test. */
+async function saving(
+  accounts: string[],
+  options: { maxParallel?: number; memoryBudget?: number; seconds?: (id: string) => number } = {},
+) {
+  const stores = openSqliteStores(':memory:');
+  open.push(stores);
+  for (const accountId of accounts) {
+    const pending = { accountId, sealedTokens: 's', hardwareId: 'h', createdAt: 1, grantedAt: 1 };
+    await stores.pendingLinks.put(pending);
+    await stores.link(pending, `${accountId}@example.com`, 1, 1);
+  }
+  const lengthOf = options.seconds ?? (() => 20);
+  const started: string[] = [];
+  const saved: string[] = [];
+  const held = new Map<string, ReturnType<typeof gate>>();
+  const now = new Map<string, number>();
+  const most = { clips: 0, perAccount: 0 };
+  const clock = { now: NOW, notReady: '' };
+
+  const client = {
+    listDevices: () => Promise.resolve([{ id: 'porch', name: 'Porch' }, { id: 'garage', name: 'Garage' }]),
+    isVideoEncrypted: () => Promise.resolve(false),
+    // The camera of a clip carries its id, so each clip has a recording of its own.
+    listEvents: async (_auth: unknown, deviceId: string) => {
+      const clips = await Promise.all(accounts.map((id) => stores.clips.listByAccount(id)));
+      const wanted = clips.flat().filter((clip) => clip.deviceId === deviceId);
+      return wanted.map((clip) => ({
+        id: `event-${clip.id}`,
+        start: clip.eventTime,
+        end: clip.eventTime + lengthOf(clip.id) * SECOND,
+        prerollOffset: 0,
+      }));
+    },
+    downloadClip: (_auth: unknown, deviceId: string) =>
+      deviceId === clock.notReady
+        ? Promise.reject(new RingApiError('media download', 425))
+        : Promise.resolve({ data: fakeMp4('clip'), partial: false }),
+  } as unknown as RingClient;
+
+  const backup = createBackup({
+    stores,
+    client,
+    connections: {
+      withAuth: (_id: string, call: (auth: unknown) => unknown) => call({}),
+    } as unknown as RingConnections,
+    billing: { isEntitled: () => Promise.resolve(true) } as unknown as Billing,
+    logger: silentLogger,
+    now: () => clock.now,
+    maxParallel: options.maxParallel,
+    memoryBudget: options.memoryBudget,
+    destination: {
+      ready: () => Promise.resolve(true),
+      remove: () => Promise.resolve(),
+      async save(accountId: string, file: ClipFile) {
+        const id = file.key.split('|')[0]!.replace('event-', '');
+        started.push(id);
+        now.set(accountId, (now.get(accountId) ?? 0) + 1);
+        most.clips = Math.max(most.clips, [...now.values()].reduce((a, b) => a + b, 0));
+        most.perAccount = Math.max(most.perAccount, now.get(accountId)!);
+        await (held.get(id)?.passed ?? new Promise((done) => setImmediate(done)));
+        now.set(accountId, now.get(accountId)! - 1);
+        saved.push(id);
+        return `file-${file.key}`;
+      },
+    },
+  });
+  // On the same camera unless the test says otherwise.
+  const add = (accountId: string, id: string, change: Partial<ClipRecord> = {}) =>
+    stores.clips.add({
+      id,
+      accountId,
+      deviceId: 'porch',
+      eventId: `event-${id}`,
+      kind: 'motion',
+      eventTime: NOW - 4 * 60 * MINUTE,
+      createdAt: NOW,
+      status: 'waiting',
+      nextAttemptAt: NOW,
+      attempts: 0,
+      ...change,
+    });
+  return {
+    stores,
+    backup,
+    add,
+    started,
+    saved,
+    most,
+    clock,
+    hold(id: string) {
+      const held_ = gate();
+      held.set(id, held_);
+      return held_.release;
+    },
+    status: async (id: string) => (await stores.clips.get(id))?.status,
+  };
+}
+
+describe('saving for many customers', () => {
+  it('does not let one long recording hold up another customer', async () => {
+    const context = await saving(['alice', 'bob']);
+    const release = context.hold('long');
+    await context.add('alice', 'long', { eventTime: NOW - 5 * 60 * MINUTE });
+    await context.add('bob', 'short');
+    const all = context.backup.runDue();
+    await vi.waitFor(async () => expect(await context.status('short')).toBe('saved'));
+    expect(await context.status('long')).toBe('waiting');
+    release();
+    await all;
+    expect(await context.status('long')).toBe('saved');
+  });
+
+  it('picks up a clip that arrives while a long one is on its way', async () => {
+    const context = await saving(['alice', 'bob']);
+    const release = context.hold('long');
+    await context.add('alice', 'long');
+    const first = context.backup.runDue();
+    await vi.waitFor(() => expect(context.started).toEqual(['long']));
+
+    await context.add('bob', 'new');
+    await context.add('alice', 'next');
+    const second = context.backup.runDue();
+    await vi.waitFor(async () => expect(await context.status('new')).toBe('saved'));
+    expect(context.started).toEqual(['long', 'new']); // her next one waits for her first
+    release();
+    await Promise.all([first, second]);
+    expect(context.saved).toEqual(['new', 'long', 'next']);
+  });
+
+  it('serves a limited number at once, each with one clip at a time, and saves each once', async () => {
+    const accounts = Array.from({ length: 12 }, (_, i) => `account-${i}`);
+    const context = await saving(accounts, { maxParallel: 3 });
+    for (const account of accounts) {
+      for (let i = 0; i < 4; i++) await context.add(account, `${account}-${i}`);
+    }
+    await Promise.all([context.backup.runDue(), context.backup.runDue()]);
+    expect(context.most).toEqual({ clips: 3, perAccount: 1 });
+    expect(context.saved).toHaveLength(48);
+    expect(new Set(context.saved).size).toBe(48);
+  });
+
+  it('keeps long recordings from filling the memory together', async () => {
+    const accounts = ['a', 'b', 'c', 'd'];
+    const seconds = (id: string) => (id.startsWith('long') ? 15 * 60 : 20);
+    const long = await saving(accounts, { seconds });
+    for (const account of accounts) await long.add(account, `long-${account}`);
+    await long.backup.runDue();
+    expect(long.saved).toHaveLength(4);
+    expect(long.most.clips).toBe(1);
+
+    const short = await saving(accounts, { seconds });
+    for (const account of accounts) await short.add(account, `short-${account}`);
+    await short.backup.runDue();
+    expect(short.most.clips).toBe(4);
+  });
+
+  it('does not count the wait for memory as time that Ring was not ready', async () => {
+    const context = await saving(['alice', 'bob'], { seconds: () => 15 * 60 });
+    const release = context.hold('first');
+    await context.add('alice', 'first', { eventTime: NOW - 5 * 60 * MINUTE });
+    await context.add('bob', 'second', { deviceId: 'garage' });
+    const all = context.backup.runDue();
+    await vi.waitFor(() => expect(context.started).toEqual(['first']));
+    await new Promise((done) => setTimeout(done, 20)); // lets the second reach the queue
+    context.clock.notReady = 'garage';
+    context.clock.now += 10 * MINUTE;
+    release();
+    await all;
+    expect(await context.status('second')).toBe('waiting'); // asked again, not given up
+    const second = await context.stores.clips.get('second');
+    expect(second?.nextAttemptAt).toBeGreaterThan(context.clock.now);
+  });
+
+  it('finishes what is in progress on a stop, and leaves the rest due', async () => {
+    const context = await saving(['alice', 'bob', 'carol'], {
+      seconds: (id) => (id === 'waits' ? 15 * 60 : 20),
+    });
+    const release = context.hold('begun');
+    await context.add('alice', 'begun', { eventTime: NOW - 5 * 60 * MINUTE });
+    await context.add('alice', 'later');
+    await context.add('bob', 'waits'); // for memory, while the first is on its way
+    const all = context.backup.runDue();
+    await vi.waitFor(() => expect(context.started).toEqual(['begun']));
+    await new Promise((done) => setTimeout(done, 20)); // lets the second reach the queue
+
+    const stopping = context.backup.stop();
+    release();
+    await Promise.all([stopping, all]);
+    expect(context.saved).toEqual(['begun']);
+    for (const id of ['later', 'waits']) {
+      expect(await context.stores.clips.get(id)).toMatchObject({
+        status: 'waiting',
+        nextAttemptAt: NOW,
+        attempts: 0,
+      });
+    }
+  });
+
+  it('reports a failed look, and works again on the next', async () => {
+    const context = await saving(['alice']);
+    await context.add('alice', 'clip');
+    const list = vi.spyOn(context.stores.clips, 'listDue').mockRejectedValueOnce(new Error('disk'));
+    await expect(context.backup.runDue()).rejects.toThrow('disk');
+    await context.backup.runDue();
+    expect(context.saved).toEqual(['clip']);
+    list.mockRestore();
+  });
+});
+
+describe('the memory budget', () => {
+  it('is first come first served, and gives the room back after a failure', async () => {
+    const within = createMemoryBudget(10);
+    const order: string[] = [];
+    const first = gate();
+    const work = (name: string, bytes: number, until?: Promise<void>) =>
+      within(bytes, async () => {
+        order.push(name);
+        await until;
+        if (name === 'fails') throw new Error('no');
+      });
+    const all = [
+      work('small', 4, first.passed),
+      work('huge', 99), // more than there is: runs alone
+      work('fails', 4).catch(() => {}),
+      work('last', 10),
+    ];
+    await new Promise((done) => setImmediate(done));
+    expect(order).toEqual(['small']); // the later ones do not overtake
+    first.release();
+    await Promise.all(all);
+    expect(order).toEqual(['small', 'huge', 'fails', 'last']);
+  });
+});
+
+describe('the folders in Google Drive', () => {
+  it('are looked up together, and only the missing ones are made, in order', async () => {
+    const made: { name: string; parentId?: string }[] = [];
+    let looking = 0;
+    let most = 0;
+    const stores = openSqliteStores(':memory:');
+    open.push(stores);
+    const pending = { accountId: 'a', sealedTokens: 's', hardwareId: 'h', createdAt: 1, grantedAt: 1 };
+    await stores.pendingLinks.put(pending);
+    await stores.link(pending, 'a@example.com', 1, 1);
+    const found: (string | undefined)[] = [undefined, 'root', undefined, undefined];
+    const api = {
+      find: async () => {
+        const id = found.shift();
+        most = Math.max(most, ++looking);
+        await new Promise((done) => setImmediate(done));
+        looking -= 1;
+        return id;
+      },
+      createFolder: (_token: string, name: string, parentId?: string) => {
+        made.push({ name, parentId });
+        return Promise.resolve(`made-${name}`);
+      },
+      upload: (_token: string, input: { parentId: string }) => Promise.resolve(`in ${input.parentId}`),
+    } as unknown as DriveApi;
+    const tokens = { accessToken: 't', refreshToken: 'r', accessExpiresAt: NOW * 2 };
+    const drive = createDriveDestination({
+      store: stores.drive,
+      cipher: createTokenCipher(Buffer.alloc(32, 1)),
+      oauth: { exchangeCode: () => Promise.resolve(tokens) } as unknown as GoogleOAuth,
+      api: { ...api, find: () => Promise.resolve('root') },
+      logger: silentLogger,
+      now: () => NOW,
+    });
+    await drive.connect('a', 'code', { erased: () => false } as never);
+    const saver = createDriveDestination({
+      store: stores.drive,
+      cipher: createTokenCipher(Buffer.alloc(32, 1)),
+      oauth: {} as GoogleOAuth,
+      api,
+      logger: silentLogger,
+      now: () => NOW,
+    });
+    const id = await saver.save('a', {
+      key: 'k',
+      name: 'clip.mp4',
+      folders: [
+        { key: 'camera', name: 'Porch' },
+        { key: 'day', name: '2026-12-01' },
+      ],
+      data: fakeMp4('x'),
+    });
+    expect(most).toBe(3);
+    expect(made).toEqual([
+      { name: 'Porch', parentId: 'root' },
+      { name: '2026-12-01', parentId: 'made-Porch' },
+    ]);
+    expect(id).toBe('in made-2026-12-01');
+  });
+});
+
+/** A real connection, because only that shows what fetch really sends. */
+async function driveServer(onPut: (request: IncomingMessage, body: Buffer[]) => number) {
+  const puts: { length?: string; chunked?: string; range?: string }[] = [];
+  let url = '';
+  let kept = 0;
+  const server = createServer((request, response) => {
+    const body: Buffer[] = [];
+    request.on('data', (piece: Buffer) => body.push(piece));
+    request.on('end', () => {
+      if (request.method === 'POST') {
+        response.setHeader('Location', `${url}/session`);
+        return response.end('{}');
+      }
+      const range = request.headers['content-range'];
+      if (range?.startsWith('bytes */')) {
+        response.writeHead(308, { Range: `bytes=0-${kept - 1}` });
+        return response.end();
+      }
+      puts.push({
+        length: request.headers['content-length'],
+        chunked: request.headers['transfer-encoding'],
+        range,
+      });
+      kept = onPut(request, body);
+      response.writeHead(kept ? 503 : 200, { 'Content-Type': 'application/json' });
+      response.end('{"id":"done"}');
+    });
+  });
+  servers.push(server);
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return { api: createDriveApi(url, fetch, { sleep: () => Promise.resolve() }), puts };
+}
+
+const video = (data: Buffer) => ({
+  name: 'clip.mp4',
+  parentId: 'p',
+  mimeType: 'video/mp4',
+  appProperties: {},
+  data,
+});
+
+describe('a video on its way to Google Drive', () => {
+  it('arrives whole with its size announced, and continues where it was cut off', async () => {
+    const data = Buffer.alloc(MB + 12_345, 0).map((_, i) => i % 251) as Buffer;
+    const received: Buffer[] = [];
+    let first = true;
+    const { api, puts } = await driveServer((_request, body) => {
+      const all = Buffer.concat(body);
+      const cut = first ? 300_000 : 0;
+      first = false;
+      received.push(cut ? all.subarray(0, cut) : all);
+      return cut;
+    });
+    expect(await api.upload('token', video(Buffer.from(data)))).toBe('done');
+    expect(Buffer.concat(received).equals(Buffer.from(data))).toBe(true);
+    const total = data.length;
+    expect(puts).toEqual([
+      { length: String(total), chunked: undefined, range: undefined },
+      {
+        length: String(total - 300_000),
+        chunked: undefined,
+        range: `bytes 300000-${total - 1}/${total}`,
+      },
+    ]);
+  });
+
+  it('is not copied in memory', async () => {
+    const data = Buffer.alloc(128 * MB, 1);
+    const { api } = await driveServer((_request, body) => {
+      body.length = 0;
+      return 0;
+    });
+    let most = 0;
+    const before = process.memoryUsage().arrayBuffers;
+    // The stand-in server keeps what it got, which is one copy. Fetch must not add its own.
+    const timer = setInterval(() => {
+      most = Math.max(most, process.memoryUsage().arrayBuffers - before);
+    }, 2);
+    try {
+      await api.upload('token', video(data));
+    } finally {
+      clearInterval(timer);
+    }
+    expect(most).toBeLessThan(1.75 * data.length);
+  });
+});
+
+describe('reading an answer', () => {
+  const tooLarge = () => new Error('too large');
+  const answer = (pieces: string[], length?: number) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const piece of pieces) controller.enqueue(new TextEncoder().encode(piece));
+          controller.close();
+        },
+      }),
+      { headers: length === undefined ? {} : { 'Content-Length': String(length) } },
+    );
+
+  it('gives exactly what arrived, whatever size was announced', async () => {
+    for (const length of [undefined, 6, 4, 1, 50]) {
+      const data = await readBody(answer(['abc', 'def'], length), 100, tooLarge);
+      expect(data.toString()).toBe('abcdef');
+    }
+    expect(await readBody(new Response(null), 100, tooLarge)).toHaveLength(0);
+  });
+
+  it('stops at the limit, announced or not', async () => {
+    await expect(readBody(answer(['abc'], 101), 100, tooLarge)).rejects.toThrow('too large');
+    await expect(readBody(answer(['abc', 'def'], 3), 5, tooLarge)).rejects.toThrow('too large');
+  });
+});
