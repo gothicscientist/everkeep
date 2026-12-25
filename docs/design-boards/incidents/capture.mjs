@@ -1,7 +1,7 @@
 // Captures the real Everkeep Incidents flow (index, detail, timeline, offline gaps,
 // manual MP4 drop-in, Drive disconnected, safe delete, real ZIP export state, and real
 // rendered Case Summary PDF) at 320 px, 390 px, and 1280 px.
-// Run: node capture.mjs <app checkout> <output folder> [--check] [--scene <filter>]
+// Run: node capture.mjs <app checkout> <output folder> [--check] [--scene <pattern, such as '^0[1-4]'>]
 
 import { execFileSync, spawn } from 'node:child_process';
 import { Buffer } from 'node:buffer';
@@ -155,7 +155,10 @@ const evaluate = async (expression) =>
 
 /** Generates realistic sample JPEGs using Pine v4 scene art (stamped SAMPLE). */
 async function drawSample(name, opts = {}) {
-  const photo = drawScene(name, opts);
+  const photo = drawScene(name, opts).replace(/\.\.\/assets\/([\w-]+\.jpg)/, (_, file) => {
+    const jpeg = readFileSync(new URL(`../pine-v4/assets/${file}`, import.meta.url));
+    return `data:image/jpeg;base64,${jpeg.toString('base64')}`;
+  });
   const html = `<!doctype html><style>body{margin:0;width:320px;height:180px;overflow:hidden;position:relative}.scene{display:block;width:320px;height:180px}
     .night{filter:grayscale(1) brightness(.62) contrast(1.15)}b{position:absolute;left:0;right:0;top:0;background:rgb(255 255 255 / .86);color:#052a1c;font:800 32px/42px Arial;text-align:center}</style>${photo}<b>SAMPLE</b>`;
   await call('Emulation.setDeviceMetricsOverride', {
@@ -293,6 +296,18 @@ async function buildHouse({ driveConnected = true, companion = false } = {}) {
   return { ctx, cookie, post, send, saveClip, createIncident };
 }
 
+/** Owner-added manual MP4 clip (Neighbor driveway). */
+const uploadOwnerClip = (house, id, fileName) =>
+  request(house.ctx.app)
+    .post(`/api/incidents/${id}/upload`)
+    .set('Cookie', house.cookie)
+    .set('Origin', ORIGIN)
+    .field('cameraName', 'Neighbor driveway')
+    .field('date', '2026-12-18')
+    .field('time', '14:04')
+    .attach('file', makeMp4('neighbor-driveway-video-bytes', 28), fileName)
+    .expect(303);
+
 /** Builds a rich realistic multi-camera incident covering all edge cases. */
 async function buildPopulatedIncident(house, { disconnectDriveAfter = false } = {}) {
   const c1 = await house.saveClip('front', at('18', '13:48:10'), 32, 'ding');
@@ -352,16 +367,7 @@ async function buildPopulatedIncident(house, { disconnectDriveAfter = false } = 
     await house.post(`/api/incidents/${id}/clips`, { clipId }).expect(303);
   }
 
-  // Owner-added manual MP4 clip (Neighbor driveway).
-  await request(house.ctx.app)
-    .post(`/api/incidents/${id}/upload`)
-    .set('Cookie', house.cookie)
-    .set('Origin', ORIGIN)
-    .field('cameraName', 'Neighbor driveway')
-    .field('date', '2026-12-18')
-    .field('time', '14:04')
-    .attach('file', makeMp4('neighbor-driveway-video-bytes', 28), 'white-van.mp4')
-    .expect(303);
+  await uploadOwnerClip(house, id, 'white-van.mp4');
 
   if (disconnectDriveAfter) {
     await house.ctx.stores.drive.remove(customer.accountId);
@@ -369,6 +375,59 @@ async function buildPopulatedIncident(house, { disconnectDriveAfter = false } = 
 
   return id;
 }
+
+/** A saved file record; Google Drive itself does not hold this file. */
+function savedFile(name, start) {
+  return {
+    start,
+    end: start + 30 * SECOND,
+    prerollOffset: 0,
+    fileIds: [`file-${name}`],
+    files: [
+      { id: `file-${name}`, name: `${name}.mp4`, bytes: 3_450_000, sha256: 'a7f3c91d'.repeat(8), savedAt: now },
+    ],
+  };
+}
+
+/** Attaches one saved clip that only a PC or NAS holds. */
+async function addPcClip(house, id) {
+  now += 30 * MINUTE; // after the sign-in
+  const clipId = 'pc-only';
+  await house.ctx.stores.clips.add({
+    id: clipId,
+    accountId: customer.accountId,
+    deviceId: 'garage',
+    deviceName: 'Garage',
+    kind: 'motion',
+    subType: 'human',
+    eventTime: now - 20 * MINUTE,
+    createdAt: now,
+    status: 'saved',
+    attempts: 1,
+  });
+  await house.ctx.stores.companions.putCopy({
+    clipId,
+    companionId: 'pc-1',
+    accountId: customer.accountId,
+    version: 'v1',
+    status: 'saved',
+    files: [{ bytes: 4_100_000, sha256: 'b'.repeat(64) }],
+    at: now,
+  });
+  await house.post(`/api/incidents/${id}/clips`, { clipId }).expect(303);
+}
+
+/** Clicks the real ZIP button and waits for the page to say how it ended. */
+const runExport = (state) => ({
+  expectState: state,
+  afterLoad: `async () => {
+    document.querySelector('[data-export-trigger]').click();
+    for (let i = 0; i < 80; i++) {
+      if (['done', 'partial', 'error'].includes(document.querySelector('.m-case').dataset.state)) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }`,
+});
 
 const scenes = {
   '01-index-empty': async () => {
@@ -413,20 +472,93 @@ const scenes = {
   '07-detail-export-done': async () => {
     const house = await buildHouse();
     const id = await buildPopulatedIncident(house);
+    return { ...house, path: `/incidents/${id}`, ...runExport('done') };
+  },
+  '08-detail-long-title-62': async () => {
+    const house = await buildHouse();
+    const id = await house.createIncident('W'.repeat(62));
+    return { ...house, path: `/incidents/${id}` };
+  },
+  '09-detail-long-title-120': async () => {
+    const house = await buildHouse();
+    const id = await house.createIncident('BackyardGateIncident'.repeat(6), 'x'.repeat(200));
+    return { ...house, path: `/incidents/${id}` };
+  },
+  '10-detail-close-clips': async () => {
+    // Five Front Door clips three minutes apart in a five-hour incident; the middle one is lost.
+    const house = await buildHouse();
+    const id = await house.createIncident('Van came back');
+    const add = async (clip, status, when) => {
+      await house.ctx.stores.clips.add({
+        id: clip,
+        accountId: customer.accountId,
+        deviceId: 'front',
+        deviceName: 'Front Door',
+        kind: 'motion',
+        eventTime: when,
+        createdAt: now,
+        status,
+        ...(status === 'not_saved' && { reason: 'encrypted' }),
+        attempts: 1,
+        ...(status === 'saved' && { saved: savedFile(clip, when) }),
+      });
+      await house.post(`/api/incidents/${id}/clips`, { clipId: clip }).expect(303);
+    };
+    now = at('18', '19:00:00');
+    await add('first', 'saved', at('18', '13:30:00'));
+    for (let i = 0; i < 5; i++) {
+      await add(`close-${i}`, i === 2 ? 'not_saved' : 'saved', at('18', '16:00:00') + i * 3 * MINUTE);
+    }
+    await add('last', 'saved', at('18', '18:30:00'));
+    return { ...house, path: `/incidents/${id}`, pdfId: id, expectSegments: ['saved', 'unsaved'] };
+  },
+  '11-detail-export-partial': async () => {
+    // The owner deleted the saved videos in Google Drive; only the owner's MP4 is left.
+    const house = await buildHouse();
+    const id = await buildPopulatedIncident(house);
+    for (const clip of await house.ctx.stores.clips.listByAccount(customer.accountId)) {
+      for (const fileId of clip.saved?.fileIds ?? []) house.ctx.google.setFileData(fileId, undefined);
+    }
+    return { ...house, path: `/incidents/${id}`, ...runExport('partial') };
+  },
+  '12-detail-only-pc': async () => {
+    const house = await buildHouse({ companion: true });
+    const id = await house.createIncident('Garage door bumped');
+    await addPcClip(house, id);
+    return { ...house, path: `/incidents/${id}`, noGoldZip: true };
+  },
+  '13-index-drive-disconnected': async () => {
+    const house = await buildHouse();
+    await buildPopulatedIncident(house, { disconnectDriveAfter: true });
+    await house.createIncident('Garage door bumped', 'Left mark near latch.');
+    return { ...house, path: '/incidents' };
+  },
+  '14-detail-upload-too-large': async () => {
+    const house = await buildHouse();
+    const id = await house.createIncident('Side fence check');
     return {
       ...house,
       path: `/incidents/${id}`,
-      afterLoad: `async () => {
-        const btn = document.querySelector('[data-export-trigger]');
-        if (btn) {
-          btn.click();
-          for (let i = 0; i < 40; i++) {
-            if (document.querySelector('.m-case')?.dataset.state === 'done') break;
-            await new Promise((r) => setTimeout(r, 100));
-          }
-        }
+      afterLoad: `() => {
+        const picker = document.querySelector('input[data-max-bytes]');
+        for (let d = picker.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+        const list = new DataTransfer();
+        list.items.add(new File([new Uint8Array(251 * 1024 * 1024)], 'van.mp4', { type: 'video/mp4' }));
+        picker.files = list.files;
+        picker.dispatchEvent(new Event('change', { bubbles: true }));
+        picker.scrollIntoView({ block: 'center' });
       }`,
+      expectText: 'This file is 251.00 MB. Choose an MP4 up to 250 MB.',
     };
+  },
+  '15-detail-other-scripts': async () => {
+    const house = await buildHouse();
+    const id = await house.createIncident('駐車場 van 🚐', 'Van 🚐 at 駐車場 at 1:51 PM.\nNeighbor Zoë saw it too.');
+    await house.saveClip('front', at('18', '13:48:10'), 32, 'ding');
+    const [clip] = await house.ctx.stores.clips.listByAccount(customer.accountId);
+    await house.post(`/api/incidents/${id}/clips`, { clipId: clip.id }).expect(303);
+    await uploadOwnerClip(house, id, '駐車場 🚐.mp4');
+    return { ...house, path: `/incidents/${id}`, pdfId: id };
   },
 };
 
@@ -436,12 +568,12 @@ const SIZES = {
 };
 
 const problems = [];
-let pdfIdForMulti = '';
 
 try {
   for (const [name, prepare] of Object.entries(scenes)) {
-    if (sceneFilter && !name.includes(sceneFilter)) continue;
-    const { ctx, cookie, path, afterLoad, pdfId } = await prepare();
+    if (sceneFilter && !new RegExp(sceneFilter).test(name)) continue;
+    const { ctx, cookie, path, afterLoad, pdfId, expectState, expectText, expectSegments, noGoldZip } =
+      await prepare();
     const server = createServer((req, res) => {
       req.headers.cookie = cookie;
       ctx.app(req, res);
@@ -482,13 +614,48 @@ try {
           })
           .filter((b) => b.w > 0 && b.h > 0 && b.h < 44);
         const brokenImgs = [...document.querySelectorAll('img')].filter((img) => img.complete && img.naturalWidth === 0).length;
-        return { scrollW, inlineStyles, inlineHandlers, hasNeighbour, hasCourtReady, smallButtons, brokenImgs };
+        // A timeline block must never lie on a block of another status.
+        const segments = [...document.querySelectorAll('.lane-seg')].map((el) => ({
+          el, kind: ['unsaved', 'waiting', 'gap', 'owner'].find((k) => el.classList.contains(k)) ?? 'saved',
+          box: el.getBoundingClientRect(),
+        }));
+        const covered = [];
+        for (const [i, a] of segments.entries()) for (const b of segments.slice(i + 1)) {
+          const across = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+          const down = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+          if (across > 1 && down > 1) covered.push(a.kind + ' and ' + b.kind);
+        }
+        const smallSegments = innerWidth < 700
+          ? segments.filter(({ box }) => box.height < 44 || box.width < 18)
+              .map(({ kind, box }) => kind + ' ' + Math.round(box.width) + 'x' + Math.round(box.height))
+          : [];
+        const british = /\\bgrey\\b/i.test(text);
+        const state = document.querySelector('.m-case')?.dataset.state ?? '';
+        const goldZip = Boolean(document.querySelector('.btn.gold[data-export-trigger]'));
+        const kinds = segments.map(({ kind }) => kind);
+        return { scrollW, inlineStyles, inlineHandlers, hasNeighbour, hasCourtReady, smallButtons, brokenImgs, covered, smallSegments, british, state, goldZip, kinds, text };
       })()`);
 
       if (audit.scrollW > width) {
         problems.push(`${name}-${size}: horizontal overflow (${audit.scrollW}px > ${width}px)`);
       }
-      if (audit.inlineStyles > 0 && name !== '07-detail-export-done') {
+      for (const pair of audit.covered) problems.push(`${name}-${size}: timeline blocks overlap (${pair})`);
+      for (const small of audit.smallSegments) {
+        problems.push(`${name}-${size}: timeline block too small (${small})`);
+      }
+      if (audit.british) problems.push(`${name}-${size}: British spelling "grey" found`);
+      if (expectState && audit.state !== expectState) {
+        problems.push(`${name}-${size}: download ended as "${audit.state}", expected "${expectState}"`);
+      }
+      if (expectText && !audit.text.includes(expectText)) {
+        problems.push(`${name}-${size}: text missing: "${expectText}"`);
+      }
+      for (const kind of expectSegments ?? []) {
+        if (!audit.kinds.includes(kind)) problems.push(`${name}-${size}: no ${kind} block on the timeline`);
+      }
+      if (noGoldZip && audit.goldZip) problems.push(`${name}-${size}: gold ZIP button without videos`);
+      // The download sets its progress from app.js, which the page's rules allow.
+      if (audit.inlineStyles > 0 && !expectState) {
         problems.push(`${name}-${size}: ${audit.inlineStyles} inline [style] attribute(s)`);
       }
       if (audit.inlineHandlers > 0) {
@@ -533,7 +700,7 @@ try {
     if (w320 > 320) {
       problems.push(`${name}-320: horizontal overflow (${w320}px > 320px)`);
     }
-    if (name === '04-detail-populated' || name === '02-index-populated') {
+    if (/^(02|04|09|10)-/.test(name)) {
       const fullH320 = Math.max(640, Math.min(3800, await evaluate('document.documentElement.scrollHeight')));
       await call('Emulation.setDeviceMetricsOverride', {
         width: 320,
@@ -558,11 +725,11 @@ try {
           res.on('end', () => cb(null, Buffer.concat(chunks)));
         })
         .expect(200);
-      const pdfPath = join(out, 'summary.pdf');
+      const pdfName = name === '04-detail-populated' ? 'summary' : `summary-${name}`;
+      const pdfPath = join(out, `${pdfName}.pdf`);
       writeFileSync(pdfPath, pdfRes.body);
-      const pages = renderPdfToPngs(pdfPath, join(out, 'summary-pdf'));
-      log(`rendered summary.pdf (${pages} page(s))`);
-      pdfIdForMulti = pdfId;
+      const pages = renderPdfToPngs(pdfPath, join(out, `${pdfName}-pdf`));
+      log(`rendered ${pdfName}.pdf (${pages} page(s))`);
     }
 
     server.close();
@@ -570,7 +737,7 @@ try {
   }
 
   // Also capture a realistic multi-page PDF (16 clips) to verify clean pagination.
-  if (!sceneFilter || sceneFilter.includes('pdf')) {
+  if (!sceneFilter || new RegExp(sceneFilter).test('multipage-pdf')) {
     const house = await buildHouse();
     const multiId = await house.createIncident(
       'Overnight multi-camera check',
@@ -623,11 +790,11 @@ try {
     writeFileSync(multiPdfPath, pdfRes.body);
     const pages = renderPdfToPngs(multiPdfPath, join(out, 'summary-multipage-pdf'));
     log(`rendered summary-multipage.pdf (${pages} page(s))`);
-    void pdfIdForMulti;
   }
 
   for (const err of cspErrors) problems.push(`CSP error: ${err}`);
   for (const problem of problems) log(`PROBLEM: ${problem}`);
+  if (problems.length === 0) log('No problems found.');
 } finally {
   chrome.kill();
   await vite.close();

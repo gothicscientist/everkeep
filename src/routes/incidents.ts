@@ -13,9 +13,15 @@ import { safeName } from '../backup/naming.js';
 import { DriveError } from '../drive/api.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml } from '../html.js';
+import { layoutLane, type LaneItem, type LaneStatus } from '../incidents/lanes.js';
 import { inspectMp4 } from '../incidents/mp4.js';
 import { renderCaseSummaryPdf } from '../incidents/pdf.js';
-import { buildIncidentTimeline, type BundleClipFile } from '../incidents/timeline.js';
+import {
+  buildIncidentTimeline,
+  type BundleClipFile,
+  exportState,
+  notInDrive,
+} from '../incidents/timeline.js';
 import { createZip, type ZipEntry } from '../incidents/zip.js';
 import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
@@ -39,6 +45,15 @@ const CLIP_OPTION_STATUS: Record<ClipRecord['status'], string> = {
   saved: 'Saved',
   waiting: 'Copying',
   not_saved: 'Not saved',
+};
+
+/** CSS class and plain word for each kind of block on the timeline. */
+const LANE_LOOK: Record<LaneStatus, { cls: string; word: string }> = {
+  saved: { cls: '', word: 'Saved' },
+  waiting: { cls: ' waiting', word: 'Copying' },
+  not_saved: { cls: ' unsaved', word: 'Not saved' },
+  owner: { cls: ' owner', word: 'Added by you' },
+  gap: { cls: ' gap', word: 'Offline' },
 };
 
 export interface IncidentsRouterDeps {
@@ -91,6 +106,7 @@ function parseMultipart(req: Request, maxFileBytes: number): Promise<ParsedUploa
     try {
       busboy = Busboy({
         headers: req.headers,
+        defParamCharset: 'utf8', // browsers send file names as UTF-8; the default garbles them
         limits: { files: 1, fields: 10, fieldSize: 8192, fileSize: maxFileBytes },
       });
     } catch {
@@ -128,7 +144,7 @@ function parseMultipart(req: Request, maxFileBytes: number): Promise<ParsedUploa
           new UploadError(
             413,
             'File is too large',
-            `Choose an MP4 under ${Math.round(maxFileBytes / (1024 * 1024))} MB.`,
+            `Choose an MP4 under ${megabytes(maxFileBytes)}.`,
           ),
         );
         return;
@@ -186,6 +202,10 @@ function formatBytes(bytes?: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function megabytes(bytes: number): string {
+  return `${Math.round(bytes / (1024 * 1024))} MB`;
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -274,22 +294,28 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
           timeline: await buildIncidentTimeline(stores, item, timeZone, at),
         })),
       );
+      const driveReady = new Map(
+        await Promise.all(
+          [...new Set(incidents.map((item) => item.accountId))].map(
+            async (id) => [id, drive ? await drive.ready(id) : false] as const,
+          ),
+        ),
+      );
       const cards = summaries
         .map(({ item, timeline }) => {
           const totalClips = timeline.ringClips.length + timeline.manualClips.length;
-          const savedTotal =
-            timeline.ringClips.filter((c) => c.clip.status === 'saved').length +
-            timeline.manualClips.length;
           const cameraCount = timeline.cameras.length;
           const gapCount = timeline.gaps.length;
           const updated = dateAndTime(item.updatedAt, timeZone);
 
-          const statusChip =
-            savedTotal > 0
-              ? '<span class="chip">Export ready</span>'
-              : totalClips > 0
-                ? '<span class="chip off">No saved clips yet</span>'
-                : '<span class="chip off">Empty</span>';
+          const statusChip = {
+            ready: '<span class="chip">Export ready</span>',
+            drive_off:
+              '<span class="chip warn"><span aria-hidden="true">!</span>&nbsp;Google Drive disconnected</span>',
+            elsewhere: '<span class="chip off">Not in Google Drive</span>',
+            none_saved: '<span class="chip off">No saved clips yet</span>',
+            empty: '<span class="chip off">Empty</span>',
+          }[exportState(timeline, driveReady.get(item.accountId) ?? false)];
 
           const metaParts: string[] = [];
           if (totalClips > 0) {
@@ -409,15 +435,10 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     const waitingCount = timeline.ringClips.filter((c) => c.clip.status === 'waiting').length;
     const notSavedCount = timeline.ringClips.filter((c) => c.clip.status === 'not_saved').length;
     const manualCount = timeline.manualClips.length;
-    const savedTotal = savedRingCount + manualCount;
-    const driveFilesCount =
-      timeline.ringClips.reduce(
-        (sum, c) => sum + c.files.filter((f) => f.driveFileId).length,
-        0,
-      ) + timeline.manualClips.filter((m) => m.file.driveFileId).length;
-    const pcOnlyCount = timeline.ringClips.filter(
-      (c) => c.onPc && !c.clip.saved?.fileIds?.length,
-    ).length;
+    const state = exportState(timeline, driveReady);
+    const outsideDrive = notInDrive(timeline);
+    // Name the PC or NAS only to a customer whose clips are really there.
+    const outsideDriveOnPc = outsideDrive.length > 0 && outsideDrive.every((c) => c.onPc);
 
     const encodedId = encodeURIComponent(incident.id);
 
@@ -465,39 +486,48 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
         );
       }
 
-      const driveBlocked = !driveReady && driveFilesCount > 0;
-      const noDownloadableMp4s = driveBlocked || (driveFilesCount === 0 && savedTotal === 0);
-
       let noticeHtml = '';
-      if (driveBlocked) {
+      if (state === 'drive_off') {
         noticeHtml = `<aside class="notice warn">
   <strong>Google Drive is not connected</strong>
   <p>Reconnect Google Drive to include your MP4 files in the ZIP bundle. Your clear summary PDF is still available now. <a href="/ring/linked">Connect Google Drive</a></p>
 </aside>`;
-      } else if (savedTotal === 0) {
+      } else if (state === 'none_saved') {
         noticeHtml = `<aside class="notice warn">
   <strong>No saved MP4s in this incident yet</strong>
   <p>Clips that are still copying or were not saved are documented in the summary PDF.</p>
 </aside>`;
+      } else if (state === 'elsewhere') {
+        noticeHtml = `<aside class="notice warn">
+  <strong>${outsideDrive.length === 1 ? 'This video is' : 'These videos are'} ${outsideDriveOnPc ? 'only on your PC or NAS' : 'not in Google Drive'}</strong>
+  <p>The ZIP can hold only videos from Google Drive, so it has just the summary PDF.${outsideDriveOnPc ? ' Copy the MP4 from your PC or NAS yourself.' : ''}</p>
+</aside>`;
       }
 
       const statusNotes: string[] = [];
-      if (driveBlocked) {
+      if (state === 'drive_off') {
         statusNotes.push('Summary PDF only until Google Drive is reconnected.');
-      } else if (savedTotal === 0) {
+      } else if (state === 'none_saved') {
         statusNotes.push('Summary PDF ready. Add or wait for saved clips to bundle MP4s.');
+      } else if (state === 'elsewhere') {
+        statusNotes.push('Summary PDF only. The ZIP has no videos.');
       } else {
         statusNotes.push('Plain MP4s and a clear summary PDF.');
         const caveats: string[] = [];
         if (waitingCount > 0) caveats.push(`${waitingCount} copying`);
         if (notSavedCount > 0) caveats.push(`${notSavedCount} not saved`);
-        if (pcOnlyCount > 0) caveats.push(`${pcOnlyCount} stored only on PC or NAS`);
         if (caveats.length > 0) {
           statusNotes.push(`Also noted in the PDF: ${caveats.join(', ')}.`);
         }
       }
+      if (outsideDrive.length > 0 && state !== 'elsewhere') {
+        const one = outsideDrive.length === 1;
+        statusNotes.push(
+          `${plural(outsideDrive.length, 'saved clip is', 'saved clips are')} ${outsideDriveOnPc ? 'only on your PC or NAS' : 'not in Google Drive'}, so the ZIP leaves ${one ? 'it' : 'them'} out.`,
+        );
+      }
 
-      const buttonsHtml = noDownloadableMp4s
+      const buttonsHtml = state !== 'ready'
         ? `<div class="row">
     <a class="btn" href="/incidents/${encodedId}/summary.pdf"><span>Download summary (PDF)</span></a>
     <a class="btn soft" data-export-trigger href="/incidents/${encodedId}/export.zip"><span>Download bundle (ZIP)</span></a>
@@ -537,8 +567,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       timeline.windowEnd !== undefined
     ) {
       const span = Math.max(timeline.windowEnd - timeline.windowStart, 60_000);
-      const bucket = (fraction: number, min: number, max: number) =>
-        Math.max(min, Math.min(max, Math.round((fraction * 100) / 5) * 5));
+      const share = (at: number) => (at - timeline.windowStart!) / span;
       const startDt = dateAndTime(timeline.windowStart, timeZone);
       const endDt = dateAndTime(timeline.windowEnd, timeZone);
       const midDt = dateAndTime(
@@ -550,42 +579,64 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
 
       const lanes = timeline.cameras
         .map((lane) => {
-          const segs: string[] = [];
-          for (const g of timeline.gaps.filter((x) => x.cameraName === lane)) {
-            const l = bucket((g.gap.startedAt - timeline.windowStart!) / span, 0, 95);
-            const r = bucket(
-              ((g.gap.endedAt ?? timeline.windowEnd!) - timeline.windowStart!) / span,
-              l + 5,
-              100,
-            );
-            const href = gapAnchor.get(`${g.gap.deviceId}:${g.gap.startedAt}`) ?? '';
-            const label = `${lane}: offline ${gapTimes(g.gap, timeZone)}`;
-            segs.push(
-              `<a class="lane-seg gap l-${l} w-${Math.max(5, r - l)}" href="#${href}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"></a>`,
-            );
+          const items: LaneItem<{ at: number; href?: string; title: string; label: string }>[] = [];
+          for (const { gap, cameraName } of timeline.gaps) {
+            if (cameraName !== lane) continue;
+            const label = `${lane}: offline ${gapTimes(gap, timeZone)}`;
+            items.push({
+              status: 'gap',
+              from: share(gap.startedAt),
+              to: share(gap.endedAt ?? timeline.windowEnd!),
+              item: {
+                at: gap.startedAt,
+                href: gapAnchor.get(`${gap.deviceId}:${gap.startedAt}`),
+                title: label,
+                label,
+              },
+            });
           }
-          for (const c of timeline.ringClips.filter((x) => x.cameraName === lane)) {
-            const l = bucket((c.eventTime - timeline.windowStart!) / span, 0, 95);
-            const w = bucket(((c.durationSec ?? 30) * 1000) / span, 5, 100 - l);
-            const cls = { saved: '', waiting: ' waiting', not_saved: ' unsaved' }[c.clip.status];
-            const href = ringAnchor.get(c.clip.id) ?? '';
+          for (const c of timeline.ringClips) {
+            if (c.cameraName !== lane) continue;
             const when = dateAndTime(c.eventTime, timeZone).time;
-            const label = `${lane} at ${when}: ${c.eventLabel}, ${c.statusLabel}`;
-            segs.push(
-              `<a class="lane-seg${cls} l-${l} w-${w}" href="#${href}" title="${escapeHtml(`${c.eventLabel}. ${c.statusLabel}`)}" aria-label="${escapeHtml(label)}"></a>`,
-            );
+            items.push({
+              status: c.clip.status,
+              from: share(c.eventTime),
+              to: share(c.eventTime + (c.durationSec ?? 30) * 1000),
+              item: {
+                at: c.eventTime,
+                href: ringAnchor.get(c.clip.id),
+                title: `${c.eventLabel}. ${c.statusLabel}`,
+                label: `${lane} at ${when}: ${c.eventLabel}, ${c.statusLabel}`,
+              },
+            });
           }
-          for (const m of timeline.manualClips.filter((x) => x.cameraName === lane)) {
-            const l = bucket((m.eventTime - timeline.windowStart!) / span, 0, 95);
-            const w = bucket(((m.durationSec ?? 30) * 1000) / span, 5, 100 - l);
-            const href = manualAnchor.get(m.manual.id) ?? '';
+          for (const m of timeline.manualClips) {
+            if (m.cameraName !== lane) continue;
             const when = dateAndTime(m.eventTime, timeZone).time;
             const label = `${lane} at ${when}: Added by you (${m.manual.fileName})`;
-            segs.push(
-              `<a class="lane-seg owner l-${l} w-${w}" href="#${href}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"></a>`,
-            );
+            items.push({
+              status: 'owner',
+              from: share(m.eventTime),
+              to: share(m.eventTime + (m.durationSec ?? 30) * 1000),
+              item: { at: m.eventTime, href: manualAnchor.get(m.manual.id), title: label, label },
+            });
           }
-          return `<div class="lane-row"><span class="lane-name" title="${escapeHtml(lane)}">${escapeHtml(lane)}</span><div class="lane-track">${segs.join('')}</div></div>`;
+
+          // 8% is wide enough for a finger on a phone. The style sheet has a class for each 1%.
+          const { blocks, rows } = layoutLane(items, { min: 8, step: 1 });
+          const segs = blocks.map(({ status, left, width, row, items: held }) => {
+            const { cls, word } = LANE_LOOK[status];
+            const first = held[0]!;
+            let { title, label } = first;
+            if (held.length > 1) {
+              const what = `${held.length} ${status === 'gap' ? 'offline gaps' : 'clips'}`;
+              const times = `${dateAndTime(first.at, timeZone).time} to ${dateAndTime(held.at(-1)!.at, timeZone).time}`;
+              title = `${what}, ${times}. ${word}`;
+              label = `${lane}: ${title}`;
+            }
+            return `<a class="lane-seg${cls} l-${left} w-${width}${row ? ` r-${row}` : ''}" href="#${first.href ?? ''}" title="${escapeHtml(title)}" aria-label="${escapeHtml(label)}">${held.length > 1 ? `<b>${held.length}</b>` : ''}</a>`;
+          });
+          return `<div class="lane-row"><span class="lane-name" title="${escapeHtml(lane)}">${escapeHtml(lane)}</span><div class="lane-track${rows > 1 ? ` rows-${rows}` : ''}">${segs.join('')}</div></div>`;
         })
         .join('');
 
@@ -684,9 +735,9 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     const verifyHtml =
       verificationRows.length > 0
         ? `<details class="panel inc-disclosure inc-verify">
-  <summary><span>File fingerprints</span><span class="inc-summary-hint">${plural(verificationRows.length, 'file verified', 'files verified')}</span></summary>
+  <summary><span>File fingerprints</span><span class="inc-summary-hint">${plural(verificationRows.length, 'fingerprint', 'fingerprints')}</span></summary>
   <div class="inc-disclosure-body">
-    <p class="sub">Calculated when Everkeep saved each file. Full SHA-256 fingerprints are included in the summary PDF.</p>
+    <p class="sub">Calculated when Everkeep saved each file. This page does not check the files again. Full SHA-256 fingerprints are included in the summary PDF.</p>
     <ul class="inc-hash-list">${verificationRows
       .map(
         (r) =>
@@ -744,7 +795,8 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       <label>Camera <select name="deviceId"><option value="">Other camera (type name below)</option>${cameraOptions}</select></label>
       <label>Or camera name <input name="cameraName" maxlength="${MAX_CAMERA_NAME_LEN}" placeholder="e.g. Neighbor driveway"></label>
       <div class="row"><label>Date <input type="date" name="date" required></label> <label>Time <input type="time" name="time" required></label></div>
-      <label>MP4 file <input type="file" name="file" accept="video/mp4,.mp4" required></label>
+      <label>MP4 file <input type="file" name="file" accept="video/mp4,.mp4" required data-max-bytes="${maxUploadBytes}" data-max-label="${megabytes(maxUploadBytes)}" aria-describedby="upload-limit"></label>
+      <p class="sub" id="upload-limit" role="status">One MP4 file, up to ${megabytes(maxUploadBytes)}.</p>
       <div><button class="btn sm" type="submit"><span>Add clip to incident</span></button></div>
     </form>`
         : `<p>Connect Google Drive first to add your own MP4 clips.</p><div><a class="btn soft" href="/ring/linked"><span>Connect Google Drive</span></a></div>`
@@ -1080,7 +1132,7 @@ ${deleteSection}
     const driveReady = drive ? await drive.ready(incident.accountId) : false;
 
     async function fetchForBundle(file: BundleClipFile, fallbackTime: number) {
-      if (!file.driveFileId) return;
+      if (!file.driveFileId) return; // only on a PC or NAS: the note is already on the file
       if (!drive || !driveReady) {
         file.exportNote = 'Google Drive not connected at export time';
         return;
@@ -1114,7 +1166,10 @@ ${deleteSection}
       }
     }
 
+    let savedVideos = timeline.manualClips.length;
     for (const item of timeline.ringClips) {
+      // A saved clip is at least one video, also when Everkeep has no file on record for it.
+      savedVideos += item.clip.status === 'saved' ? Math.max(1, item.files.length) : item.files.length;
       for (const file of item.files) {
         await fetchForBundle(file, item.eventTime);
       }
@@ -1122,6 +1177,9 @@ ${deleteSection}
     for (const item of timeline.manualClips) {
       await fetchForBundle(item.file, item.eventTime);
     }
+    const included = videoEntries.length;
+    const leftOut = savedVideos - included;
+    timeline.zipVideos = { included, leftOut };
 
     const pdf = await renderCaseSummaryPdf(timeline);
     const zip = createZip([
@@ -1136,6 +1194,9 @@ ${deleteSection}
         'Content-Disposition': `attachment; filename="${filename}"`,
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
+        // app.js tells the customer when the ZIP does not hold every saved video.
+        'Everkeep-Videos-Included': String(included),
+        'Everkeep-Videos-Left-Out': String(leftOut),
       })
       .send(zip);
   });

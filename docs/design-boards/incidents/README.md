@@ -15,13 +15,18 @@ The `--check` flag verifies across 320 px, 390 px, and 1280 px:
 - 44 px+ height on all interactive buttons and disclosure summaries
 - 0 inline `[style]` attributes in server-rendered HTML, 0 inline event handlers, 0 CSP console errors
 - 0 broken images left in the DOM (missing Ring thumbnails fall back cleanly to evergreen tiles)
-- 0 British spellings (`neighbour`) and 0 banned claims (`court-ready`)
+- 0 British spellings (`neighbour`, `grey`) and 0 banned claims (`court-ready`)
+- 0 timeline blocks that lie on a block of another status, and 44 px+ tall blocks on phones
+- the download ends as `done` only when no saved video is missing, else as `partial`
+- no gold ZIP button when the ZIP would hold no video
+
+Run parts side by side with a pattern: `--scene '^0[1-5]'`, `--scene '^(0[6-9]|10)'`, `--scene '^1[1-5]|multipage'`.
 
 ## What changed
 
 ### 1. Incidents Index (`/incidents`)
 - **Empty state:** One calm Pine v4 card (`No incidents yet`) with the create form right inside, instead of repeating the explanation in two stacked panels. Zero unearned green checkmarks.
-- **Populated list:** Incident folder cards move to the top so returning customers see their cases immediately; `New incident` folds into a 1-tap disclosure at the top. Each card shows an honest status chip (`Export ready`, `No saved clips yet`, or `Empty`), clip count, camera count, offline gap count (only when > 0, in ember with `!`), human date, and a 2-line note preview — no raw IDs, and long unbroken titles wrap cleanly at 320 px.
+- **Populated list:** Incident folder cards move to the top so returning customers see their cases immediately; `New incident` folds into a 1-tap disclosure at the top. Each card shows an honest status chip (`Export ready`, `Google Drive disconnected`, `Not in Google Drive`, `No saved clips yet`, or `Empty`), clip count, camera count, offline gap count (only when > 0, in ember with `!`), human date, and a 2-line note preview — no raw IDs, and long unbroken titles wrap cleanly at 320 px.
 
 ![Incidents index before and after on phone](png/index-before-after.png)
 
@@ -39,7 +44,7 @@ The `--check` flag verifies across 320 px, 390 px, and 1280 px:
 - **Clock axis & accessible key:** Adds exact start/midpoint/end clock bounds (`1:48 PM · 1:57 PM · 2:06 PM`) and replaces the color-only legend with visual swatches + symbols + plain words (`✓ Saved`, `… Dashed = copying or waiting`, `+ Added by you`, `— Not saved`, `! Offline`). Clicking or focusing a segment jumps directly to its timeline row (`#entry-...`) with zero JavaScript.
 - **Real thumbnails & clean rows:** Attached Ring clips show `/clips/:id/picture.jpg` with clean evergreen tile fallback on error (matching Clips); manual MP4s show a gold `MP4` tile with `Added by you`; offline gaps show the striped ember tile with `!`. Removed truncated inline `SHA-256 ...` clutter from main rows and moved full file fingerprints into a clean expandable `File fingerprints` disclosure (and the Case Summary PDF).
 - **Plain-English selects & US English:** Replaced raw enum statuses (`(not_saved)`, `(waiting)`) in `Add a Ring clip` with `(Not saved)`, `(Copying)`, `(Saved)`, and fixed `neighbour` -> `neighbor`.
-- **Real ZIP download state (`app.js`):** Sets `aria-busy`, updates real byte progress, and finishes with `Clear record downloaded (20.7 KB).` under strict CSP and `prefers-reduced-motion: reduce`.
+- **Real ZIP download state (`app.js`):** Sets `aria-busy`, updates real byte progress, and finishes with `Clear record downloaded (…)` only when every saved video is in the ZIP, under strict CSP and `prefers-reduced-motion: reduce`.
 - **Safe 2-step deletion:** Replaced the naked single-click red delete POST button with a two-step `<details data-delete-incident>` confirmation reassuring the owner that `Saved clips stay in your Google Drive.` (plus `and on your computer.` when `COMPANION_ENABLED=true`).
 
 ![Populated incident detail on 390px, 320px, and after real ZIP export](png/detail-populated-phone.png)
@@ -56,6 +61,23 @@ The `--check` flag verifies across 320 px, 390 px, and 1280 px:
 ![Real rendered Case Summary PDF before vs after](png/summary-pdf-before-after.png)
 
 ![Real rendered 16-clip Case Summary PDF multi-page pagination](png/summary-pdf-multipage.png)
+
+### 5. Review fixes
+- **Close clips:** Clips of one status that touch share one block with a count. A clip of another status gets its own row, so nothing is covered.
+
+![Close clips before and after](png/fix-close-clips.png)
+
+- **What the ZIP holds:** The page says how many videos were left out, and the PDF gives the reason next to each one. Clips that are only on a PC or NAS get the same treatment as a disconnected Google Drive.
+
+![ZIP with missing videos and PC-only clips before and after](png/fix-zip-and-drive.png)
+
+- **Long titles, index status, and file size:** An unbroken 120-character title wraps at 320 px, the index does not say `Export ready` while Google Drive is disconnected, and a file over the limit is named before the upload starts.
+
+![Long title, index with Google Drive off, and upload limit](png/fix-long-title-index-upload.png)
+
+- **PDF text:** Characters that the PDF fonts do not have appear as `[?]`, and the PDF says so. Uploaded file names keep their original characters.
+
+![PDF with emoji and Japanese before and after](png/fix-pdf.png)
 
 ## Still untested
 - Real Ring accounts and real Google Drive OAuth / file downloads.

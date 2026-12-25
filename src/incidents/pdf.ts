@@ -10,10 +10,12 @@
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { type Font, openSync } from 'fontkit';
 import PDFDocument from 'pdfkit';
 import { gapTimes } from '../routes/archive.js';
 import { dateAndTime } from '../time.js';
-import type { IncidentTimeline } from './timeline.js';
+import { layoutLane, type LaneItem } from './lanes.js';
+import type { IncidentTimeline, TimelineRingClip } from './timeline.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FONTS = {
@@ -25,7 +27,6 @@ const FONTS = {
 const COLORS = {
   pineDark: '#0a2d21',
   pine: '#14694a',
-  aurora: '#1f9a62',
   gold: '#b87616',
   goldFill: '#eab243',
   goldBg: '#fdf8ee',
@@ -34,7 +35,10 @@ const COLORS = {
   border: '#d8e0dc',
   rowAlt: '#f5f8f6',
   track: '#e7efeb',
-  unsaved: '#8c9c94',
+  // Far apart in lightness, so a black-and-white print keeps them apart too.
+  saved: '#14694a',
+  unsaved: '#dfe5e2',
+  unsavedStroke: '#52605a',
   gapBg: '#fbe3d6',
   gapStroke: '#b43c14',
   gapInk: '#8f2e0e',
@@ -83,6 +87,40 @@ function wrapLongTokens(text: string, maxCharsPerSegment = 20): string {
     .join('');
 }
 
+const openFonts = new Map<string, Font>();
+
+/** Opens a bundled font once, to ask which characters it has. */
+function fontFile(name: keyof typeof FONTS): Font {
+  let font = openFonts.get(name);
+  if (!font) {
+    font = openSync(FONTS[name]) as Font; // these files hold one font, never a collection
+    openFonts.set(name, font);
+  }
+  return font;
+}
+
+/** Stands for characters that the PDF fonts do not have, such as emoji or Japanese. */
+const MISSING = '[?]';
+
+const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
+
+/** Replaces each run of characters that `has` does not know with one visible mark. */
+export function markMissing(text: string, has: (codePoint: number) => boolean): string {
+  let out = '';
+  let inMissing = false;
+  for (const { segment } of graphemes.segment(text)) {
+    const missing = [...segment].some((char) => {
+      // Line breaks and invisible joiners are never drawn.
+      if (/[\s\p{Default_Ignorable_Code_Point}]/u.test(char)) return false;
+      return !has(char.codePointAt(0)!);
+    });
+    if (!missing) out += segment;
+    else if (!inMissing) out += MISSING;
+    inMissing = missing;
+  }
+  return out;
+}
+
 export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<Buffer> {
   const doc = new PDFDocument({
     size: 'LETTER',
@@ -113,9 +151,21 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
     doc.registerFont('HankenSemi', FONTS.semibold);
   }
 
+  let someMissing = false;
+  /** The text as this font can draw it. A missing character would else be an empty box. */
+  function shown(text: string, font: keyof typeof FONTS = 'regular'): string {
+    // Without the bundled fonts, PDFKit falls back to Helvetica, which knows Latin only.
+    const has = hasFonts
+      ? (codePoint: number) => fontFile(font).hasGlyphForCodePoint(codePoint)
+      : (codePoint: number) => codePoint < 0x100;
+    const result = markMissing(text, has);
+    if (result !== text) someMissing = true;
+    return result;
+  }
+
   const pageWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
   const left = doc.page.margins.left;
-  const bottomLimit = () => doc.page.height - doc.page.margins.bottom - 14;
+  const bottomLimit = () => doc.page.height - doc.page.margins.bottom - 2;
 
   function ensureSpace(height: number) {
     if (doc.y + height > bottomLimit()) {
@@ -151,7 +201,16 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
 
   // ---- Header banner ----
   const bannerY = doc.y;
-  const titleText = timeline.incident.title;
+  const titleText = shown(timeline.incident.title, 'heading');
+  const noteText = shown(timeline.incident.note.trim());
+  const noteMissing = noteText !== timeline.incident.note.trim();
+  for (const name of [
+    ...timeline.cameras,
+    ...timeline.ringClips.flatMap((c) => c.files.map((file) => file.bundleName)),
+    ...timeline.manualClips.map((c) => c.file.bundleName),
+  ]) {
+    shown(name); // the notice about missing characters stands above all of these
+  }
   const titleH = Math.min(
     36,
     doc.font(fontHeading).fontSize(14.5).heightOfString(titleText, { width: pageWidth - 28 }),
@@ -207,8 +266,8 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
   ];
 
   const factsY = doc.y;
-  const col1W = pageWidth * 0.34;
-  const col2W = pageWidth * 0.22;
+  const col1W = pageWidth * 0.28;
+  const col2W = pageWidth * 0.19;
   const col3W = pageWidth - col1W - col2W;
   const facts: [string, string, number, number][] = [
     ['Incident window', windowLabel, left + 10, col1W - 14],
@@ -230,6 +289,25 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
   }
   doc.y = factsY + factsH + 4;
 
+  // ---- What this copy cannot show or hold ----
+  const notices: string[] = [];
+  if (timeline.zipVideos && timeline.zipVideos.leftOut > 0) {
+    const { included, leftOut } = timeline.zipVideos;
+    notices.push(
+      `The ZIP with this summary holds ${included} of ${included + leftOut} saved videos. The reason is next to each video that is not in it.`,
+    );
+  }
+  if (someMissing) {
+    notices.push(
+      `This PDF cannot show some characters, such as emoji or some alphabets. They appear as ${MISSING}. The exact text is in Everkeep.`,
+    );
+  }
+  for (const notice of notices) {
+    doc.font(fontSemi).fontSize(8).fillColor(COLORS.gapInk).text(notice, left, doc.y + 2, {
+      width: pageWidth,
+    });
+  }
+
   // ---- Compact visual multi-camera timeline bar ----
   if (
     timeline.cameras.length > 0 &&
@@ -238,7 +316,7 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
   ) {
     sectionHeading(
       'Multi-camera timeline',
-      'Evergreen = saved · Dashed = copying · Gold = Added by the owner · Grey = not saved · Hatched ember = offline gap',
+      'Dark green = saved · Dashed = copying · Gold = Added by the owner · Light gray = not saved · Hatched orange = offline gap',
       40,
     );
     const span = Math.max(timeline.windowEnd - timeline.windowStart, 60_000);
@@ -264,13 +342,30 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
     doc.y = axisY + 11;
 
     for (const lane of timeline.cameras) {
-      const wrappedName = wrapLongTokens(lane, 21);
+      const items: LaneItem<string>[] = [];
+      const add = (status: LaneItem<string>['status'], from: number, to: number) =>
+        items.push({ status, from: pct(from), to: pct(to), item: lane });
+      for (const { gap, cameraName } of timeline.gaps) {
+        if (cameraName === lane) add('gap', gap.startedAt, gap.endedAt ?? timeline.windowEnd!);
+      }
+      for (const c of timeline.ringClips) {
+        if (c.cameraName !== lane) continue;
+        add(c.clip.status, c.eventTime, c.eventTime + (c.durationSec ?? 30) * 1000);
+      }
+      for (const m of timeline.manualClips) {
+        if (m.cameraName !== lane) continue;
+        add('owner', m.eventTime, m.eventTime + (m.durationSec ?? 30) * 1000);
+      }
+      const { blocks, rows } = layoutLane(items, { min: 1.5, step: 0.25 });
+
+      const wrappedName = wrapLongTokens(shown(lane, 'semibold'), 21);
       const nameH = doc
         .font(fontSemi)
         .fontSize(7.8)
         .heightOfString(wrappedName, { width: labelW - 10 });
       const hasOwner = timeline.manualClips.some((m) => m.cameraName === lane);
-      const trackBlockH = hasOwner ? 21 : 14;
+      const trackH = rows * 11;
+      const trackBlockH = trackH + (hasOwner ? 10 : 3);
       const rowH = Math.max(trackBlockH, Math.ceil(nameH) + 3) + 3;
       ensureSpace(rowH);
 
@@ -282,55 +377,45 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
         .text(wrappedName, left, y + 2, { width: labelW - 10 });
 
       // Track background.
-      doc.roundedRect(barX, y + 1, barW, 11, 3).fill(COLORS.track);
+      doc.roundedRect(barX, y + 1, barW, trackH, 3).fill(COLORS.track);
 
-      // Offline gaps: tinted ember fill + crisp diagonal hatch + top/bottom edge so readable even in B&W.
-      for (const item of timeline.gaps.filter((g) => g.cameraName === lane)) {
-        const x1 = barX + pct(item.gap.startedAt) * barW;
-        const x2 = barX + pct(item.gap.endedAt ?? timeline.windowEnd!) * barW;
-        const w = Math.min(barX + barW - x1, Math.max(5, x2 - x1));
-        doc.save();
-        doc.rect(x1, y + 1, w, 11).clip();
-        doc.rect(x1, y + 1, w, 11).fill(COLORS.gapBg);
-        doc.strokeColor(COLORS.gapStroke).lineWidth(0.75);
-        for (let hx = x1 - 12; hx < x1 + w + 12; hx += 6) {
-          doc.moveTo(hx, y + 12).lineTo(hx + 11, y + 1).stroke();
-        }
-        doc.restore();
-        doc.rect(x1, y + 1, w, 11).strokeColor(COLORS.gapStroke).lineWidth(0.6).stroke();
-      }
-
-      // Ring clips (saved, waiting, not_saved), clamped strictly inside track bounds.
-      for (const item of timeline.ringClips.filter((c) => c.cameraName === lane)) {
-        const x1 = Math.min(barX + barW - 5, barX + pct(item.eventTime) * barW);
-        const end = item.eventTime + (item.durationSec ?? 30) * 1000;
-        const rawW = Math.max(5, pct(end) * barW - pct(item.eventTime) * barW);
-        const w = Math.min(barX + barW - x1, rawW);
-        if (item.clip.status === 'waiting') {
-          doc
-            .save()
-            .roundedRect(x1, y + 2, w, 9, 2)
-            .dash(2.5, { space: 1.5 })
-            .strokeColor(COLORS.pine)
-            .lineWidth(0.9)
-            .stroke()
-            .undash()
-            .restore();
+      for (const block of blocks) {
+        const x = barX + (block.left / 100) * barW;
+        const w = (block.width / 100) * barW;
+        const top = y + 1 + block.row * 11;
+        const clipBox = () => doc.roundedRect(x + 0.4, top + 1, w - 0.8, 9, 2);
+        if (block.status === 'gap') {
+          // Tinted fill, diagonal hatch and an edge: readable in black and white as well.
+          doc.save();
+          doc.rect(x, top, w, 11).clip();
+          doc.rect(x, top, w, 11).fill(COLORS.gapBg);
+          doc.strokeColor(COLORS.gapStroke).lineWidth(0.75);
+          for (let hx = x - 12; hx < x + w + 12; hx += 6) {
+            doc.moveTo(hx, top + 11).lineTo(hx + 11, top).stroke();
+          }
+          doc.restore();
+          doc.rect(x + 0.3, top + 0.3, w - 0.6, 10.4).strokeColor(COLORS.gapStroke).lineWidth(0.6).stroke();
+        } else if (block.status === 'waiting') {
+          doc.save();
+          clipBox().dash(2.5, { space: 1.5 }).strokeColor(COLORS.pine).lineWidth(0.9).stroke();
+          doc.undash().restore();
+        } else if (block.status === 'saved') {
+          clipBox().fill(COLORS.saved);
         } else {
-          doc
-            .roundedRect(x1, y + 2, w, 9, 2)
-            .fill(item.clip.status === 'saved' ? COLORS.aurora : COLORS.unsaved);
+          const [fill, stroke] =
+            block.status === 'owner'
+              ? [COLORS.goldFill, COLORS.gold]
+              : [COLORS.unsaved, COLORS.unsavedStroke];
+          clipBox().fill(fill);
+          clipBox().strokeColor(stroke).lineWidth(0.6).stroke();
         }
-      }
-
-      // Owner-added clips in gold, clamped strictly inside track bounds.
-      for (const item of timeline.manualClips.filter((m) => m.cameraName === lane)) {
-        const x1 = Math.min(barX + barW - 6, barX + pct(item.eventTime) * barW);
-        const end = item.eventTime + (item.durationSec ?? 30) * 1000;
-        const rawW = Math.max(6, pct(end) * barW - pct(item.eventTime) * barW);
-        const w = Math.min(barX + barW - x1, rawW);
-        doc.roundedRect(x1, y + 2, w, 9, 2).fill(COLORS.goldFill);
-        doc.roundedRect(x1, y + 2, w, 9, 2).strokeColor(COLORS.gold).lineWidth(0.6).stroke();
+        if (block.items.length > 1 && w >= 14 && block.status !== 'gap') {
+          doc
+            .font(fontSemi)
+            .fontSize(6.8)
+            .fillColor(block.status === 'saved' ? COLORS.white : COLORS.ink)
+            .text(String(block.items.length), x, top + 1.4, { width: w, align: 'center', lineBreak: false });
+        }
       }
 
       if (hasOwner) {
@@ -338,76 +423,90 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
           .font(fontSemi)
           .fontSize(6.8)
           .fillColor(COLORS.gold)
-          .text('Added by the owner', barX + 2, y + 13);
+          .text('Added by the owner', barX + 2, y + trackH + 2);
       }
 
       doc.y = y + rowH;
     }
   }
 
-  // ---- Section 1: Clips saved by Everkeep (plus any copying / not-saved clips) ----
+  // ---- Sections 1a and 1b: saved clips, then the clips without a saved video ----
+  function ringClipEntry(item: TimelineRingClip) {
+    const files = item.files;
+    const headLine = `${formatExactTime(item.eventTime, timeline.timeZone)}  ·  ${shown(item.cameraName, 'semibold')}  ·  ${item.eventLabel}${item.durationSec ? ` (${formatDuration(item.durationSec)})` : ''}`;
+    const statusLine = `${item.statusLabel}${item.clip.partial ? ' · Ring had only part of it.' : ''}`;
+    const fileLines = files.map(
+      (file) =>
+        `File: ${shown(file.bundleName)} (${formatBytes(file.bytes)}) · SHA-256: ${file.sha256 ?? 'not recorded'}${file.exportNote ? ` · ${file.exportNote}` : ''}`,
+    );
+    if (item.clip.status === 'saved' && files.length === 0) {
+      fileLines.push('File: not in Google Drive. Everkeep has no file details for this clip.');
+    }
+    const headH = doc.font(fontSemi).fontSize(8.2).heightOfString(headLine, { width: pageWidth - 6 });
+    const statusH = doc
+      .font(fontRegular)
+      .fontSize(7.6)
+      .heightOfString(statusLine, { width: pageWidth - 6 });
+    const filesH = fileLines.reduce(
+      (sum, line) =>
+        sum + doc.font(fontRegular).fontSize(7.1).heightOfString(line, { width: pageWidth - 12 }) + 1,
+      0,
+    );
+    const itemH = Math.ceil(headH + statusH + filesH + 10);
+    ensureSpace(itemH);
+
+    doc
+      .font(fontSemi)
+      .fontSize(8.2)
+      .fillColor(COLORS.ink)
+      .text(headLine, left + 2, doc.y + 1, { width: pageWidth - 6 });
+    doc
+      .font(fontRegular)
+      .fontSize(7.6)
+      .fillColor(
+        item.clip.status === 'saved'
+          ? COLORS.pine
+          : item.clip.status === 'waiting'
+            ? COLORS.muted
+            : COLORS.gapInk,
+      )
+      .text(statusLine, left + 2, doc.y, { width: pageWidth - 6 });
+    for (const line of fileLines) {
+      doc
+        .font(fontRegular)
+        .fontSize(7.1)
+        .fillColor(COLORS.muted)
+        .text(line, left + 8, doc.y + 1, { width: pageWidth - 12 });
+    }
+    const sepY = doc.y + 3;
+    doc
+      .moveTo(left, sepY)
+      .lineTo(left + pageWidth, sepY)
+      .strokeColor(COLORS.border)
+      .lineWidth(0.45)
+      .stroke();
+    doc.y = sepY + 4;
+  }
+
+  const savedClips = timeline.ringClips.filter((c) => c.clip.status === 'saved');
+  const otherClips = timeline.ringClips.filter((c) => c.clip.status !== 'saved');
   sectionHeading(
     'Clips saved by Everkeep',
     'A SHA-256 fingerprint is worked out from the file when Everkeep saves it. If it still matches, the file has not changed since Everkeep saved it. It says nothing about what happened before that.',
     34,
   );
+  if (savedClips.length === 0) {
+    doc
+      .font(fontRegular)
+      .fontSize(8.2)
+      .fillColor(COLORS.muted)
+      .text(timeline.ringClips.length === 0 ? 'No Ring clips attached.' : 'No saved clips.', left);
+  }
+  for (const item of savedClips) ringClipEntry(item);
 
-  if (timeline.ringClips.length === 0) {
-    doc.font(fontRegular).fontSize(8.2).fillColor(COLORS.muted).text('No Ring clips attached.', left);
-  } else {
-    for (const item of timeline.ringClips) {
-      const files = item.files;
-      const headLine = `${formatExactTime(item.eventTime, timeline.timeZone)}  ·  ${item.cameraName}  ·  ${item.eventLabel} (${formatDuration(item.durationSec)})`;
-      const statusLine = `${item.statusLabel}${item.clip.partial ? ' · Ring had only part of it.' : ''}`;
-      const fileLines = files.map(
-        (file) =>
-          `File: ${file.bundleName} (${formatBytes(file.bytes)}) · SHA-256: ${file.sha256 ?? 'not recorded'}${file.exportNote ? ` · ${file.exportNote}` : ''}`,
-      );
-      const headH = doc.font(fontSemi).fontSize(8.2).heightOfString(headLine, { width: pageWidth - 6 });
-      const statusH = doc
-        .font(fontRegular)
-        .fontSize(7.6)
-        .heightOfString(statusLine, { width: pageWidth - 6 });
-      const filesH = fileLines.reduce(
-        (sum, line) =>
-          sum + doc.font(fontRegular).fontSize(7.1).heightOfString(line, { width: pageWidth - 12 }) + 1,
-        0,
-      );
-      const itemH = Math.ceil(headH + statusH + filesH + 10);
-      ensureSpace(itemH);
-
-      doc
-        .font(fontSemi)
-        .fontSize(8.2)
-        .fillColor(COLORS.ink)
-        .text(headLine, left + 2, doc.y + 1, { width: pageWidth - 6 });
-      doc
-        .font(fontRegular)
-        .fontSize(7.6)
-        .fillColor(
-          item.clip.status === 'saved'
-            ? COLORS.pine
-            : item.clip.status === 'waiting'
-              ? COLORS.muted
-              : COLORS.gapInk,
-        )
-        .text(statusLine, left + 2, doc.y, { width: pageWidth - 6 });
-      for (const line of fileLines) {
-        doc
-          .font(fontRegular)
-          .fontSize(7.1)
-          .fillColor(COLORS.muted)
-          .text(line, left + 8, doc.y + 1, { width: pageWidth - 12 });
-      }
-      const sepY = doc.y + 3;
-      doc
-        .moveTo(left, sepY)
-        .lineTo(left + pageWidth, sepY)
-        .strokeColor(COLORS.border)
-        .lineWidth(0.45)
-        .stroke();
-      doc.y = sepY + 4;
-    }
+  if (otherClips.length > 0) {
+    sectionHeading('Clips without a saved video', undefined, 34);
+    for (const item of otherClips) ringClipEntry(item);
   }
 
   // ---- Section 2: Clips added by the owner (ALWAYS its own separate table) ----
@@ -418,8 +517,8 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
       34,
     );
     for (const item of timeline.manualClips) {
-      const titleLine = `${formatExactTime(item.eventTime, timeline.timeZone)}  ·  ${item.cameraName}  ·  Added by the owner (${formatDuration(item.durationSec)})`;
-      const metaLine = `File: ${item.file.bundleName} (${formatBytes(item.file.bytes)}) · SHA-256: ${item.file.sha256 ?? 'not recorded'}${item.file.exportNote ? ` · ${item.file.exportNote}` : ''}`;
+      const titleLine = `${formatExactTime(item.eventTime, timeline.timeZone)}  ·  ${shown(item.cameraName, 'semibold')}  ·  Added by the owner (${formatDuration(item.durationSec)})`;
+      const metaLine = `File: ${shown(item.file.bundleName)} (${formatBytes(item.file.bytes)}) · SHA-256: ${item.file.sha256 ?? 'not recorded'}${item.file.exportNote ? ` · ${item.file.exportNote}` : ''}`;
       const textWidth = pageWidth - 16;
       const titleH = doc.font(fontSemi).fontSize(8.2).heightOfString(titleLine, { width: textWidth });
       const metaH = doc.font(fontRegular).fontSize(7.1).heightOfString(metaLine, { width: textWidth });
@@ -458,7 +557,7 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
       });
   } else {
     for (const item of timeline.gaps) {
-      const text = `• ${wrapLongTokens(item.cameraName, 32)} offline ${gapTimes(item.gap, timeline.timeZone)}`;
+      const text = `• ${wrapLongTokens(shown(item.cameraName), 32)} offline ${gapTimes(item.gap, timeline.timeZone)}`;
       const h = doc.font(fontRegular).fontSize(8.2).heightOfString(text, { width: pageWidth - 8 });
       ensureSpace(Math.ceil(h) + 4);
       doc
@@ -469,7 +568,7 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
     }
   }
   if (timeline.untrackedCameras.length > 0) {
-    const untrackedText = `Not tracked for offline gaps: ${timeline.untrackedCameras.join(', ')}.`;
+    const untrackedText = `Not tracked for offline gaps: ${shown(timeline.untrackedCameras.join(', '))}.`;
     const h = doc
       .font(fontRegular)
       .fontSize(7.6)
@@ -483,18 +582,24 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
   }
 
   // ---- Section 4: Owner's note (keep heading + note together so heading never orphans) ----
-  const noteText = timeline.incident.note.trim() || 'No notes added.';
+  const noteBody = noteText || 'No notes added.';
   const notePreviewH = Math.min(
     64,
-    Math.ceil(doc.font(fontRegular).fontSize(8.2).heightOfString(noteText, { width: pageWidth })) +
+    Math.ceil(doc.font(fontRegular).fontSize(8.2).heightOfString(noteBody, { width: pageWidth })) +
       6,
   );
-  sectionHeading("Owner's note", 'Written by the account owner, unedited.', notePreviewH);
+  sectionHeading(
+    "Owner's note",
+    noteMissing
+      ? `Written by the account owner. Characters that this PDF cannot show appear as ${MISSING}. Nothing else is changed.`
+      : 'Written by the account owner, unedited.',
+    notePreviewH,
+  );
   doc
     .font(fontRegular)
     .fontSize(8.2)
     .fillColor(COLORS.ink)
-    .text(noteText, left, doc.y, { width: pageWidth });
+    .text(noteBody, left, doc.y, { width: pageWidth });
 
   // ---- Page numbers on every page ("Page 1 of N") ----
   const range = doc.bufferedPageRange();
