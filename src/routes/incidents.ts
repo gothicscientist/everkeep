@@ -19,6 +19,7 @@ import { renderCaseSummaryPdf } from '../incidents/pdf.js';
 import {
   buildIncidentTimeline,
   type BundleClipFile,
+  endNotKnown,
   exportState,
   notInDrive,
 } from '../incidents/timeline.js';
@@ -582,13 +583,15 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       const lanes = timeline.cameras
         .map((lane) => {
           const items: LaneItem<{ at: number; href?: string; title: string; label: string }>[] = [];
-          for (const { gap, cameraName, current } of timeline.gaps) {
+          for (const timelineGap of timeline.gaps) {
+            const { gap, cameraName, current } = timelineGap;
             if (cameraName !== lane) continue;
             const label = `${lane}: offline ${gapTimes(gap, timeZone, current)}`;
             items.push({
               status: 'gap',
               from: share(gap.startedAt),
               to: share(gap.endedAt ?? timeline.windowEnd!),
+              open: endNotKnown(timelineGap),
               item: {
                 at: gap.startedAt,
                 href: gapAnchor.get(`${gap.deviceId}:${gap.startedAt}`),
@@ -626,8 +629,10 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
 
           // 11% is at least 24 px on the smallest phones. The style sheet has a class for each 1%.
           const { blocks, rows } = layoutLane(items, { min: 11, step: 1 });
-          const segs = blocks.map(({ status, left, width, row, items: held }) => {
-            const { cls, word } = LANE_LOOK[status];
+          const segs = blocks.map(({ status, left, width, row, open, items: held }) => {
+            const look = LANE_LOOK[status];
+            const cls = open ? `${look.cls} open` : look.cls;
+            const word = open ? `${look.word}, end not known` : look.word;
             const first = held[0]!;
             let { title, label } = first;
             if (held.length > 1) {
@@ -661,7 +666,12 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     <li><span class="leg-swatch waiting" aria-hidden="true">…</span><span>Dashed = copying or waiting</span></li>
     <li><span class="leg-swatch owner" aria-hidden="true">+</span><span>Added by you</span></li>
     <li><span class="leg-swatch unsaved" aria-hidden="true">—</span><span>Not saved</span></li>
-    <li><span class="leg-swatch gap" aria-hidden="true">!</span><span>Offline</span></li>
+    <li><span class="leg-swatch gap" aria-hidden="true">!</span><span>Offline</span></li>${
+      timeline.gaps.some(endNotKnown)
+        ? `
+    <li><span class="leg-swatch gap open" aria-hidden="true">!</span><span>Fading = offline, end not known</span></li>`
+        : ''
+    }
   </ul>
   <div class="lane-grid">${axisRow}${lanes}</div>
 </section>`;

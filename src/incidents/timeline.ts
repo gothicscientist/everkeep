@@ -56,6 +56,10 @@ export interface TimelineGap {
   current: boolean;
 }
 
+/** True when nobody can say yet whether a gap is over. */
+export const endNotKnown = ({ gap, current }: TimelineGap) =>
+  gap.endedAt === undefined && !current;
+
 export interface IncidentTimeline {
   incident: IncidentRecord;
   timeZone: string;
