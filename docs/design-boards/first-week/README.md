@@ -33,4 +33,4 @@ A customer pays $2.99 per camera before they first open Everkeep, and there is n
 
 ## Make them again
 
-`node capture.mjs` photographs the 18 states and checks that each one fits a 320 px screen, and `node sheet.mjs` puts pictures side by side. The first lines of each file say how to run it.
+`node capture.mjs` photographs these states and those of [the paid-camera board](../open-to-paid/README.md), checks that each one fits a 320 px screen, and `node sheet.mjs` puts pictures side by side. The first lines of each file say how to run it.

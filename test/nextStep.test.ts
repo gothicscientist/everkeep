@@ -20,13 +20,14 @@ describe('the one next step on Clips', () => {
   it('never says saving works while something stops it, and names the way out', () => {
     const cases: [string, Partial<Situation>, string, string | undefined][] = [
       ['Ring signed out, although the rest is fine', { ringSignedOut: true }, 'Ring is signed out', undefined],
-      ['no plan', { ...stopped, planActive: false }, 'No plan found in Ring', 'Check my plan'],
+      ['no plan', { ...stopped, planActive: false }, 'No active plan', 'Check my plan'],
       ['plan over', { ...stopped, planActive: false, planEnded: 'Dec 15, 2026' }, 'Your plan ended Dec 15, 2026', 'Check my plan'],
       ['no Drive yet', { ...stopped, driveStatus: 'none' }, 'Not saving yet', 'Connect Google Drive'],
       ['Drive signed out', { ...stopped, driveStatus: 'needs_reconnect' }, 'Google Drive signed out', 'Reconnect Drive'],
       ['Drive full', { ...stopped, driveFull: true }, 'Google Drive is full', 'See what fills it'],
       ['every paid camera encrypted', { nothingToSave: true }, 'No camera to save', 'Review cameras'],
       ['no camera from Ring', { nothingToSave: true, noCameras: true }, 'No camera to save', 'Review cameras'],
+      ['no camera and no Drive', { ...stopped, driveStatus: 'none', nothingToSave: true, noCameras: true }, 'No camera to save', 'Review cameras'],
       ['every camera offline', { allOffline: true }, 'Cameras are offline', undefined],
     ];
     for (const [name, change, status, action] of cases) {
@@ -52,6 +53,11 @@ describe('the one next step on Clips', () => {
     expect(nextStep({ ...fine, nothingToSave: true, noCameras: true }).detail).toBe(
       'Everkeep has no camera from Ring right now.',
     );
+  });
+
+  it('asks for Google Drive first when clips already wait for it', () => {
+    const none = { ...fine, ...stopped, driveStatus: 'none' as const, nothingToSave: true, copying: 2 };
+    expect(nextStep(none).action?.label).toBe('Connect Google Drive');
   });
 
   it('counts the clips that wait, in words that fit the number', () => {

@@ -10,7 +10,8 @@ export interface RingLinkingRouterDeps {
   publicBaseUrl: string;
 }
 
-const RESTART = 'Open Everkeep again from the Ring app to get a new link.';
+const RESTART =
+  '<p>Open Everkeep again from the Ring app to get a new link.</p><p class="sub">Already linked? <a href="/auth/sign-in">Sign in</a></p>';
 
 function send(res: Response, status: number, title: string, body: string): void {
   res.status(status).type('html').send(page(title, body));
@@ -40,7 +41,7 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
       typeof time !== 'string' ||
       !isFreshTimestamp(time, Date.now())
     ) {
-      send(res, 400, 'This link has expired', `<p>${RESTART}</p>`);
+      send(res, 400, 'This link has expired', RESTART);
       return;
     }
     // With "no-referrer" browsers send "Origin: null" on the form post below.
@@ -49,25 +50,25 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
       res,
       200,
       'Finish linking Ring',
-      `<p>Next, you connect your Google Drive. Then new clips save themselves.</p>
+      `<p>Next, connect your Google Drive. Then new clips save themselves.</p>
 <form method="post" action="/api/link">
 <input type="hidden" name="nonce" value="${escapeHtml(nonce)}">
 <input type="hidden" name="time" value="${escapeHtml(time)}">
 <button class="btn" type="submit"><span>Finish linking</span></button>
 </form>
-<p class="sub">Everkeep cannot save video from a camera with video encryption turned on. If you already pay for such a camera, you can cancel in the Ring app under Ring My Apps.</p>`,
+<p class="sub">Everkeep cannot save a camera while its video encryption is on. Paying for one? You can cancel in Ring My Apps, in the Ring app.</p>`,
     );
   });
 
   router.post('/api/link', form, async (req, res) => {
     if (req.get('origin') !== deps.publicBaseUrl) {
-      send(res, 403, 'Request refused', `<p>${RESTART}</p>`);
+      send(res, 403, 'Request refused', RESTART);
       return;
     }
     const nonce: unknown = req.body?.nonce;
     const time: unknown = req.body?.time;
     if (typeof nonce !== 'string' || typeof time !== 'string') {
-      send(res, 400, 'Something is missing', `<p>${RESTART}</p>`);
+      send(res, 400, 'Something is missing', RESTART);
       return;
     }
 
@@ -78,10 +79,10 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
         res.redirect(303, '/ring/linked');
         return;
       case 'expired':
-        send(res, 400, 'This link has expired', `<p>${RESTART}</p>`);
+        send(res, 400, 'This link has expired', RESTART);
         return;
       case 'not_found':
-        send(res, 404, 'We could not match this link', `<p>${RESTART}</p>`);
+        send(res, 404, 'We could not match this link', RESTART);
         return;
       case 'busy':
         send(res, 409, 'Linking is already in progress', '<p>Wait a moment, then reload.</p>');

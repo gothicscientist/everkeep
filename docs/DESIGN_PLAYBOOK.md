@@ -148,13 +148,14 @@ There is no free trial, so a new customer has already paid when they first open 
 
 | State | The card says | Next step |
 |---|---|---|
+| No plan | Start your plan | **Check my plan** opens Settings: where to start, and **Check again** |
 | Drive not connected | One step left | **Connect Google Drive** |
 | Connected, nothing yet | Ready for your first clip | Press the doorbell or walk past a camera |
 | First clip copying | Your first clip is on its way | None. Nothing to do |
 | First clip saved | Your first clip is saved | **Watch it** |
 | Quiet day | The count, the last clip, "Nothing new from Ring since." | None |
 | One camera offline | The count, then a note that names the camera | Check its power and Wi-Fi |
-| No camera from Ring, or none it can save | The count stays. No camera to save | **Review cameras** |
+| No camera from Ring, or none it can save (also before Drive) | The count stays. No camera to save | **Review cameras** |
 | Drive full | The count stays. Google Drive is full | **See what fills it** |
 | Drive signed out | The count stays. Google Drive signed out | **Reconnect Drive** |
 | Ring signed out | The count stays. Ring is signed out | Open Everkeep from the Ring app |
@@ -172,6 +173,18 @@ There is no free trial, so a new customer has already paid when they first open 
 10. **Check marks are earned.** No check beside a camera that is not in the plan.
 11. **Cancelling is in plain sight.** Under "Change or cancel" in Settings, with "Saved clips stay where they are."
 12. **A picture that fails becomes a plain green tile,** never a broken icon.
+
+### From first opening the app to a paid camera
+
+Ring sells the plan and takes the payment. We cannot link to the listing or charge anyone, so our screens have two jobs: say exactly where to go, and notice when they come back.
+
+1. **Start is the Ring Appstore. Restart is Ring My Apps.** Never mix them, and never show a Subscribe button that cannot subscribe.
+2. **The price sits beside the place it is paid:** "$2.99 per camera, per month. Billed by Ring." One place in the code holds these words: `src/ui/plan.ts`.
+3. **Coming back must show a change.** **Check again** asks Ring and always answers: active, none yet, or no answer.
+4. **"Ring did not answer" is not "no plan".** Never tell a paying customer that they have not paid.
+5. **Tick only what is true now.** A setup step goes back to undone when Google Drive signs out.
+6. **A dead end gets a way on.** Signed out and expired-link pages both offer sign-in.
+7. **An email says what happened and what to do.** No button when only the Ring app can fix it. The first-clip email comes once and sells nothing: camera data is not for marketing.
 
 ## 8. Checklists
 
@@ -218,4 +231,5 @@ When a design choice is about to be made or a result comes in, add one line belo
 | 2026-12-25 | Winning apps share one hero object, one huge number and one color world | Nine apps studied | Sections 1, 2 and 4 rewritten |
 | 2026-12-25 | A growing tree and earned badges felt like a gimmick. The golden trunk looked out of place and matched the moon | Founder review of Pine v3 | No gamification, no growing tree, no earned badges. White moon, dark trunk, one intentional glow. Rules 1, 2 and 4 and sections 1, 4, 5 and 7 rewritten |
 | 2026-12-25 | With Ring signed out, the Clips page still said "Copying new clip". Before Drive was connected, it said "0 clips kept" and gave no next step | Captures of 16 states on phone and desktop | First-week rules in section 7, and a new line in the screen checklist |
+| 2026-12-25 | Without a plan, pages sent new customers to Ring My Apps, where there is nothing to start, and going back to the page looked the same after paying | Captures of the path from landing to a paid camera | The paid-camera rules in section 7 |
 | 2026-12-25 | Live SVG blur filters dropped hero frame rate to 52 fps, and companion pairing uses an 8-character `XXXX-XXXX` device code approved in the signed-in web app | Local Chrome measurement & `src/routes/companion.ts` | Pre-rendered 3-layer WebP hero for 60 fps compositor motion; added zero-gamification tactile rules for timeline scrubbing, export completion, and first-session activation |

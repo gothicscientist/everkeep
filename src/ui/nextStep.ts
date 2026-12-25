@@ -3,6 +3,7 @@
  * Every sentence rests on something the server knows. Nothing here guesses.
  */
 import type { BillingRecord, CameraRecord } from '../store/types.js';
+import { PRICE } from './plan.js';
 
 /** Whether an active Ring subscription pays for this camera. */
 export function isPaid(
@@ -83,24 +84,25 @@ function problem(now: Situation): NextStep | undefined {
   if (!now.planActive) {
     return {
       live: false,
-      status: now.planEnded ? `Your plan ended ${now.planEnded}` : 'No plan found in Ring',
+      status: now.planEnded ? `Your plan ended ${now.planEnded}` : 'No active plan',
       headline: now.planEnded ? 'Restart your plan' : 'Start your plan',
-      detail: `New clips are not saved. ${now.planEnded ? 'Restart' : 'Start'} your plan in Ring My Apps, in the Ring app.`,
+      detail: `New clips are not saved. ${now.planEnded ? 'Restart your plan in Ring My Apps' : 'Start your plan in the Ring Appstore'}, ${PRICE}.`,
       action: { label: 'Check my plan', href: '/settings' },
     };
   }
+  // Before the first connection too: Google Drive alone would save nothing.
+  if (now.nothingToSave && (now.live || (now.driveStatus === 'none' && !waiting))) {
+    return {
+      live: false,
+      status: 'No camera to save',
+      headline: 'Check your cameras',
+      detail: now.noCameras
+        ? 'Everkeep has no camera from Ring right now.'
+        : 'None of them can be saved right now.',
+      action: { label: 'Review cameras', href: '/ring/linked' },
+    };
+  }
   if (now.live) {
-    if (now.nothingToSave) {
-      return {
-        live: false,
-        status: 'No camera to save',
-        headline: 'Check your cameras',
-        detail: now.noCameras
-          ? 'Everkeep has no camera from Ring right now.'
-          : 'None of them can be saved right now.',
-        action: { label: 'Review cameras', href: '/ring/linked' },
-      };
-    }
     // What is wrong with which camera is in the notice below.
     return now.allOffline ? { live: false, status: 'Cameras are offline', headline: 'Waiting for your cameras' } : undefined;
   }

@@ -279,6 +279,7 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
 ```portal:reviewer-e2e
 1. Subscription enforcement (0-day hard paywall):
    - With an active "Automatic backup" subscription: /clips shows the "Saving new clips" status and Google Drive; /settings shows "Active", "Automatic backup" and "Paid through <date>".
+   - Without a plan, nothing is saved. /ring/linked shows "Start your plan", the price and a "Check again" button.
    - After cancelling in Ring My Apps, saving continues to the end of the paid period. Once the plan has ended, /clips shows "Your plan ended" with the date and /settings shows "Saving is paused". Files already in Google Drive stay untouched.
 
 2. Automatic plain-MP4 backup to Google Drive:
@@ -301,7 +302,7 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
    - Tick "Delete my Everkeep account", leave the Google Drive trash box unticked, and confirm. The session ends, Everkeep's server data (tokens, clip index, incidents) is erased, the Google Drive files remain, and signed-in pages no longer open.
    - Finally, remove Everkeep in Ring My Apps to verify billing cancellation and app_integration_removed webhook cleanup.
 ```
-*(2,898 / 4,000 characters.)*
+*(3,013 / 4,000 characters.)*
 
 ---
 

@@ -41,6 +41,7 @@ const vite = await createVite({
   server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
 });
 const { setup, link, linkParams, ORIGIN } = await vite.ssrLoadModule('/test/helpers/setup.ts');
+const { renderRingLinkEndedEmail, renderFirstClipSavedEmail } = await vite.ssrLoadModule('/src/email/templates.ts');
 const { deliver, ringPayload } = await vite.ssrLoadModule('/test/helpers/webhooks.ts');
 
 const SECOND = 1000;
@@ -52,12 +53,12 @@ const at = (day, time) => RealDate.parse(`2026-12-${day}T${time}-05:00`);
 
 let planEnds = at('31', '09:00:00');
 
-/** A customer who has just linked Ring, with two paid cameras. */
-async function linked() {
+/** A customer who has just linked Ring, with two cameras: both paid for, unless `plan` is false. */
+async function linked({ plan = true } = {}) {
   now = at('01', '09:00:00');
   const ctx = setup();
   ctx.fake.setDevices(customer.accountId, CAMERAS);
-  ctx.fake.setSubscriptions(customer.accountId, [{ devices: CAMERAS.map(({ id }) => id), expiresAt: planEnds }]);
+  if (plan) ctx.fake.setSubscriptions(customer.accountId, [{ devices: CAMERAS.map(({ id }) => id), expiresAt: planEnds }]);
   const cookie = (await link(ctx, customer)).headers['set-cookie'][0].split(';')[0];
   await ctx.maintain();
   const post = (path, body = {}) => request(ctx.app).post(path).set('Cookie', cookie).set('Origin', ORIGIN).type('form').send(body);
@@ -81,8 +82,8 @@ async function linked() {
 }
 
 /** Connects Google Drive and returns the page Google sends the customer back to. */
-async function connected() {
-  const house = await linked();
+async function connected(options) {
+  const house = await linked(options);
   const connect = await house.post('/api/drive/connect', { accountId: customer.accountId, timeZone: 'America/New_York' }).expect(303);
   house.ctx.google.addCode('google-code');
   const back = await request(house.ctx.app).get('/api/drive/callback').set('Cookie', house.cookie)
@@ -110,6 +111,11 @@ async function firstDays() {
   }
   return house;
 }
+
+const letter = { emailsUrl: `${ORIGIN}/settings/emails`, stopUrl: `${ORIGIN}/alerts/unsubscribe`, companyName: 'Company name', postalAddress: 'Postal address' };
+const email = ({ html }) => ({
+  ctx: { app: (_req, res) => res.setHeader('content-type', 'text/html').end(html) }, cookie: '', path: '/',
+});
 
 /** Each scene is one moment of the first week: who the customer is by then, and the page they see. */
 const scenes = {
@@ -190,7 +196,7 @@ const scenes = {
     await house.ctx.maintain();
     return { ...house, path: '/clips' };
   },
-  '18-two-offline-long-name': async () => {
+  '18-two-offline-long-name': async (path = '/clips') => {
     const house = await connected();
     house.ctx.fake.setDevices(customer.accountId, [
       { id: 'front', name: 'BackyardGateCameraNextToTheOldGardenShed1234', offline: true },
@@ -198,8 +204,56 @@ const scenes = {
     ]);
     now += 10 * MINUTE;
     await house.ctx.maintain();
+    return { ...house, path };
+  },
+  '18-long-name-settings': () => scenes['18-two-offline-long-name']('/settings'),
+  '18-long-name-cameras': () => scenes['18-two-offline-long-name']('/ring/linked'),
+  '19-no-cameras-no-drive': async () => {
+    const house = await linked();
+    house.ctx.fake.setDevices(customer.accountId, []);
+    await house.ctx.maintain();
     return { ...house, path: '/clips' };
   },
+  // From first opening the app to a paid camera.
+  '20-landing': async () => ({ ...(await linked()), cookie: '', path: '/' }),
+  '21-signed-out': async () => ({ ...(await linked()), cookie: '', path: '/settings' }),
+  '22-sign-in': async () => ({ ...(await linked()), cookie: '', path: '/auth/sign-in' }),
+  '23-how-it-works': async () => ({ ...(await linked()), cookie: '', path: '/how-it-works' }),
+  '24-link-expired': async () => ({ ...(await linked()), cookie: '', path: '/ring/link' }),
+  '25-linked-no-plan': async () => ({ ...(await linked({ plan: false })), path: '/ring/linked' }),
+  '26-linked-plan-ended': async () => {
+    planEnds = at('15', '09:00:00');
+    const house = await firstDays();
+    now = planEnds + 60 * MINUTE;
+    house.ctx.fake.setSubscriptions(customer.accountId, []);
+    return { ...house, path: '/ring/linked' };
+  },
+  '27-clips-no-plan': async () => ({ ...(await connected({ plan: false })), path: '/clips' }),
+  '28-settings-no-plan': async () => ({ ...(await connected({ plan: false })), path: '/settings' }),
+  '29-setup-new': async () => ({ ...(await linked()), path: '/onboarding' }),
+  '30-setup-no-plan': async () => ({ ...(await linked({ plan: false })), path: '/onboarding' }),
+  '31-setup-waiting': async () => ({ ...(await connected()), path: '/onboarding' }),
+  '32-setup-done': async () => ({ ...(await firstDays()), path: '/onboarding' }),
+  '33-how-signed-in': async () => ({ ...(await firstDays()), path: '/how-it-works' }),
+  '34-ready': async () => ({ ...(await connected()), path: '/ring/linked' }),
+  '35-setup-ring-signed-out': async () => {
+    const house = await firstDays();
+    house.ctx.fake.revokeAccessTokens();
+    house.ctx.fake.revokeRefreshTokens();
+    await house.event('front', at('03', '11:15:20'), 30, 'motion', 'human');
+    await house.work();
+    return { ...house, path: '/onboarding' };
+  },
+  '36-checked-no-plan': async () => ({ ...(await linked({ plan: false })), path: '/ring/linked?checked=1' }),
+  '37-checked-paid': async () => {
+    const house = await linked({ plan: false });
+    house.ctx.fake.setSubscriptions(customer.accountId, [{ devices: CAMERAS.map(({ id }) => id), expiresAt: planEnds }]);
+    return { ...house, path: '/ring/linked?checked=1' };
+  },
+  // The two emails. The templates are real; the values are samples.
+  '40-email-ring-link-ended': async () => email(renderRingLinkEndedEmail({ ...letter, pc: false })),
+  '41-email-first-clip': async () =>
+    email(renderFirstClipSavedEmail({ ...letter, camera: 'Front Door', timeText: 'Dec 1, 2026, 9:12 AM', openUrl: `${ORIGIN}/clips` })),
 };
 
 // ---- Chrome ----

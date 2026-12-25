@@ -4,8 +4,10 @@ import { signAwsV4 } from '../src/aws/sign.js';
 import { createEmailTransport, EmailSendError } from '../src/email/ses.js';
 import {
   renderBackOnlineEmail,
+  renderFirstClipSavedEmail,
   renderMonthlyDigestEmail,
   renderOfflineGapEmail,
+  renderRingLinkEndedEmail,
   renderSavingStoppedEmail,
   renderSignInEmail,
 } from '../src/email/templates.js';
@@ -228,12 +230,59 @@ describe('email config and SES v2 transport', () => {
         postalAddress: '123 Pine St',
         pc: false,
       }),
+      renderRingLinkEndedEmail({
+        emailsUrl: 'https://everkeep.test/settings/emails',
+        stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
+        companyName: 'Everkeep LLC',
+        postalAddress: '123 Pine St',
+        pc: false,
+      }),
+      renderFirstClipSavedEmail({
+        camera: xss,
+        timeText: 'Dec 1, 2026, 9:12 AM',
+        openUrl: 'https://everkeep.test/clips',
+        emailsUrl: 'https://everkeep.test/settings/emails',
+        stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
+        companyName: 'Everkeep LLC',
+        postalAddress: '123 Pine St',
+      }),
     ];
 
     for (const mail of emails) {
       expect(mail.html).not.toContain('<script>');
       expect(mail.html).not.toMatch(/\b(PC|NAS|companion)\b/i);
       expect(mail.text).not.toMatch(/\b(PC|NAS|companion)\b/i);
+    }
+  });
+
+  it('says what stopped and what to do when the Ring link ends, and sells nothing with the first clip', () => {
+    const footer = {
+      emailsUrl: 'https://everkeep.test/settings/emails',
+      stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
+      companyName: 'Everkeep LLC',
+      postalAddress: '123 Pine St',
+    };
+    const ended = renderRingLinkEndedEmail({ ...footer, pc: false });
+    expect(ended.subject).toBe('Everkeep: Ring is signed out, saving has stopped');
+    const first = renderFirstClipSavedEmail({
+      ...footer,
+      camera: 'Front Door',
+      timeText: 'Dec 1, 2026, 9:12 AM',
+      openUrl: 'https://everkeep.test/clips',
+    });
+    expect(first.text).toContain('Front Door, Dec 1, 2026, 9:12 AM');
+    for (const body of [ended.html, ended.text]) {
+      expect(body).toContain('Open Everkeep from there.');
+      expect(body).toContain('Clips already saved stay in your Google Drive.');
+    }
+    for (const body of [first.html, first.text]) {
+      expect(body).toContain('You get this email once.');
+      expect(body).not.toMatch(/\$|upgrade|add (a|another) camera/i);
+    }
+    for (const mail of [ended, first]) {
+      expect(mail.headers?.['List-Unsubscribe']).toBe(`<${footer.stopUrl}>`);
+      expect(mail.text).toContain(footer.emailsUrl);
+      expect(mail.html).toContain('123 Pine St');
     }
   });
 });
