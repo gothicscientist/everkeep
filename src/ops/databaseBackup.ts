@@ -9,21 +9,17 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
+import { createDeletionMark } from '../crypto.js';
 import type { Logger } from '../log.js';
+import { type DeletionRecord, openSqliteStores, readUnsentDeletions } from '../store/sqlite.js';
 import { decryptFile, encryptFile } from './backupFile.js';
-
-const HOUR_MS = 60 * 60_000;
-export const BACKUP_EVERY_MS = 6 * HOUR_MS;
-export const KEEP_MS = 13 * 24 * HOUR_MS;
+import { BACKUP_EVERY_MS, fromStamp, KEEP_MS, stamp } from './backupTimes.js';
+import { readDeletionRecords } from './deletionRecords.js';
 
 const BACKUP_NAME = /^everkeep-(\d{8}T\d{6})Z\.db\.enc$/;
 
-/** 2026-12-25T20:00:00.000Z is 20261225T200000 in a file name. */
-const stamp = (time: number) => new Date(time).toISOString().slice(0, 19).replace(/[-:]/g, '');
-
-function fromStamp(text: string): number {
-  return Date.parse(text.replace(/^(....)(..)(..)T(..)(..)(..)$/, '$1-$2-$3T$4:$5:$6Z'));
-}
+/** Written by deletionRecords.ts. As old as the backups that still need it. */
+const DELETION_NAME = /^deletion-(\d{8}T\d{6})Z-/;
 
 /** Writes a consistent copy of the database to a new file. */
 export async function copyDatabase(databasePath: string, to: string): Promise<void> {
@@ -74,7 +70,7 @@ export function createDatabaseBackup(options: DatabaseBackupOptions) {
   async function prune(): Promise<void> {
     const tooOld = (text: string) => !(fromStamp(text) > now() - KEEP_MS);
     for (const name of await readdir(folder)) {
-      const made = BACKUP_NAME.exec(name)?.[1];
+      const made = (BACKUP_NAME.exec(name) ?? DELETION_NAME.exec(name))?.[1];
       if (made ? tooOld(made) : name.startsWith('everkeep-')) await rm(join(folder, name));
     }
     // Restoring keeps the database that it replaced.
@@ -176,14 +172,34 @@ export interface RestoreOptions {
   file: string;
   databasePath: string;
   key: Buffer;
+  /** Where the records of account deletions are. */
+  folder: string;
   /** Needed when a database is already there. It is moved aside, not deleted. */
   replace?: boolean;
   now?: () => number;
 }
 
-/** Puts a backup in place of the database. Returns where the old one went. */
-export async function restoreDatabase(options: RestoreOptions): Promise<string | undefined> {
-  const { file, databasePath, key, replace = false } = options;
+export interface Restored {
+  /** Where the replaced database went. */
+  old?: string;
+  /** Deletion records found. */
+  records: number;
+  /** Accounts that this backup would have brought back, and that are erased again. */
+  repeated: number;
+}
+
+/** What the replaced database had not stored elsewhere yet. An unreadable one tells nothing. */
+function unsentIn(databasePath: string): DeletionRecord[] {
+  try {
+    return readUnsentDeletions(databasePath);
+  } catch {
+    return [];
+  }
+}
+
+/** Puts a backup in place of the database, without the accounts deleted since. */
+export async function restoreDatabase(options: RestoreOptions): Promise<Restored> {
+  const { file, databasePath, key, folder, replace = false } = options;
   const exists = existsSync(databasePath);
   if (exists && !replace) {
     throw new Error('A database is already there. Add --replace to move it aside');
@@ -194,9 +210,21 @@ export async function restoreDatabase(options: RestoreOptions): Promise<string |
   try {
     await decryptFile(file, plain, key);
     checkDatabase(plain);
+    if (exists) checkNotInUse(databasePath);
+    const unsent = exists ? unsentIn(databasePath) : [];
+    const records = [...(await readDeletionRecords(folder)), ...unsent];
+    let repeated = 0;
+    if (records.length > 0) {
+      const stores = openSqliteStores(plain, { deletionMark: createDeletionMark(key) });
+      try {
+        repeated = stores.repeatDeletions(records, unsent);
+      } finally {
+        stores.close();
+      }
+      checkDatabase(plain);
+    }
     let old: string | undefined;
     if (exists) {
-      checkNotInUse(databasePath);
       old = `${databasePath}.replaced-${stamp((options.now ?? Date.now)())}Z`;
       await rename(databasePath, old);
     }
@@ -207,7 +235,7 @@ export async function restoreDatabase(options: RestoreOptions): Promise<string |
       else await rm(databasePath + end);
     }
     await rename(plain, databasePath);
-    return old;
+    return { ...(old && { old }), records: records.length, repeated };
   } finally {
     await removeDatabase(plain);
   }

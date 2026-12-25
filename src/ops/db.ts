@@ -34,8 +34,14 @@ async function main(): Promise<string> {
     return 'The backup is whole and opens with this key.';
   }
   if (command === 'restore' && file && (!option || option === '--replace')) {
-    const old = await restoreDatabase({ file, databasePath, key, replace: option !== undefined });
-    return `Restored.${old ? ` The old database is at ${old} and is deleted after 13 days.` : ''}`;
+    const { folder } = loadDatabaseBackupConfig(env, databasePath);
+    const replace = option !== undefined;
+    const { old, records, repeated } = await restoreDatabase({ file, databasePath, key, folder, replace });
+    return [
+      'Restored.',
+      `Deletion records found: ${records}. Accounts erased again: ${repeated}.`,
+      ...(old ? [`The old database is at ${old} and is deleted after 13 days.`] : []),
+    ].join('\n');
   }
   throw new Error(USAGE);
 }

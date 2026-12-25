@@ -157,7 +157,7 @@ flowchart LR
 | Store video in our cloud | Storage and transfer cost, larger deletion and breach duties. |
 | Go for the companion | Smaller program, but packet and naming code would be written twice. |
 
-**Known trade-off:** one machine is a single point of failure, and we own the backups. Ring retries webhooks for over an hour and dead-letters for 72 h; automatic instance recovery, database copies in S3 and an uptime alarm are enough for launch. A restore brings back older Ring tokens, so customers whose token has rotated since would have to link again, and customers who deleted their account since that copy, so those deletions must be repeated (`deploy/README.md`). Copies are gone within 14 days, as the privacy page promises, so there are no disk snapshots.
+**Known trade-off:** one machine is a single point of failure, and we own the backups. Ring retries webhooks for over an hour and dead-letters for 72 h; automatic instance recovery, database copies in S3 and an uptime alarm are enough for launch. A restore brings back older Ring tokens, so customers whose token has rotated since would have to link again. It repeats the account deletions made since that copy by itself. Copies are gone within 14 days, as the privacy page promises, so there are no disk snapshots.
 
 ### 4.1 Cost
 
@@ -215,6 +215,7 @@ The URL handoff keeps local backups off our servers. It is **our design and need
 - A motion event from before the current link was confirmed is never recorded.
 - "Delete my account" erases all the customer's Ring accounts in one transaction, then withdraws Google access and signs the browser out. If asked, it first moves the Drive folders to the trash; when Google fails, the deletion continues and the customer is told that a folder is left. It says before and after that Ring keeps charging until the customer cancels in Ring My Apps.
 - `deletions` records when and who asked (customer or Ring), and never whose data it was.
+- A restored backup does not bring deleted customers back. The erasing step also writes a keyed mark of the Ring account (`unsent_deletions`), which leaves within seconds for a file beside the backups and in the bucket (`src/ops/deletionRecords.ts`). A restore erases every account that a mark matches, before the database is put in place, with the same time rules as the first time, so a newer link stays. The files go with the backups, within 14 days.
 - Clips in the customer's Drive or on their disk stay theirs. Deletion offers to move the Everkeep Drive folder to the trash. It cannot remove files from a PC or NAS. Ring's "all copies" wording against customer-owned files is still to be checked.
 
 **Returning sign-in and email alerts** (built, off until SES is set up)
