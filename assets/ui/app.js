@@ -249,7 +249,8 @@
         const next = row
           ? ([...row.querySelectorAll('a, button, summary')].find(same) ?? row.querySelector('summary') ?? row.querySelector('a'))
           : focused.hasAttribute('href') && [...document.links].find(same);
-        if (next) next.focus();
+        // The page must not jump: the customer may have scrolled away from that clip.
+        if (next) next.focus({ preventScroll: true });
       }
     };
     const poll = async () => {

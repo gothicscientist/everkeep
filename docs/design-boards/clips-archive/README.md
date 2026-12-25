@@ -22,6 +22,7 @@ To go faster, run parts side by side: `--scene '^0[1-2]'`, `--scene '^0[3-5]'`, 
 - an animation runs with reduced motion on
 - a real click on `Add to incident` does not put the clip in that incident
 - a refresh of the list closes an open `Add to incident` menu, or loses the keyboard's place in it
+- a new clip moves the page while the keyboard is on a lower clip and the customer is at the top
 
 The page before the last round (`0510e97`) fails the touch height and refresh checks. The new page passes.
 

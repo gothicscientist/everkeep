@@ -486,6 +486,9 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const list = () => tab.document.querySelector('[data-live-list]')!;
     const menu = (id: string) => tab.document.querySelector(`[data-clip="${id}"] .clip-add`)!;
     const focused = () => tab.document.activeElement!;
+    // This test page has no layout, so it checks how the focus was asked for.
+    // The scroll position itself is checked in Chrome: docs/design-boards/clips-archive/capture.mjs.
+    const focus = vi.spyOn(tab.window.HTMLElement.prototype, 'focus');
     menu('s1').setAttribute('open', '');
     let before = list();
 
@@ -500,6 +503,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(menu('s2').hasAttribute('open')).toBe(false);
     expect(focused().getAttribute('formaction')).toBe(target);
     expect(menu('s1').contains(focused())).toBe(true);
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
 
     // On the menu's own label.
     before = list();
@@ -522,6 +526,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(list()).not.toBe(before);
     expect(menu('s1').querySelectorAll('button')).toHaveLength(1);
     expect(focused()).toBe(menu('s1').querySelector('summary'));
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
   });
 
   it('asks for the page again only when something changed, and reloads once signed out', async () => {

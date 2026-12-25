@@ -453,9 +453,43 @@ const scenes = {
       });
       await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
       await sleep(600);
-      return evaluate(`document.querySelector('[data-live-list]') !== window.oldList
+      if (!(await evaluate(`document.querySelector('[data-live-list]') !== window.oldList
         && document.activeElement.matches('.clip-add[open] button')
-        && document.activeElement.closest('[data-clip]').dataset.clip === '${old}'`);
+        && document.activeElement.closest('[data-clip]').dataset.clip === '${old}'`))) {
+        return 'a refresh closed the open menu or lost the keyboard focus';
+      }
+
+      // The keyboard is on the lowest clip and the customer scrolled back to the top.
+      // A new clip must not pull the page down again, with the menu open or closed.
+      const { width, height } = SIZES[size];
+      await call('Emulation.setDeviceMetricsOverride', {
+        width, height, deviceScaleFactor: 1.5, mobile: width < 700,
+      });
+      for (const [i, open] of [true, false].entries()) {
+        const below = await evaluate(`(() => {
+          window.oldList = document.querySelector('[data-live-list]');
+          const menu = [...document.querySelectorAll('.clip-add')].at(-1);
+          menu.open = ${open};
+          menu.querySelector('${open ? 'button' : 'summary'}').focus();
+          window.scrollTo(0, 0);
+          return document.activeElement.getBoundingClientRect().top > innerHeight;
+        })()`);
+        if (!below) return 'the lowest clip is on the first screen, so the scroll check proves nothing';
+        await ctx.stores.clips.add({
+          id: `scroll-${size}-${i}`, accountId: customer.accountId, deviceId: 'front', kind: 'motion',
+          eventTime: at('18', `14:57:0${i}`), createdAt: now, status: 'waiting', attempts: 0,
+        });
+        await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
+        await sleep(600);
+        const { changed, y, kept } = await evaluate(`({
+          changed: document.querySelector('[data-live-list]') !== window.oldList,
+          y: Math.round(scrollY),
+          kept: document.activeElement === [...document.querySelectorAll('.clip-add')].at(-1).querySelector('${open ? 'button' : 'summary'}'),
+        })`);
+        if (!changed || !kept) return `menu ${open ? 'open' : 'closed'}: the list did not refresh or the focus was lost`;
+        if (y !== 0) return `menu ${open ? 'open' : 'closed'}: a new clip moved the page from 0 to ${y} px`;
+      }
+      return '';
     },
     finish: {
       click: '.clip-add button',
@@ -572,9 +606,8 @@ try {
       await sleep(120);
       const { data } = await call('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(out, `${name}-${size}.png`), data, 'base64');
-      if (refresh && !(await refresh({ ctx }, size))) {
-        problems.push(`${name}-${size}: a refresh closed the open menu or lost the keyboard focus`);
-      }
+      const refreshProblem = refresh && (await refresh({ ctx }, size));
+      if (refreshProblem) problems.push(`${name}-${size}: ${refreshProblem}`);
     }
 
     if (finish) {
