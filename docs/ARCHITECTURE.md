@@ -264,10 +264,10 @@ Ring's own dates (as cited in Design Board v1): submission recommended by Februa
 
 1. Ring allows a companion PC/NAS program as part of a certified app. Program rules bar apps from downloading executable code at run time; a separately installed program is not addressed.
 2. The written pivot approval covers automated download and backup (not seen by Core Engineer).
-9. Google's app verification steps for our domain.
 3. Pre-signed URL lifetime and use from another IP.
 4. Whether the Emulator serves clip downloads for virtual devices.
 5. Whether our cloud IP gets blocked, and how to register it.
 6. How reviewers test behind a hard paywall.
 7. Rate limits for media download, and clip retention per Ring plan.
 8. Appstore Challenge Official Rules were not reviewed here.
+9. Google's app verification steps for our domain.
