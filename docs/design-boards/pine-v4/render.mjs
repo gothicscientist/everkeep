@@ -12,13 +12,13 @@ const PHONE = [390, 844, 3];
 const FRAME = [1024, 1024, 1];
 const SMALL = [640, 360, 1];
 const JOBS = {
-  'app-icon': FRAME, 'brand-sheet': [1920, 1360, 1],
+  'app-icon': FRAME, 'logo-options': [1920, 940, 1.5], 'brand-sheet': [1920, 1360, 1],
   'clips-desktop': [1440, 900, 2], 'incident-desktop': [1440, 900, 2],
-  'clips-phone': PHONE, 'incident-phone': PHONE, 'pine-phone': PHONE,
+  'clips-phone': PHONE, 'incident-phone': PHONE,
   'first-run-1-linked': PHONE, 'first-run-2-encryption': PHONE, 'first-run-3-destination': PHONE, 'first-run-4-first-clip': PHONE, plan: PHONE,
   'first-run-sheet': [2206, 990, 1],
   'listing-1-own-your-footage': FRAME, 'listing-2-saves-itself': FRAME, 'listing-3-outlives-180-days': FRAME, 'listing-4-whole-case': FRAME, 'listing-5-price': FRAME,
-  'listing-sheet': [5392, 1136, 0.5], 'listing-thumbnails': [951, 219, 1], 'motion-sheet': [2060, 2570, 1],
+  'listing-sheet': [5392, 1136, 0.5], 'listing-thumbnails': [951, 219, 1], 'motion-sheet': [2060, 2420, 1],
   'scene-parcel': SMALL, 'scene-porch': SMALL, 'scene-car': SMALL, 'scene-patio': SMALL, 'scene-lawn': SMALL,
 };
 const CHECK = `(() => { const bad = []; const w = innerWidth, h = innerHeight;

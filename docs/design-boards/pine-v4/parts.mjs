@@ -1,5 +1,4 @@
-// Shared pieces of the mockups: sample scenes, clip cards, badges and small icons.
-import { pineFlat } from './pine.mjs';
+// Shared pieces of the mockups: sample scenes, clip cards and small icons.
 export const SCENES = {
   porch: ['porch', '330 268 1270 714'], porchWide: ['porch-wide', '0 120 1600 900'], drive: ['drive', '0 130 1600 900'],
   driveCar: ['drive-car', '420 440 1080 608'], patio: ['yard-patio', '0 150 1600 900'], lawn: ['yard-lawn', '0 150 1600 900'],
@@ -23,11 +22,5 @@ const ICONS = {
 export const ico = (name, style = '') => `<svg class="ico" viewBox="0 0 24 24" style="${style}" aria-hidden="true">${ICONS[name]}</svg>`;
 export const tick = (kind = '', style = '') => `<span class="tick ${kind}" style="${style}"><svg viewBox="0 0 16 16" fill="none" stroke="${kind === 'busy' ? '#3c2003' : '#fff'}" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round">${kind === 'busy' ? '<path d="M8 13V3.500M4 7.200l4-4 4 4"/>' : kind === 'gap' ? '<path d="M4.500 4.500l7 7M11.500 4.500l-7 7"/>' : '<path class="draw" pathLength="1" d="m3 8.500 3.400 3.400L13 4.800"/>'}</svg></span>`;
 export const clip = (img, cam, when, kind = '', cls = '') => `<div class="clip ${cls}">${img}${tick(kind)}<div class="cap"><b>${cam}</b><span class="when">${when}</span></div></div>`;
-let serial = 0;
-/** A slice of cedar with the pine, or a number, pressed into it. */
-export const badge = (size, label = '', face = '') => {
-  const id = `c${++serial}`;
-  return `<svg class="cedar" viewBox="0 0 120 120" style="width:${size}px;display:block;flex:none" aria-hidden="true"><defs><radialGradient id="${id}" cx=".4" cy=".3"><stop stop-color="#f3bd7c"/><stop offset="1" stop-color="#c9773a"/></radialGradient></defs>
-<circle cx="60" cy="64" r="55" fill="#4c230d"/><circle cx="60" cy="58" r="56" fill="#8a4720"/><circle cx="60" cy="58" r="49" fill="url(#${id})"/>${[43, 36, 28, 19].map((r, i) => `<ellipse cx="${60 + i}" cy="${58 - i}" rx="${r}" ry="${r - 1.5}" fill="none" stroke="#a95d2b" stroke-opacity=".5" stroke-width="1.600"/>`).join('')}
-${face ? `<text x="60" y="${label ? 66 : 72}" text-anchor="middle" font-family="Bricolage Grotesque" font-weight="800" font-size="38" letter-spacing="-2" fill="#4c230d">${face}</text>` : `<svg x="30" y="22" width="60" height="70" viewBox="0 0 200 230" style="color:#4c230d">${pineFlat()}</svg>`}${label ? `<text x="60" y="84" text-anchor="middle" font-family="Hanken Grotesk" font-weight="700" font-size="13" fill="#4c230d">${label}</text>` : ''}<path d="M18 40a46 46 0 0 1 60-24" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="3" stroke-linecap="round"/></svg>`;
-};
+/** The live status. The dot breathes while Everkeep is on. */
+export const live = (label = 'Saving new clips') => `<span class="pill live"><i class="beat"></i>${label}</span>`;

@@ -1,4 +1,4 @@
-/* Everkeep pine system. Evergreen = saved. Gold = light and reward. Ember = not saved. Cedar = badges. */
+/* Everkeep pine system. Evergreen = saved. Mint glow = live. White = the moon. Gold = your biggest action, or copying. Ember = not saved. */
 :root {
   --pine-950: #052a1c; --pine-900: #0a3a29; --pine-800: #0f5139; --pine-700: #14694a;
   --green: #1f9a62; --leaf: #46cf8b; --mint: #d5f2de;
@@ -36,15 +36,20 @@ ul { padding: 0; list-style: none; }
 .tick svg { width: 58%; height: 58%; }
 .tick.busy { background: linear-gradient(#ffd66f, #f7a030); }
 .tick.gap { background: var(--ember); }
-.pill { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px 0 6px; border-radius: 18px; background: rgb(255 255 255 / .14); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); color: #fff; font-weight: 700; white-space: nowrap; }
+.pill { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px 0 6px; border-radius: 18px; background: rgb(3 38 27 / .72); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .2); color: #fff; font-weight: 700; white-space: nowrap; }
 .play { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px; border-radius: 50%; background: linear-gradient(#ffd66f, #ffb437); box-shadow: inset 0 1.5px 0 rgb(255 255 255 / .7), 0 8px 20px rgb(0 0 0 / .4); }
 .play::after { content: ""; position: absolute; left: 25px; top: 20px; border-left: 20px solid #3c2003; border-top: 12px solid transparent; border-bottom: 12px solid transparent; }
+
+.pill.live { gap: 13px; padding-left: 14px; }
+.beat { position: relative; width: 12px; height: 12px; border-radius: 50%; background: #7dffc4; box-shadow: 0 0 10px 2px rgb(125 255 196 / .8); flex: none; }
+.beat::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid #7dffc4; opacity: .45; }
 
 /* Clip card */
 .clip { position: relative; color: var(--ink); border-radius: 16px; background: var(--card); box-shadow: var(--lift); overflow: hidden; }
 .clip .tick { position: absolute; right: 8px; top: 8px; }
 .clip .cap { display: flex; justify-content: space-between; gap: 8px; padding: 10px 14px 12px; }
 .clip .cap b { white-space: nowrap; }
+.clip.new { box-shadow: 0 0 0 3px #a9ffd8, 0 0 44px 6px rgb(95 239 174 / .6), var(--lift); }
 .clip.on { box-shadow: 0 0 0 3px var(--gold), var(--lift); }
 .hatch { width: 100%; aspect-ratio: 16 / 9; display: grid; place-items: center; background: repeating-linear-gradient(135deg, var(--ember-bg) 0 10px, #f9d3bd 10px 20px); color: var(--ember); font-weight: 700; }
 .when { color: var(--ink-2); white-space: nowrap; }
@@ -61,13 +66,12 @@ ul { padding: 0; list-style: none; }
 .side .land { position: absolute; left: 0; bottom: 0; width: 216px; height: 250px; -webkit-mask: linear-gradient(transparent, #000 45%); mask: linear-gradient(transparent, #000 45%); }
 .main { padding: 20px 28px 0; overflow: hidden; }
 
-/* The living pine, with the count */
+/* The pine at night, with the count */
 .vault { position: relative; border-radius: 24px; overflow: hidden; color: #fff; box-shadow: 0 16px 32px -12px rgb(5 42 28 / .5); isolation: isolate; }
 .vault .land { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
 .vault .num { font-size: 76px; line-height: 72px; font-weight: 800; letter-spacing: -.03em; }
 .vault .what { font: 700 22px/26px var(--display); letter-spacing: -.01em; }
 .pills { display: flex; gap: 8px; flex-wrap: wrap; }
-.medal { display: flex; align-items: center; gap: 14px; }
 
 /* Phone */
 .ph { position: relative; width: 390px; height: 844px; display: flex; flex-direction: column; background: var(--ivory); overflow: hidden; }
@@ -102,9 +106,6 @@ ul { padding: 0; list-style: none; }
 .axis span:first-child { transform: none; } .axis span:last-child { transform: translateX(-100%); }
 .head { display: flex; justify-content: space-between; align-items: center; }
 .panel { border-radius: 20px; background: var(--card); box-shadow: var(--lift); padding: 20px 24px; }
-
-/* Cedar badge: a slice of the trunk */
-.badge { display: grid; justify-items: center; gap: 8px; text-align: center; font-weight: 700; }
 
 /* Sheets */
 .sheet { display: flex; gap: 40px; padding: 48px; background: linear-gradient(#cfeed8, #fbf0d2); width: max-content; }
