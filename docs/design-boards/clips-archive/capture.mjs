@@ -500,6 +500,72 @@ const scenes = {
       return { ...house, path: '/clips' };
     },
   },
+  '09-away-from-top': {
+    expectLive: true,
+    refresh: async ({ ctx }, size) => {
+      // Away from the top, what the customer looks at must not move when the page refreshes.
+      // Each case scrolls somewhere, and names the thing on the screen that has to stay.
+      const { width, height } = SIZES[size];
+      await call('Emulation.setDeviceMetricsOverride', {
+        width, height, deviceScaleFactor: 1.5, mobile: width < 700,
+      });
+      const drive = await ctx.stores.drive.get(customer.accountId);
+      const added = [];
+      const newClip = (id) => ctx.stores.clips.add({
+        id: added[added.push(`${id}-${added.length}`) - 1], accountId: customer.accountId, deviceId: 'front', kind: 'motion',
+        eventTime: at('18', '14:58:00'), createdAt: now, status: 'waiting', attempts: 0,
+      });
+      const row = (n) => `document.querySelectorAll('[data-clip]')[${n}]`;
+      const lastMenu = `[...document.querySelectorAll('.clip-add summary')].at(-1)`;
+      const blur = 'document.activeElement.blur();';
+      const cases = {
+        'reading in the middle': [`${blur} scrollBy(0, ${row(4)}.getBoundingClientRect().top - 60)`, row(4), () => newClip('middle')],
+        'the first clips just in view': [`${blur} scrollTo(0, 40); if (${row(0)}.getBoundingClientRect().top > innerHeight - 60) scrollBy(0, ${row(0)}.getBoundingClientRect().top - innerHeight + 60)`, row(0), () => newClip('first')],
+        'a clip menu in use': [`{ const menu = ${lastMenu}; menu.focus(); scrollBy(0, menu.getBoundingClientRect().top - innerHeight / 2); }`, `${lastMenu}.closest('[data-clip]')`, () => newClip('menu')],
+        'typing in the search form': [`{ document.querySelector('.search').open = true; const field = document.querySelector('.search select'); field.focus(); scrollBy(0, field.getBoundingClientRect().top - 60); }`, `document.querySelector('.search select')`, () => newClip('search')],
+        'at the end of the page': [`${blur} document.querySelector('.search').open = false; scrollTo(0, document.documentElement.scrollHeight)`, `[...document.querySelectorAll('[data-clip]')].at(-1)`, () => newClip('end')],
+        'a new notice above the clips': [`${blur} scrollBy(0, ${row(4)}.getBoundingClientRect().top - 60)`, row(4), () => ctx.stores.drive.put({ ...drive, status: 'needs_reconnect' })],
+      };
+      const wrong = [];
+      // Chrome holds the place itself in some cases and Safari never does, so each case runs both ways.
+      for (const anchor of ['auto', 'none']) for (const [title, [scroll, thing, change]] of Object.entries(cases)) {
+        const name = `${title}${anchor === 'none' ? ' (as in Safari)' : ''}`;
+        await evaluate(`document.documentElement.style.overflowAnchor = '${anchor}'`);
+        const top = await evaluate(`(() => {
+          ${scroll};
+          const el = ${thing};
+          window.heldClip = el.dataset.clip;
+          window.heldVersion = document.querySelector('[data-live-poll]').dataset.version;
+          const { top, bottom } = el.getBoundingClientRect();
+          return scrollY > 0 && top < innerHeight && bottom > 0 ? top : null;
+        })()`);
+        if (typeof top !== 'number') {
+          wrong.push(`${name}: the page is not scrolled to it, so the check proves nothing`);
+          continue;
+        }
+        await sleep(100);
+        await change();
+        await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
+        await sleep(600);
+        await ctx.stores.drive.put({ ...drive, status: 'active' });
+        const moved = await evaluate(`(() => {
+          if (document.querySelector('[data-live-poll]').dataset.version === window.heldVersion) return 'no refresh';
+          const el = window.heldClip
+            ? [...document.querySelectorAll('[data-clip]')].find((row) => row.dataset.clip === window.heldClip)
+            : ${thing};
+          return Math.round(el.getBoundingClientRect().top - ${top}) + 0; // never -0
+        })()`);
+        // Browsers place the page on whole screen pixels, so 1 px is not a move.
+        if (!(Math.abs(moved) <= 1)) wrong.push(`${name}: it moved (${moved} px)`);
+      }
+      for (const id of added) await ctx.stores.clips.delete(id); // the next size starts with the same clips
+      return wrong.join('; ');
+    },
+    prepare: async () => {
+      const house = await buildHouse({ withOlder: true });
+      return { ...house, path: '/clips' };
+    },
+  },
 };
 
 const SIZES = {

@@ -371,6 +371,9 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
       setInterval: (poll: () => Promise<void>) => (tick = poll),
       location: { href: `${ORIGIN}/clips`, reload },
       localStorage: window.localStorage,
+      scrollY: 0,
+      innerHeight: 300,
+      scrollBy: (_x: number, y: number) => void (page.scrollY += y),
     };
     const fetch = async (url: string, { headers = {} }: { headers?: Record<string, string> }) => {
       const { pathname, search } = new URL(url, ORIGIN);
@@ -392,6 +395,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const hero = () => document.querySelector('[data-live-poll]')!;
     return {
       window,
+      page,
       document,
       answers,
       reload,
@@ -597,6 +601,39 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     await tab.check();
     expect(tab.document.querySelector('.m-first')).toBeNull();
     expect(hero().textContent).toContain('clips kept.');
+  });
+
+  it('keeps the clips in place under a new one, but shows it at the top of the page', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    for (const id of ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']) await addClip(context, id, 'saved');
+    const tab = await openClips(context);
+    const ids = () =>
+      [...tab.document.querySelectorAll('[data-clip]')].map((row) => row.getAttribute('data-clip')!);
+    // Every clip is 100 px high, and the first one starts at 50 px.
+    const topOf = (id: string) => 50 + ids().indexOf(id) * 100 - tab.page.scrollY;
+    tab.window.HTMLElement.prototype.getBoundingClientRect = function (this: { dataset: { clip?: string } }) {
+      const top = this.dataset.clip ? topOf(this.dataset.clip) : -tab.page.scrollY;
+      return { top, bottom: top + 100 } as never;
+    };
+    const arrives = async (id: string) => {
+      await addClip(context, id, 'saved');
+      const clip = (await context.stores.clips.get(id))!;
+      await context.stores.clips.update({ ...clip, eventTime: NOW + 5000 });
+      await tab.check();
+      expect(ids()).toContain(id);
+    };
+
+    await arrives('n1');
+    expect(tab.page.scrollY).toBe(0);
+
+    tab.page.scrollY = 280;
+    const reading = ids()[3]!;
+    const before = topOf(reading);
+    await arrives('n2');
+    expect(ids().indexOf(reading)).toBe(4);
+    expect(topOf(reading)).toBe(before);
+    expect(tab.page.scrollY).toBe(380);
   });
 
   it('stops saying that saving works when Ring signs Everkeep out', async () => {
