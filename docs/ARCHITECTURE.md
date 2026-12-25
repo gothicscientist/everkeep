@@ -144,7 +144,7 @@ flowchart LR
 | Secrets and tokens | SSM Parameter Store for app secrets; Ring and Google tokens encrypted (AES-256-GCM) with a key that only KMS can unlock, at startup; machine IAM role, no stored AWS keys | Preflight TOK-01, AUTH-10. |
 | Dashboard | Vite + React + TypeScript, served by the same server | Same origin, so no cross-origin (CORS) risk. |
 | Google Drive backup | Narrow `drive.file` permission, resumable uploads | Ships first. Works from a phone and is the fallback if Ring rejects a companion program. |
-| Companion (PC/NAS) | TypeScript, packaged for Windows (a zip with Node.js inside, installed per user without admin rights) and as a Docker image for NAS. Writes normal MP4s | Shares file-naming and evidence-packet code with the server. The Windows package is not signed yet, so SmartScreen may warn. macOS later. |
+| Companion (PC/NAS) | TypeScript, packaged for Windows (a zip with Node.js inside, installed per user without admin rights) and for NAS (a zip with a Compose file that runs the program in the official Node.js image, as the owner of the clips folder). Writes normal MP4s | Shares file-naming and evidence-packet code with the server. The Windows package is not signed yet, so SmartScreen may warn. macOS later. |
 | Email | Amazon SES (sign-in codes, lifecycle mail) | Keeps Ring-derived data with one processor. |
 | Marketing site | Static host chosen by Growth (see `GROWTH_PLAN.md`), no Ring data | Separate from the app. |
 | CI/CD | GitHub Actions: lint, types, tests, dependency audit, a practice release and restore. The server fetches and builds a release itself (`deploy/`) | GitHub holds no AWS access at all. |

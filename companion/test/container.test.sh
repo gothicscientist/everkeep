@@ -1,98 +1,144 @@
 #!/usr/bin/env bash
-# Builds the NAS companion container and checks its safety guards in Docker.
+# Unpacks the NAS package and runs it in Docker as a customer would, against a stand-in
+# server. Run after `npm ci` and `npm run build`, as root: it changes who owns folders.
 set -euo pipefail
 [ "${CI:-}" = true ] || { echo "Only for CI" >&2; exit 1; }
 cd "$(dirname "$0")/../.."
 
-image=everkeep-companion:test
 tmp=$(mktemp -d)
-container=everkeep-companion-ci
+server=
+fail() {
+  echo "FAILED: $1" >&2
+  docker logs --tail 30 everkeep >&2 || true
+  [ ! -f "$tmp/server/requests.txt" ] || tail -n 20 "$tmp/server/requests.txt" >&2
+  exit 1
+}
 cleanup() {
-  docker rm -f "$container" >/dev/null 2>&1 || true
+  docker rm -f everkeep >/dev/null 2>&1 || true
+  [ -z "$server" ] || kill "$server" 2>/dev/null || true
   rm -rf "$tmp"
 }
 trap cleanup EXIT
 
-# Retry Docker Hub downloads if the registry hiccups for a moment.
-build_image() {
-  for attempt in 1 2 3; do
-    if docker build -f companion/Dockerfile -t "$image" .; then
-      return 0
-    fi
-    [ "$attempt" -lt 3 ] || return 1
-    sleep $((attempt * 5))
+wait_for() { # what, then the command that has to succeed
+  local what=$1
+  shift
+  for _ in $(seq 60); do
+    if "$@" >/dev/null 2>&1; then return 0; fi
+    sleep 0.5
   done
+  fail "$what"
+}
+logged() { docker logs everkeep 2>&1 | grep -qF "$1"; }
+everkeep() { docker exec everkeep node dist/companion/main.js "$@"; }
+asked() { grep -c "$1" "$tmp/server/requests.txt" || true; }
+
+echo "--- Package"
+mkdir "$tmp/server"
+node companion/test/fake-server.mjs "$tmp/server" &
+server=$!
+wait_for "The stand-in server did not start" test -s "$tmp/server/port.txt"
+zip=$(node companion/nas/build-package.mjs --server "http://127.0.0.1:$(cat "$tmp/server/port.txt")" --out "$tmp/out")
+(cd "$tmp/out" && sha256sum --check ./*.sha256)
+
+# The stand-in server is on this machine. Customers have a real https address instead.
+cat > "$tmp/test.yml" <<'YML'
+services:
+  everkeep:
+    network_mode: host
+YML
+start() { # folder with the package
+  docker compose --project-directory "$1" -f "$1/docker-compose.yml" -f "$tmp/test.yml" \
+    up --detach --force-recreate --quiet-pull
+}
+unpack() { # new folder, owner
+  mkdir "$1"
+  unzip -q "$zip" -d "$1"
+  chown -R "$2" "$1"
 }
 
-echo "--- Building NAS companion image"
-build_image
-
-echo "--- Verifying non-root user and zero node_modules"
-uid=$(docker run --rm --entrypoint id "$image" -u)
-[ "$uid" = "1000" ] || { echo "Expected uid 1000, got $uid" >&2; exit 1; }
-if docker run --rm --entrypoint test "$image" -d /app/node_modules; then
-  echo "Unexpected node_modules inside companion runtime image" >&2
-  exit 1
-fi
-
-echo "--- Verifying refusal without mounted NAS folders"
-out=$(docker run --rm -e EVERKEEP_SERVER=https://example.invalid "$image" 2>&1 || true)
-echo "$out" | grep -q "Connect a folder of your NAS to /clips" || {
-  echo "Did not refuse unmounted /clips: $out" >&2
-  exit 1
-}
-
-install -d -m 700 -o 1000 -g 1000 "$tmp/clips" "$tmp/config"
-out=$(docker run --rm -e EVERKEEP_SERVER=https://example.invalid -v "$tmp/clips:/clips" "$image" 2>&1 || true)
-echo "$out" | grep -q "Connect a folder of your NAS to /config" || {
-  echo "Did not refuse unmounted /config: $out" >&2
-  exit 1
-}
-
-echo "--- Verifying hardened container run, marker creation, status check, and clean stop"
-docker run -d --name "$container" \
-  --read-only \
-  --cap-drop=ALL \
-  --security-opt=no-new-privileges:true \
-  -e EVERKEEP_SERVER=https://127.0.0.1:1 \
-  -e EVERKEEP_NAME="CI NAS" \
-  -v "$tmp/config:/config" \
-  -v "$tmp/clips:/clips" \
-  "$image" >/dev/null
-
-# Wait for the container to claim the clips folder and open its status socket.
-status_json=""
-for _ in $(seq 30); do
-  if status_json=$(docker exec "$container" node dist/companion/main.js status --json 2>/dev/null || true); then
-    if echo "$status_json" | grep -q '"phase"' && ! echo "$status_json" | grep -q '"stopped"'; then
-      break
-    fi
-  fi
-  sleep 0.5
+# Docker Hub sometimes has a bad moment.
+image=$(sed -n 's/^ *image: //p' companion/nas/docker-compose.yml)
+for attempt in 1 2 3; do
+  if docker pull --quiet "$image"; then break; fi
+  [ "$attempt" -lt 3 ] || fail "Could not download $image"
+  sleep $((attempt * 5))
 done
 
-echo "$status_json" | grep -q '"phase"' || {
-  echo "Companion status never came up: $status_json" >&2
-  docker logs "$container" >&2 || true
-  exit 1
-}
-! echo "$status_json" | grep -q '"stopped"' || {
-  echo "Companion reported stopped while running: $status_json" >&2
-  docker logs "$container" >&2 || true
-  exit 1
-}
-test -f "$tmp/clips/.everkeep" || {
-  echo "Expected .everkeep marker in /clips" >&2
-  docker logs "$container" >&2 || true
-  exit 1
-}
+echo "--- A customer's own folder, with the user number a Synology gives"
+unpack "$tmp/own" 1026:100
+home="$tmp/own/Everkeep"
+start "$home"
+clip="$home/clips/Front Door/2026-12-25/13-59-35 Motion.mp4"
+wait_for "The clip was not saved" test -f "$clip"
+wait_for "Everkeep was not told" grep -q '/done$' "$tmp/server/requests.txt"
+for made in "$clip" "$home/clips/Front Door" "$home/clips/.everkeep" "$home/config/companion.json"; do
+  [ "$(stat -c %u:%g "$made")" = 1026:100 ] || fail "$made belongs to $(stat -c %u:%g "$made")"
+done
+[ "$(stat -c %a "$home/config/companion.json")" = 600 ] || fail "Others can read the sign-in"
+[ -z "$(find "$home/clips" -name '*.part')" ] || fail "A part file is left"
 
-docker stop -t 10 "$container" >/dev/null
-exit_code=$(docker inspect --format '{{.State.ExitCode}}' "$container")
-[ "$exit_code" = "0" ] || {
-  echo "Expected clean exit code 0 on SIGTERM, got $exit_code" >&2
-  docker logs "$container" >&2 || true
-  exit 1
-}
+echo "--- It holds no rights beyond that user's"
+main=$(docker inspect --format '{{.State.Pid}}' everkeep)
+grep -qP '^Uid:\t1026\t1026\t1026\t1026$' "/proc/$main/status" || fail "Not running as the owner"
+grep -qP '^Groups:\t100 ?$' "/proc/$main/status" || fail "It kept root's groups"
+for set in CapPrm CapEff; do
+  grep -qP "^$set:\t0+$" "/proc/$main/status" || fail "It kept $set"
+done
 
-echo "All companion container checks passed"
+echo "--- Status, restart and a new container keep the connection"
+everkeep status | grep -qF "Saving new clips in /clips" || fail "No status"
+docker restart --time 10 everkeep >/dev/null
+wait_for "Not saving after a restart" everkeep status
+start "$home"
+wait_for "Not saving in a new container" everkeep status
+[ "$(asked '/pair/start$')" = 1 ] || fail "It asked for another code"
+
+echo "--- A clean stop"
+docker stop --time 10 everkeep >/dev/null
+[ "$(docker inspect --format '{{.State.ExitCode}}' everkeep)" = 0 ] || fail "It did not stop by itself"
+
+echo "--- Forgets the connection when asked"
+docker start everkeep >/dev/null
+wait_for "Not running again" everkeep status
+everkeep unpair | grep -qF "off your Everkeep page" || fail "Not taken off the page"
+[ ! -e "$home/config/companion.json" ] || fail "The sign-in is still there"
+[ -f "$clip" ] || fail "The clip is gone"
+
+echo "--- Clips on a shared folder that itself belongs to root"
+unpack "$tmp/shared" 1026:100
+home="$tmp/shared/Everkeep"
+chown 0:0 "$home/clips"
+chmod 777 "$home/clips"
+start "$home"
+wait_for "Not saving in a shared folder" everkeep status
+[ "$(stat -c %u "$home/clips/.everkeep")" = 1026 ] || fail "Files there belong to root"
+
+echo "--- A NAS whose administrator is root"
+unpack "$tmp/root" 0:0
+start "$tmp/root/Everkeep"
+wait_for "Not saving as root" everkeep status
+
+echo "--- Says what is wrong before anyone types a code"
+unpack "$tmp/mixed" 1026:100
+home="$tmp/mixed/Everkeep"
+chown 1030:100 "$home/config"
+before=$(asked '/pair/start$')
+start "$home"
+wait_for "No word about the config folder" logged "Everkeep cannot write in /config. Give it the same owner as /clips."
+[ "$(asked '/pair/start$')" = "$before" ] || fail "It asked for a code it cannot keep"
+
+chown 1026:100 "$home/config"
+sed -i '/cap_add/d' "$home/docker-compose.yml"
+start "$home"
+wait_for "No word about the missing rights" logged "The container needs"
+
+echo "--- Refuses folders that would vanish with the container"
+for folder in clips config; do
+  sed "/:\/$folder\$/d" "$tmp/own/Everkeep/docker-compose.yml" > "$tmp/own/Everkeep/without.yml"
+  docker compose --project-directory "$tmp/own/Everkeep" -f "$tmp/own/Everkeep/without.yml" \
+    up --detach --force-recreate
+  wait_for "It accepts a missing /$folder" logged "Connect a folder of your NAS to /$folder"
+done
+
+echo "All NAS package checks passed"
