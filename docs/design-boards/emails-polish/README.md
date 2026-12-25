@@ -11,11 +11,11 @@ Pictures of the real emails and pages with sample data. Retake and check them wi
 
 | Email | What changed |
 | --- | --- |
-| Monthly summary | Large numbers stay whole at 320 px. A month without clips has no green "good news" banner. One camera gets no chart. After a plan ends, no camera is counted as "in your plan". More than three offline times are counted, not left out. |
-| First clip | Shows the camera and time as a receipt, then what happens next. |
+| Monthly summary | Large numbers stay whole at 320 px. A month without clips has no green "good news" banner. One camera gets no chart. After a plan ends, no camera is counted as "in your plan". Several offline times of one camera on one day are one line with a total. After three lines, the rest are counted, not left out. |
+| First clip | Shows the camera and time as a receipt. Says "eligible clips", because an encrypted camera cannot be saved even when it is paid for. |
 | Sign-in | The button is right under the code. A copied code is only its six digits. |
-| Linking code | Same words in both versions. |
-| Ring signed out | One step, then a clear warning not to remove Everkeep in Ring. |
+| Linking code | Both versions say when it expires and that it works once. |
+| Ring signed out | One step, then a warning not to remove Everkeep in the Ring app. It deletes the account only when that was the last linked Ring account. |
 | Saving stopped, Drive full | The button has the same name in both versions. |
 | Back online | One camera: one line. Several: one row each, with the time under the name. |
 

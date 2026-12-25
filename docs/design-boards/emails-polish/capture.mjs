@@ -81,7 +81,7 @@ const EMAILS = {
   'month-busy': [month({
     monthCount: 12480, totalSaved: 98214, past180Days: 31406, activeCameras: 4, failedCount: 14,
     failedNote: 'Google Drive was full from Nov 3 to Nov 5.', cameraCounts: four,
-    notes: [`${LONG} was offline for 2 h 14 min on Nov 9, 2026.`, 'Garage was offline for 45 min on Nov 21, 2026.'],
+    notes: [`${LONG} was offline 4 times on Nov 9, 2026, 2 hr in total.`, 'Garage was offline for 45 min on Nov 21, 2026.'],
   })],
   'month-huge': [month({ monthCount: 41205, totalSaved: 312480, past180Days: 131406, activeCameras: 12, cameraCounts: four })],
   'month-one-camera': [month({ monthCount: 1, totalSaved: 1, activeCameras: 1, first180Date: 'May 29, 2027', cameraCounts: [{ camera: 'Front Door', clips: 1 }] })],

@@ -229,7 +229,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     for (const id of accountIds) {
       if (await deps.stores.alerts.latestDelivery(id, 'first_clip_saved')) return 0;
     }
-    // It says that new clips save themselves, so that has to be true now.
+    // It says that new clips are saved automatically, so that has to be true now.
     if ((await deps.stores.drive.get(accountId))?.status !== 'active') return 0;
     if (await deps.stores.clips.waitingForSpace(accountId, at - 3 * DAY_MS)) return 0;
 
@@ -534,15 +534,28 @@ export function createAlertEngine(deps: AlertEngineDeps) {
         const longGaps = monthGaps.filter(
           (g) => (g.endedAt ?? monthEnd) - g.startedAt >= OFFLINE_CONFIRM_MS,
         );
-        const gapNotes = longGaps
-          .slice(0, 3)
-          .map((g) => {
-            const name = byId.get(g.deviceId)?.name ?? 'Camera';
-            const dur = formatDuration((g.endedAt ?? monthEnd) - g.startedAt);
-            const onDate = dateAndTime(g.startedAt, timeZone).date;
-            return `${name} was offline for ${dur} on ${onDate}.`;
-          });
-        const moreGaps = longGaps.length - gapNotes.length;
+        // One line per camera and day: a flaky camera would fill the list with the same line.
+        const gapDays = new Map<string, { name: string; date: string; times: number; ms: number }>();
+        for (const g of longGaps) {
+          const { date } = dateAndTime(g.startedAt, timeZone);
+          const key = `${g.deviceId} ${date}`;
+          const day = gapDays.get(key) ?? {
+            name: byId.get(g.deviceId)?.name ?? 'Camera',
+            date,
+            times: 0,
+            ms: 0,
+          };
+          day.times += 1;
+          day.ms += (g.endedAt ?? monthEnd) - g.startedAt;
+          gapDays.set(key, day);
+        }
+        const namedDays = [...gapDays.values()].slice(0, 3);
+        const gapNotes = namedDays.map(({ name, date, times, ms }) =>
+          times === 1
+            ? `${name} was offline for ${formatDuration(ms)} on ${date}.`
+            : `${name} was offline ${times} times on ${date}, ${formatDuration(ms)} in total.`,
+        );
+        const moreGaps = longGaps.length - namedDays.reduce((sum, { times }) => sum + times, 0);
         if (moreGaps > 0) {
           gapNotes.push(`There ${moreGaps === 1 ? 'was 1 more offline time' : `were ${moreGaps} more offline times`}.`);
         }

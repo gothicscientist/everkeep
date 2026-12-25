@@ -172,7 +172,7 @@ export function renderLinkCodeEmail(input: {
   postalAddress: string;
 }): RenderedEmail {
   const subject = `Your Everkeep code: ${input.code}`;
-  const expires = `Expires in ${minutesLeft(input.expiresMinutes)}`;
+  const expires = `Expires in ${minutesLeft(input.expiresMinutes)} and works once`;
   const how = 'Enter this code on the Everkeep page you have open.';
   const warning =
     'Entering it links a Ring account to Everkeep under this email address. If you did not ask for it, ignore this email and do not share the code.';
@@ -193,7 +193,7 @@ ${codeBlock(input.code)}
     '',
     `Your code to finish linking Ring: ${input.code}`,
     '',
-    `${how} ${expires} and works once.`,
+    `${how} ${expires}.`,
     warning,
     ...(legal ? ['', legal] : []),
   ].join('\n');
@@ -284,7 +284,9 @@ export function renderRingLinkEndedEmail(input: {
   const headline = 'Ring is signed out';
   const subline = 'New clips are not saved until you link Ring again.';
   const fix = 'Open Everkeep from the Ring app to link it again.';
-  const warning = 'Do not remove Everkeep in Ring. That deletes your Everkeep account.';
+  // Removing one of several Ring links keeps the account. See `deleteUnlinkedUser` in the store.
+  const warning =
+    'Do not remove Everkeep in the Ring app. If this is your last linked Ring account, removal deletes your Everkeep account.';
   const savedNote = input.pc
     ? 'Clips already saved stay in your Google Drive and on your computer.'
     : 'Clips already saved stay in your Google Drive.';
@@ -342,7 +344,7 @@ export function renderFirstClipSavedEmail(input: {
   const subject = 'Your first clip is saved';
   const clip = `${input.camera}, ${input.timeText}`;
   const where = 'It is in the Everkeep folder in your Google Drive.';
-  const next = 'New clips from the cameras in your plan now save themselves.';
+  const next = 'Everkeep automatically saves eligible clips from cameras in your plan.';
   const once = 'You get this email once.';
 
   const html = wrapHtml({

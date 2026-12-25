@@ -166,6 +166,22 @@ describe('token refresh', () => {
     expect(await context.stores.connections.get(alice.accountId)).toBeUndefined();
     expect(await context.stores.users.findById(userId)).toBeUndefined();
   });
+
+  // The "Ring is signed out" email says this.
+  it('deletes the customer only with the last linked Ring account', async () => {
+    const context = await linked();
+    const second = { accountId: 'account-alice-2', email: alice.email };
+    await link(context, second);
+    const userId = (await context.stores.connections.get(alice.accountId))!.userId;
+    expect((await context.stores.connections.get(second.accountId))!.userId).toBe(userId);
+
+    await context.connections.remove(alice.accountId);
+    expect(await context.stores.users.findById(userId)).toBeDefined();
+    expect(await context.stores.connections.get(second.accountId)).toBeDefined();
+
+    await context.connections.remove(second.accountId);
+    expect(await context.stores.users.findById(userId)).toBeUndefined();
+  });
 });
 
 describe('ring config', () => {

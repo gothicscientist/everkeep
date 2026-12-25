@@ -5,6 +5,7 @@ import { createEmailTransport, EmailSendError } from '../src/email/ses.js';
 import {
   renderBackOnlineEmail,
   renderFirstClipSavedEmail,
+  renderLinkCodeEmail,
   renderMonthlyDigestEmail,
   renderOfflineGapEmail,
   renderRingLinkEndedEmail,
@@ -406,6 +407,19 @@ describe('email config and SES v2 transport', () => {
       expect(month({ activeCameras: 0 }).text).not.toContain('in your plan');
     });
 
+    it('says in both versions how long the linking code lasts and that it works once', () => {
+      const mail = renderLinkCodeEmail({
+        code: '482913',
+        expiresMinutes: 9,
+        companyName: 'Everkeep LLC',
+        postalAddress: '123 Pine St',
+      });
+      const seen = mail.html.replace(/<div style="display:none.*?<\/div>/s, '');
+      for (const body of [seen, mail.text]) {
+        expect(times(body, 'Expires in 9 minutes and works once.')).toBe(1);
+      }
+    });
+
     it('puts the sign-in time and button in once, and the code copies as six digits', () => {
       const mail = renderSignInEmail({
         code: '482913',
@@ -457,6 +471,8 @@ describe('email config and SES v2 transport', () => {
     expect(first.text).toContain('Front Door, Dec 1, 2026, 9:12 AM');
     for (const body of [first.html, first.text]) {
       expect(body).toContain('You get this email once.');
+      // Not every camera in a plan can be saved: an encrypted one cannot.
+      expect(body).toContain('Everkeep automatically saves eligible clips from cameras in your plan.');
       expect(body).not.toMatch(/\$|upgrade|add (a|another) camera/i);
     }
     expect(first.headers?.['List-Unsubscribe']).toBe(`<${footer.stopUrl}>`);
