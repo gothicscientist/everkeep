@@ -106,6 +106,11 @@ function unsubscribeHeaders(stopUrl?: string): Record<string, string> | undefine
   };
 }
 
+export function minutesLeft(minutes: number): string {
+  if (minutes < 1) return 'less than a minute';
+  return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+}
+
 function codeBlock(code: string): string {
   const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
   return `<p style="margin:0 0 18px 0;padding:16px 20px;background:#F4F1E8;border-radius:10px;text-align:center;font-size:30px;letter-spacing:6px;font-weight:700;color:#0B1F17;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(spaced)}</p>`;
@@ -158,7 +163,7 @@ export function renderLinkCodeEmail(input: {
   postalAddress: string;
 }): RenderedEmail {
   const subject = `Your Everkeep code: ${input.code}`;
-  const expires = `Expires in ${input.expiresMinutes} ${input.expiresMinutes === 1 ? 'minute' : 'minutes'}`;
+  const expires = `Expires in ${minutesLeft(input.expiresMinutes)}`;
   const warning =
     'Entering it links a Ring account to Everkeep under this email address. If you did not ask for it, ignore this email and do not share the code.';
   const html = wrapHtml({

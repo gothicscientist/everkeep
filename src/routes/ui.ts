@@ -221,9 +221,10 @@ ${NEW_HERE}
     const checked = req.query.checked === '1';
     let answered = true;
     const known = await stores.cameras.list(accountIds);
-    if (!status.planActive || checked || known.every((c) => c.removedAt)) {
+    const unchecked = accountIds.some((id) => !deps.coverage.wasChecked(id));
+    if (!status.planActive || checked || unchecked || known.every((c) => c.removedAt)) {
       // "Check my plan" leads here, often right after paying: ask Ring now.
-      // And only Ring can say that it shares no cameras.
+      // And only Ring can say that it shares no cameras, or what is true after a restart.
       answered = await askRing(accountIds);
       status = await readLiveStatus(deps, accountIds, now());
     }

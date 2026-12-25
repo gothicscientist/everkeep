@@ -2,6 +2,7 @@ import express, { type Request, type Response, Router } from 'express';
 import { escapeHtml, page } from '../html.js';
 import type { Logger } from '../log.js';
 import { RingApiError } from '../ring/http.js';
+import { minutesLeft } from '../email/templates.js';
 import type { LinkResult, RingLinking } from '../ring/linking.js';
 import { isFreshTimestamp } from '../ring/nonce.js';
 import type { Sessions } from '../session.js';
@@ -173,7 +174,7 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
       res,
       200,
       'Finish linking Ring',
-      `<p>Next, connect your Google Drive. Then new clips save themselves.</p>
+      `<p>We may ask you to confirm your email. After that, your cameras page shows what is left to do, such as getting a plan in Ring or connecting Google Drive.</p>
 <p class="sub">By linking, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
 <form method="post" action="/api/link">
 <input type="hidden" name="nonce" value="${escapeHtml(nonce)}">
@@ -285,7 +286,11 @@ ${emailForm(nonce, time)}`,
           `${
             again
               ? `<p>We sent a code to ${to} less than a minute ago. Give it a moment before you ask for a new one.</p>`
-              : `<p>We sent a 6-digit code to ${to}. It expires in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.</p>`
+              : `<p>We sent a 6-digit code to ${to}. It expires in ${minutesLeft(minutes)}.</p>${
+                  minutes === 0
+                    ? '<p>Out of time? Open Everkeep again from the Ring app to get a new link.</p>'
+                    : ''
+                }`
           }
 ${codeForms(nonce, time, email)}`,
         );
@@ -296,12 +301,21 @@ ${codeForms(nonce, time, email)}`,
           res,
           400,
           'Code did not work',
-          `<p>${
-            result.spent
-              ? 'That code can no longer be used. Send a new one.'
-              : `Check the code we sent to <strong>${escapeHtml(result.email)}</strong> and enter it again.`
+          `<p>Check the code we sent to <strong>${escapeHtml(result.email)}</strong> and enter it again.</p>
+${codeForms(nonce, time, result.email)}`,
+        );
+        return;
+      case 'code_spent':
+        send(
+          res,
+          400,
+          'Code did not work',
+          `<p>That code can no longer be used. ${
+            result.wait > 0
+              ? `You can send a new one in ${result.wait} ${result.wait === 1 ? 'second' : 'seconds'}.`
+              : 'Send a new one.'
           }</p>
-${codeForms(nonce, time, result.email, result.spent)}`,
+${codeForms(nonce, time, result.email, true)}`,
         );
         return;
       case 'send_failed':

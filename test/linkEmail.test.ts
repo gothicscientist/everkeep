@@ -177,17 +177,63 @@ describe('typed email', () => {
     await w.enter(w.code()).expect(303);
   });
 
-  it('sends a new code at once when the last one can no longer be used', async () => {
+  it('keeps a used-up code used up until a new one can be sent', async () => {
     const w = world();
     await link(w, quiet);
     await w.ask('quinn@example.com');
     const spent = w.code();
-    for (let i = 0; i < 5; i++) await w.enter(wrong(spent)).expect(400);
+    for (let i = 0; i < 4; i++) await w.enter(wrong(spent)).expect(400);
+    vi.setSystemTime(NOW + 10_000);
+    const last = await w.enter(wrong(spent)).expect(400);
+    expect(last.text).toContain('You can send a new one in 35 seconds.');
 
+    vi.setSystemTime(NOW + 44_000);
+    for (const res of [await w.ask('quinn@example.com'), await w.enter(spent)]) {
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('can no longer be used. You can send a new one in 1 second.');
+      expect(res.text).toContain('Send a new code');
+      expect(res.text).not.toContain('name="code"');
+    }
+    expect(w.sent).toHaveLength(1);
+
+    vi.setSystemTime(NOW + 45_000);
+    expect((await w.enter(spent).expect(400)).text).toContain('Send a new one.');
     const res = await w.ask('quinn@example.com').expect(200);
+    expect(res.text).toContain('name="code"');
     expect(res.text).not.toContain('less than a minute ago');
     expect(w.sent).toHaveLength(2);
     await w.enter(w.code()).expect(303);
+  });
+
+  it('does not promise a new code that the link has no time for', async () => {
+    const w = world();
+    await link(w, quiet);
+    vi.setSystemTime(NOW + 10 * MINUTE - 30_000);
+    await w.ask('quinn@example.com').expect(200);
+    const spent = w.code();
+    for (let i = 0; i < 4; i++) await w.enter(wrong(spent)).expect(400);
+    for (const res of [await w.enter(wrong(spent)), await w.ask('quinn@example.com')]) {
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('This link has expired');
+    }
+    expect(w.sent).toHaveLength(1);
+  });
+
+  it.each([
+    [2 * MINUTE, '2 minutes'],
+    [MINUTE, '1 minute'],
+    [MINUTE - 1, 'less than a minute'],
+    [5_000, 'less than a minute'],
+  ])('never promises more time than the link has (%i ms)', async (left, words) => {
+    const w = world();
+    await link(w, quiet);
+    vi.setSystemTime(NOW + 10 * MINUTE - left);
+    const { text } = await w.ask('quinn@example.com').expect(200);
+    expect(text).toContain(`It expires in ${words}.`);
+    expect(text.includes('Out of time?')).toBe(left < MINUTE);
+    for (const part of [w.sent[0]!.text, w.sent[0]!.html]) {
+      expect(part).toContain(`Expires in ${words}`);
+    }
   });
 
   it('counts every try when codes arrive together', async () => {

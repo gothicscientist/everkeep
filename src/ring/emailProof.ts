@@ -18,7 +18,7 @@ import type { EmailTransport } from '../email/ses.js';
 import { renderLinkCodeEmail } from '../email/templates.js';
 import type { Logger } from '../log.js';
 import { createRateLimit } from '../rateLimit.js';
-import type { PendingLink, PendingLinkStore } from '../store/types.js';
+import type { EmailProof, PendingLink, PendingLinkStore } from '../store/types.js';
 import { LINK_VALID_MS } from './nonce.js';
 
 const MAX_SENDS_PER_LINK = 5;
@@ -36,16 +36,27 @@ export interface EmailProofOptions {
   now: () => number;
 }
 
+/** No tries left. `wait` is the number of seconds until a new code can be sent. */
+export type CodeSpent = { status: 'code_spent'; email: string; wait: number };
+
+/** Nothing more can be done in the time this link has left. */
+export type LinkOver = { status: 'expired' };
+
 export type CodeRequest =
+  | CodeSpent
+  | LinkOver
   | { status: 'invalid_email' }
   | { status: 'too_many' }
   | { status: 'send_failed'; email: string }
+  /** `minutes` is 0 when less than one is left. */
   | { status: 'code_sent'; email: string; minutes: number; again: boolean };
 
 export type CodeCheck =
   | { status: 'proven' }
   | { status: 'none' }
-  | { status: 'code_wrong'; email: string; spent: boolean };
+  | CodeSpent
+  | LinkOver
+  | { status: 'code_wrong'; email: string };
 
 export function createEmailProof(options: EmailProofOptions) {
   const { pendingLinks, cipher, transport, logger, now } = options;
@@ -58,6 +69,12 @@ export function createEmailProof(options: EmailProofOptions) {
       .digest();
   const emailOf = (link: PendingLink) =>
     link.emailProof && cipher.open(link.emailProof.sealedEmail, context(link.accountId));
+
+  function spent(proof: EmailProof, email: string): CodeSpent | LinkOver {
+    const ready = proof.sentAt + RESEND_COOLDOWN_MS;
+    if (Math.max(ready, now()) >= proof.expiresAt) return { status: 'expired' };
+    return { status: 'code_spent', email, wait: Math.max(0, Math.ceil((ready - now()) / 1000)) };
+  }
 
   return {
     /** Without a way to send a code, there is no point in asking for an email. */
@@ -80,12 +97,16 @@ export function createEmailProof(options: EmailProofOptions) {
       const { accountId, sealedTokens } = link;
       const at = now();
       const expiresAt = Number(time) + LINK_VALID_MS;
-      const minutes = Math.max(1, Math.floor((expiresAt - at) / 60_000));
+      const minutes = Math.floor((expiresAt - at) / 60_000);
       const last = link.emailProof;
-      // A code with no tries left is no use, so its replacement need not wait.
-      const usable = last !== undefined && last.attempts < MAX_VERIFY_ATTEMPTS;
-      if (usable && at - last.sentAt < RESEND_COOLDOWN_MS && emailOf(link) === email) {
-        return { result: { status: 'code_sent', email, minutes, again: true } };
+      if (last && at - last.sentAt < RESEND_COOLDOWN_MS && emailOf(link) === email) {
+        // Do not ask for a code that has no tries left.
+        return {
+          result:
+            last.attempts < MAX_VERIFY_ATTEMPTS
+              ? { status: 'code_sent', email, minutes, again: true }
+              : spent(last, email),
+        };
       }
       const sends = (last?.sends ?? 0) + 1;
       if (sends > MAX_SENDS_PER_LINK || !allowAddress(email, at)) {
@@ -133,11 +154,11 @@ export function createEmailProof(options: EmailProofOptions) {
       if (!proof || email === undefined) return { status: 'none' };
       if (proof.proven) return { status: 'proven' };
       if (proof.attempts >= MAX_VERIFY_ATTEMPTS || now() >= proof.expiresAt) {
-        return { status: 'code_wrong', email, spent: true };
+        return spent(proof, email);
       }
       // A slip that cannot be a code does not use up a try.
       const code = typeof rawCode === 'string' ? rawCode.replace(/[\s-]+/g, '') : '';
-      if (!/^\d{6}$/.test(code)) return { status: 'code_wrong', email, spent: false };
+      if (!/^\d{6}$/.test(code)) return { status: 'code_wrong', email };
 
       const right = timingSafeEqual(
         hash(link.accountId, email, code),
@@ -151,9 +172,8 @@ export function createEmailProof(options: EmailProofOptions) {
       });
       // Ring sent a newer token meanwhile, which starts without a proof.
       if (!saved) return { status: 'none' };
-      return right
-        ? { status: 'proven' }
-        : { status: 'code_wrong', email, spent: attempts >= MAX_VERIFY_ATTEMPTS };
+      if (right) return { status: 'proven' };
+      return attempts < MAX_VERIFY_ATTEMPTS ? { status: 'code_wrong', email } : spent(proof, email);
     },
   };
 }

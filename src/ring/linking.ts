@@ -26,7 +26,7 @@ export type LinkResult =
   | { status: 'busy' }
   /** Ring shares no email. Ask the customer, if `canSend` a code to prove it. */
   | { status: 'email_needed'; canSend: boolean }
-  | { status: 'code_wrong'; email: string; spent: boolean }
+  | { status: 'code_wrong'; email: string }
   | CodeRequest;
 
 export interface LinkingOptions {
@@ -147,7 +147,7 @@ export function createRingLinking(options: LinkingOptions) {
         if (checked.status === 'none') {
           return { status: 'email_needed', canSend: emailProof.available };
         }
-        if (checked.status === 'code_wrong') return checked;
+        if (checked.status !== 'proven') return checked;
         const proven = await reread(link.accountId);
         return proven ? finish(watch, proven, nonce, time) : { status: 'not_found' };
       });
