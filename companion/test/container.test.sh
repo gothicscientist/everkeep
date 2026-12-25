@@ -29,7 +29,8 @@ wait_for() { # what, then the command that has to succeed
   done
   fail "$what"
 }
-logged() { docker logs everkeep 2>&1 | grep -qF "$1"; }
+# Not grep -q: it stops reading early, and "pipefail" then counts that as a failure.
+logged() { docker logs everkeep 2>&1 | grep -F "$1" >/dev/null; }
 everkeep() { docker exec everkeep node dist/companion/main.js "$@"; }
 asked() { grep -c "$1" "$tmp/server/requests.txt" || true; }
 
@@ -87,7 +88,7 @@ for set in CapPrm CapEff; do
 done
 
 echo "--- Status, restart and a new container keep the connection"
-everkeep status | grep -qF "Saving new clips in /clips" || fail "No status"
+everkeep status | grep -F "Saving new clips in /clips" >/dev/null || fail "No status"
 docker restart --time 10 everkeep >/dev/null
 wait_for "Not saving after a restart" everkeep status
 start "$home"
@@ -101,7 +102,7 @@ docker stop --time 10 everkeep >/dev/null
 echo "--- Forgets the connection when asked"
 docker start everkeep >/dev/null
 wait_for "Not running again" everkeep status
-everkeep unpair | grep -qF "off your Everkeep page" || fail "Not taken off the page"
+everkeep unpair | grep -F "off your Everkeep page" >/dev/null || fail "Not taken off the page"
 [ ! -e "$home/config/companion.json" ] || fail "The sign-in is still there"
 [ -f "$clip" ] || fail "The clip is gone"
 
