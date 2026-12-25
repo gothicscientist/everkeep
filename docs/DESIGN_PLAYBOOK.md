@@ -150,8 +150,8 @@ There is no free trial, so a new customer has already paid when they first open 
 | State | The card says | Next step |
 |---|---|---|
 | No plan | Start your plan | **How to start** opens Your cameras: numbered steps, then **Check my plan** |
-| Ring did not answer about the plan | The count stays. Plan not confirmed | **Check again** |
-| No plan, and every camera encrypted | No camera to save. No price and no steps to pay | **Review cameras** |
+| Ring did not answer about the plan | The count stays. Plan not confirmed. If you already paid, do not pay again | **Check again** |
+| Every camera encrypted, with or without a plan | No camera to save. Without a plan: no price and no steps to pay | **Review cameras** |
 | Drive not connected | One step left | **Connect Google Drive** |
 | Connected, nothing yet | Ready for your first clip | Press the doorbell or walk past a camera |
 | First clip copying | Your first clip is on its way | None. Nothing to do |
@@ -166,7 +166,7 @@ There is no free trial, so a new customer has already paid when they first open 
 
 1. **One next step per state.** One gold button at most. When there is nothing to do, show no button.
 2. **Fix the first broken link first.** Check in this order: Ring, plan, cameras, Drive. Name one problem, not four. One exception: when no camera can be saved, say that before the plan.
-3. **Say "saving" only when all four work.** A live light over a broken link is the worst thing we can show.
+3. **Say "saving" only when all four work.** A live light over a broken link is the worst thing we can show. All four must work in the same Ring account, and a confirmed plan alone never promises saving.
 4. **Trouble never hides what they own.** The count stays on the card.
 5. **Words before a zero.** "Ready for your first clip" beats "0 clips kept". Hide numbers that are still zero.
 6. **Celebrate the first clip once.** The sky lights up only when an open page sees the count go from none to one. A reload shows the same words, still. With "reduce motion" on, only the words change.

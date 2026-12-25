@@ -17,9 +17,11 @@ Ring takes the payment, there is no trial, and customers pay from day one. So th
 | Plan ended | What they still own was a footnote, or missing | "Your 5 saved clips stay where they are." comes first, then three steps |
 | Payment problem | Not mentioned | "If a payment failed or your Ring subscription ended, fix that in the Ring app first." |
 | Active again | "Your plan is active.", and the way on was far below | Says that new clips are saved from now on, with **Go to Clips** beside it |
-| Ring did not answer | Clips still said "No active plan" and "Start your plan", even to someone who had paid | "Plan not confirmed" on every page, "If you already paid, do not pay again.", and **Check again** |
+| Ring did not answer | Clips still said "No active plan" and "Start your plan", even to someone who had paid | "Plan not confirmed" on every page, "If you already paid, do not pay again.", and **Check again**. No promise that saving starts once Ring confirms |
 | Every camera encrypted | The price and the steps to pay, before saying that no camera can be saved | "No camera to save" first, with no price. Then **Review cameras** |
 | Two Ring accounts, no plan | The same panel twice, with no names | One panel that names the cameras of each account |
+| Two Ring accounts, one just paid | The active plan spoke for both: the new cameras were "Not in your plan" | Each account has its own plan line. The unconfirmed one keeps **Check again** |
+| Two Ring accounts, same camera names | No way to tell them apart | A number and the day each was linked |
 | Monthly email, two cameras offline overnight | "This outage continued", without saying which camera | Every line names its camera |
 
 Not changed, because they already had one clear next step: connecting Drive, waiting for the first clip, first clip saved.
@@ -52,9 +54,15 @@ Not changed, because they already had one clear next step: connecting Drive, wai
 
 ![Your cameras, Clips, Settings and Setup, all saying that the plan is not confirmed, each with one Check again button](png/6-no-answer.png)
 
-## Every camera encrypted, no plan
+## Every camera encrypted
 
-![Your cameras, Clips, Settings and Setup, all saying first that no camera can be saved](png/7-encrypted.png)
+![Your cameras, Clips, Settings and Setup without a plan, and Setup with an active plan, all saying first that no camera can be saved](png/7-encrypted.png)
+
+## Two Ring accounts, one of them unconfirmed
+
+![Your cameras, Clips, Settings and Setup, each naming the Ring account whose plan is not confirmed, and Settings for two accounts with the same camera names](png/9-one-of-two.png)
+
+`test/planScreens.test.ts` opens all of these pages in every mix of plan (active, not confirmed, none, ended), Google Drive and encryption, with one Ring account and with two.
 
 ## Two Ring accounts, and the monthly email
 

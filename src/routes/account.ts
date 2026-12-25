@@ -14,9 +14,11 @@ import type { RingConnection, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { allEncrypted, GOOGLE_STORAGE } from '../ui/nextStep.js';
 import {
+  checkButton,
   checkedNotice,
   clipsStay,
   NEW_HERE,
+  offerFor,
   planLater,
   planSteps,
   planUnknown,
@@ -30,7 +32,9 @@ import {
   motionOffNotice,
   noCameras,
   OFFLINE_MEANS,
+  THESE_ENCRYPTED,
 } from '../ui/ringSettings.js';
+import { accountLabels, planState } from './accountState.js';
 
 export interface AccountRouterDeps {
   sessions: Sessions;
@@ -111,6 +115,8 @@ function cameraLine(
   signedOut: boolean,
   /** Ring answered just now. */
   answered: boolean,
+  /** Ring said just now what is in the plan. */
+  planAnswered: boolean,
 ): string {
   const missed = camera.missed === 1 ? '1 event was' : `${camera.missed} events were`;
   const status =
@@ -121,7 +127,13 @@ function cameraLine(
         : planMode === 'unknown'
           ? ''
           : !camera.inPlan
-            ? `${planMode === 'none' ? 'Not saved.' : 'Not in your Everkeep plan, so it is not being saved.'}${
+            ? `${
+                planMode === 'none'
+                  ? 'Not saved.'
+                  : planAnswered
+                    ? 'Not in your Everkeep plan, so it is not being saved.'
+                    : 'Not in your plan when Ring last answered.'
+              }${
                 camera.missed ? ` ${missed} not saved in the past 7 days.` : ''
               }`
             : camera.encrypted === false
@@ -204,7 +216,7 @@ export function accountRouter(deps: AccountRouterDeps): Router {
       const html = `<h2>Google Drive</h2>${full ? label : ''}${
         full
           ? `<p>Full. Free up space today and the waiting clips are saved.</p>
-<div><a class="btn gold" href="${GOOGLE_STORAGE}"><span>See what fills it</span></a></div>`
+<div><a class="btn ${next ? 'gold' : 'soft'}" href="${GOOGLE_STORAGE}"><span>See what fills it</span></a></div>`
           : '<p>Connected. Clips are saved in a folder called Everkeep.</p>'
       }${disconnectForm(accountId)}`;
       return { html, todo: full, isNew: false };
@@ -289,7 +301,8 @@ ${timeZoneSelect(savedZone)}
     const covered = cameras.filter((camera) => camera.inPlan && camera.encrypted === false).length;
     const total = cameras.filter((camera) => camera.inPlan || camera.isCamera).length;
     // Without a confirmed active plan, the panel above (or the signed-out banner) says what to do.
-    const canAdd = planMode === 'active' && cameras.some(isWorthAdding);
+    // While Ring is silent, a camera may be in the plan by now: say nothing about paying for it.
+    const canAdd = planMode === 'active' && planAnswered && cameras.some(isWorthAdding);
     const paidButUnsavable =
       planMode === 'active' && cameras.some((camera) => camera.inPlan && camera.encrypted);
     // Before a plan, every camera that could be in it counts.
@@ -313,7 +326,7 @@ ${timeZoneSelect(savedZone)}
     const html = [
       old ? `<p>Ring is not answering. This is from ${old.date}, ${old.time}.</p>` : '',
       planLine,
-      `<ul>${cameras.map((camera) => cameraLine(camera, accountId, planMode, signedOut, answered)).join('')}</ul>`,
+      `<ul>${cameras.map((camera) => cameraLine(camera, accountId, planMode, signedOut, answered, planAnswered)).join('')}</ul>`,
       !signedOut && answered && cameras.some((camera) => camera.online === false)
         ? `<p>${OFFLINE_MEANS}</p>`
         : '',
@@ -341,19 +354,13 @@ ${timeZoneSelect(savedZone)}
     return { html, ...facts, savable: covered > 0, working };
   }
 
-  /** Which Ring account a panel is about: the customer knows it by its cameras. */
-  const accountName = (names: string[]) =>
-    names.length > 0
-      ? `Ring account with ${escapeHtml(new Intl.ListFormat('en-US').format(names))}`
-      : 'Ring account with no cameras listed';
-
   /**
    * The first thing to do: nothing is saved before it is done. One panel for all Ring accounts
    * that need the same, because the steps are the same.
    */
   function planPanel(
     kind: 'unknown' | 'ended' | 'new',
-    accounts: { until?: number; names: string[]; encrypted: boolean; kept: number }[],
+    accounts: { until?: number; label: string; encrypted: boolean; kept: number }[],
     timeZone: string,
     checked: boolean,
     /** There are more Ring accounts, so this must say which it is about. */
@@ -368,17 +375,17 @@ ${timeZoneSelect(savedZone)}
     const whose = !several
       ? ''
       : alone
-        ? `<p class="sub">For the ${accountName(accounts[0]!.names)}.</p>`
+        ? `<p class="sub">For the ${escapeHtml(accounts[0]!.label)}.</p>`
         : `<p class="sub">Each Ring account has its own plan:</p><ul>${accounts
             .map(
-              ({ names, until }) =>
-                `<li>${accountName(names)}${until === undefined ? '' : `: ended ${endOf(until)}`}</li>`,
+              ({ label, until }) =>
+                `<li>${escapeHtml(label)}${until === undefined ? '' : `: ended ${endOf(until)}`}</li>`,
             )
             .join('')}</ul>`;
     const open = `<div class="panel${first ? ' todo' : ''}">`;
     if (kind === 'unknown') {
       return `${open}<h2>${alone ? 'Your plan is' : 'Your plans are'} not confirmed</h2>
-${whose}${planUnknown('/ring/linked', ended, !accounts.every(({ encrypted }) => encrypted), first)}</div>`;
+${whose}${planUnknown({ page: '/ring/linked', ended, offer: offerFor(accounts), encrypted: accounts.every(({ encrypted }) => encrypted), first })}</div>`;
     }
     const kept = accounts.reduce((sum, account) => sum + account.kept, 0);
     const why =
@@ -412,7 +419,9 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
     let signedOut = false;
     // The page says that something is wrong. The tour must not say "Saved" over that.
     let trouble = connections.length === 0;
-    let answer: PlanAnswer = 'active';
+    const answers: PlanAnswer[] = [];
+    // Two Ring accounts can both need Google Drive. Only the first is the next thing to do.
+    let marked = false;
     let paidUntil: number | undefined;
     const several = connections.length > 1;
     const unpaid = { unknown: [], ended: [], new: [] } as Record<
@@ -420,23 +429,39 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
       Parameters<typeof planPanel>[1]
     >;
     const sections = [];
+    const read = [];
     for (const connection of connections) {
-      const cameras = await cameraSection(connection.accountId, timeZone);
-      const inactive = !cameras.signedOut && !cameras.planActive;
-      const unknown = inactive && cameras.plan === 'no_answer';
+      read.push({ connection, cameras: await cameraSection(connection.accountId, timeZone) });
+    }
+    const labels = accountLabels(
+      read.map(({ connection: { accountId, linkedAt }, cameras: { names } }) => ({
+        accountId,
+        linkedAt,
+        names,
+      })),
+      timeZone,
+    );
+    for (const { connection, cameras } of read) {
+      const label = labels.get(connection.accountId)!;
+      const plan = planState({
+        ...cameras,
+        answered: deps.coverage.isPlanCurrent(connection.accountId),
+        now: now(),
+      });
+      const unknown = plan === 'unknown';
       // No plan could save these, so the cameras come first and nothing asks for money.
-      const blocked = inactive && !unknown && cameras.encrypted;
-      const needsPlan = inactive && !blocked;
+      const blocked = plan === 'blocked';
+      const needsPlan = plan === 'unknown' || plan === 'new' || plan === 'ended';
       if (needsPlan) {
-        const kind = unknown ? 'unknown' : cameras.until === undefined ? 'new' : 'ended';
-        const { until, names, encrypted } = cameras;
+        const kind = plan;
+        const { until, encrypted } = cameras;
         const { kept } =
           kind === 'ended'
             ? await deps.stores.archive.counts([connection.accountId], 0)
             : { kept: 0 };
-        unpaid[kind].push({ until, names, encrypted, kept });
+        unpaid[kind].push({ until, label, encrypted, kept });
       }
-      sections.push({ connection, cameras, unknown, blocked, needsPlan });
+      sections.push({ connection, cameras, label, unknown, blocked, needsPlan });
     }
     // What needs the customer comes first and stands alone. One thing at a time is marked.
     for (const kind of ['unknown', 'ended', 'new'] as const) {
@@ -445,17 +470,21 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
       }
     }
     const showedPlanPanel = panels.length > 0;
-    for (const { connection, cameras, unknown, blocked, needsPlan } of sections) {
+    for (const { connection, cameras, label, unknown, blocked, needsPlan } of sections) {
       signedOut ||= cameras.signedOut;
       const noSavableCamera =
         blocked || (!cameras.signedOut && cameras.planActive && !cameras.savable);
+      const next: boolean = !showedPlanPanel && !cameras.signedOut && !marked;
       const drive = await driveSection(
         connection.accountId,
         user.timeZone,
-        !showedPlanPanel && !cameras.signedOut && !noSavableCamera,
+        next && !noSavableCamera,
         needsPlan && !unknown,
-        several ? `<p class="sub">For the ${accountName(cameras.names)}.</p>` : '',
+        several ? `<p class="sub">For the ${escapeHtml(label)}.</p>` : '',
       );
+      const todo: string = next && (noSavableCamera || drive.todo) ? ' todo' : '';
+      marked ||= todo !== '';
+      const whose = several ? `<p class="sub"><strong>${escapeHtml(label)}</strong></p>` : '';
       const computer = (await deps.companionSection?.(connection, timeZone)) ?? '';
       planOpen ||= unknown;
       toStart ||= needsPlan && cameras.until === undefined;
@@ -469,11 +498,12 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
         (cameras.until !== undefined && !cameras.planActive) || // the plan ended
         (drive.todo && !drive.isNew); // full, or signed out
       ready &&= cameras.planActive && !drive.todo && !noSavableCamera && !cameras.signedOut;
-      if (cameras.plan !== 'active') answer = cameras.plan;
+      answers.push(cameras.plan);
       paidUntil = cameras.until;
-      if (blocked || (noSavableCamera && drive.isNew)) {
-        const lead = blocked
-          ? `<h2>No camera to save</h2><p>${ALL_ENCRYPTED} You can keep it on, or change it in the Ring app.</p>`
+      const noneReadable = noSavableCamera && cameras.encrypted;
+      if (noneReadable || (noSavableCamera && drive.isNew)) {
+        const lead = noneReadable
+          ? `<h2>No camera to save</h2><p>${several ? THESE_ENCRYPTED : ALL_ENCRYPTED} You can keep it on, or change it in the Ring app.</p>`
           : '';
         const later = blocked
           ? planLater(
@@ -481,17 +511,17 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
             )
           : '';
         panels.push(
-          `<div class="panel${showedPlanPanel ? '' : ' todo'}">${lead}${cameras.html}${later}${drive.todo ? '' : drive.html}${computer}</div>`,
+          `<div class="panel${todo}">${lead}${whose}${cameras.html}${later}${drive.todo ? '' : drive.html}${computer}</div>`,
         );
         if (drive.todo) panels.push(`<div class="panel">${drive.html}</div>`);
       } else {
         if (drive.todo) {
           panels.push(
-            `<div class="panel${showedPlanPanel || cameras.signedOut ? '' : ' todo'}">${drive.html}</div>`,
+            `<div class="panel${todo}">${drive.html}</div>`,
           );
         }
         panels.push(
-          `<div class="panel">${cameras.html}${drive.todo ? '' : drive.html}${computer}</div>`,
+          `<div class="panel${drive.todo ? '' : todo}">${whose}${cameras.html}${drive.todo ? '' : drive.html}${computer}</div>`,
         );
       }
     }
@@ -519,6 +549,12 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
         : '';
     // Someone who just paid sees that it worked, and where the clips will be.
     const goToClips = ready && !signedOut;
+    // One silent answer leaves the whole check open. Different answers are never told as one.
+    const answer = answers.includes('no_answer')
+      ? 'no_answer'
+      : answers.every((one) => one === answers[0])
+        ? (answers[0] ?? 'active')
+        : 'mixed';
     const showChecked = checked && !signedOut && !showedPlanPanel;
     const clipsButton = '<div class="act"><a class="btn" href="/clips"><span>Go to Clips</span></a></div>\n';
     send(
@@ -526,7 +562,8 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
       200,
       ['Your cameras', 'One step left', 'Two steps left'][left]!,
       `${signedOut ? RING_SIGNED_OUT : ''}
-${showChecked ? checkedNotice(answer, goToClips && !trouble) : ''}
+${showChecked ? checkedNotice(answer, goToClips && !trouble, answers.length) : ''}
+${showChecked && answer === 'no_answer' ? checkButton('/ring/linked', true, 'soft') : ''}
 ${showChecked && goToClips ? clipsButton : ''}
 ${done}
 ${panels.join('')}

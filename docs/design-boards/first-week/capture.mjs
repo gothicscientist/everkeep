@@ -132,6 +132,26 @@ async function encrypted(path) {
   return { ...house, path };
 }
 
+/** Plan, Google Drive and cameras work for one Ring account. The other just paid, but Ring does not answer. */
+async function twoAccounts(path, names = ['Barn', 'Gate']) {
+  const house = await connected();
+  const second = { accountId: 'ava1.ring.account.second', email: customer.email };
+  now += 26 * 60 * MINUTE;
+  await link(house.ctx, second, 'code-2');
+  house.ctx.fake.setDevices(second.accountId, names.map((name, index) => ({ id: `second-${index}`, name })));
+  await house.ctx.maintain();
+  house.ctx.fake.silencePlan(second.accountId);
+  await request(house.ctx.app).get('/ring/linked?checked=1').set('Cookie', house.cookie).expect(200);
+  return { ...house, path };
+}
+/** The plan is active, and video encryption is on for every camera. */
+async function paidEncrypted(path) {
+  const house = await linked();
+  house.ctx.fake.setDevices(customer.accountId, CAMERAS.map((camera) => ({ ...camera, encrypted: true })));
+  await house.ctx.maintain();
+  return { ...house, path };
+}
+
 const letter = { emailsUrl: `${ORIGIN}/settings/emails`, stopUrl: `${ORIGIN}/alerts/unsubscribe`, companyName: 'Company name', postalAddress: 'Postal address' };
 const email = ({ html }) => ({
   ctx: { app: (_req, res) => res.setHeader('content-type', 'text/html').end(html) }, cookie: '', path: '/',
@@ -313,6 +333,16 @@ const scenes = {
     await house.ctx.maintain();
     return { ...house, path: '/ring/linked' };
   },
+  // One of two Ring accounts is paid. What is true for it says nothing about the other.
+  '52-one-of-two-settings': () => twoAccounts('/settings'),
+  '53-one-of-two-clips': () => twoAccounts('/clips'),
+  '54-one-of-two-setup': () => twoAccounts('/onboarding'),
+  '55-one-of-two-cameras': () => twoAccounts('/ring/linked'),
+  '56-same-names': () => twoAccounts('/settings', CAMERAS.map(({ name }) => name)),
+  // Paid, but every camera is encrypted.
+  '57-paid-encrypted-setup': () => paidEncrypted('/onboarding'),
+  '58-paid-encrypted-cameras': () => paidEncrypted('/ring/linked?checked=1'),
+  '59-paid-encrypted-settings': () => paidEncrypted('/settings'),
   // The first-clip email. The template is real; the values are samples.
   '41-email-first-clip': async () =>
     email(renderFirstClipSavedEmail({ ...letter, camera: 'Front Door', timeText: 'Dec 1, 2026, 9:12 AM', openUrl: `${ORIGIN}/clips` })),

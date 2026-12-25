@@ -21,10 +21,10 @@ import type {
   Stores,
 } from '../store/types.js';
 import { dateAndTime, intersect, timeRanges } from '../time.js';
-import { allEncrypted, isPaid, nextStep } from '../ui/nextStep.js';
+import { isPaid, nextStep } from '../ui/nextStep.js';
 import { auroraBannerSvg } from '../ui/pine.js';
 import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
-import { readLiveStatus } from './ui.js';
+import { type AccountState, type PlanState, readAccounts } from './accountState.js';
 
 export interface ArchiveRouterDeps {
   sessions: Sessions;
@@ -451,19 +451,14 @@ ${active}
       return;
     }
 
-    const liveStatus = await readLiveStatus(
-      { stores, drive: deps.drive, pc: deps.pc },
-      accountIds,
-      now(),
-    );
+    const accounts = await readAccounts(deps, connections, timeZone, now());
     const billing = new Map(
       await Promise.all(
         accountIds.map(async (id) => [id, await stores.billing.get(id)] as const),
       ),
     );
-    const present = cameras.filter((camera) => !camera.removedAt);
     const paid = (camera: CameraRecord) => isPaid(camera, billing.get(camera.accountId), now());
-    const savable = present.filter((camera) => camera.encrypted !== true && paid(camera));
+    const savable = accounts.flatMap((account) => account.savable);
     const current = (accountId: string) => deps.coverage.isCurrent(accountId) && !signedOut.has(accountId);
     const offline = savable.filter(
       (camera) => camera.online === false && !signedOut.has(camera.accountId),
@@ -548,38 +543,98 @@ ${active}
     const lastClip = lastKept?.clip;
     const lastFile = lastClip?.saved?.fileIds[0];
     const lastSeen = lastClip && dateAndTime(lastClip.eventTime, timeZone);
-    const step = nextStep({
-      ...liveStatus,
-      planUnknown: !accountIds.every((id) => deps.coverage.isPlanCurrent(id)),
-      planEnded:
-        !liveStatus.planActive && liveStatus.paidThrough !== undefined
-          ? dateAndTime(liveStatus.paidThrough, timeZone).date
-          : undefined,
-      ringSignedOut: connections.some(({ status }) => status === 'needs_relink'),
-      nothingToSave: savable.length === 0,
-      allEncrypted: allEncrypted(present),
-      noCameras: present.length === 0,
-      allOffline: offline.length > 0 && offline.length === savable.length,
-      offlineUnsure: offlineBefore.length > 0,
-      last: lastClip &&
-        lastSeen && {
-          label: `${cameras.find(({ deviceId }) => deviceId === lastClip.deviceId)?.name ?? lastClip.deviceName ?? 'Camera'}, ${lastSeen.date}, ${lastSeen.time}`,
-          url: lastFile && driveUrl(lastFile),
-          recent: lastClip.eventTime > now() - DAY_MS,
-          newest: latest?.clip?.id === lastClip.id,
-        },
-    });
+    const last = lastClip &&
+      lastSeen && {
+        label: `${cameras.find(({ deviceId }) => deviceId === lastClip.deviceId)?.name ?? lastClip.deviceName ?? 'Camera'}, ${lastSeen.date}, ${lastSeen.time}`,
+        url: lastFile && driveUrl(lastFile),
+        recent: lastClip.eventTime > now() - DAY_MS,
+        newest: latest?.clip?.id === lastClip.id,
+      };
+    const waiting = new Map(
+      await Promise.all(
+        accountIds.map(
+          async (id) =>
+            [id, (await stores.archive.counts([id], now() - RING_KEEPS_MS)).copying] as const,
+        ),
+      ),
+    );
+    const several = accounts.length > 1;
+    /** What is true for one Ring account. `copying` can add up those that need the same. */
+    const stepFor = (account: AccountState | undefined, copying: number) => {
+      const isOffline = (camera: { deviceId: string }) =>
+        offline.some(({ deviceId }) => deviceId === camera.deviceId);
+      return nextStep({
+        live: account?.plan === 'active' && account.place.ready,
+        driveStatus: account?.place.driveStatus ?? 'none',
+        driveFull: account?.place.driveFull ?? false,
+        planActive: account?.plan === 'active',
+        planUnknown: account?.plan === 'unknown',
+        planEnded:
+          account?.until !== undefined && account.plan !== 'active'
+            ? dateAndTime(account.until, timeZone).date
+            : undefined,
+        ringSignedOut: account?.plan === 'signed_out',
+        nothingToSave: !account || account.savable.length === 0,
+        allEncrypted: account?.encrypted,
+        several,
+        noCameras: !account || account.cameras.length === 0,
+        allOffline: !!account && account.savable.length > 0 && account.savable.every(isOffline),
+        offlineUnsure: !!account && !deps.coverage.isCurrent(account.accountId),
+        kept: counts.kept,
+        copying,
+        last,
+      });
+    };
+    const each = accounts.map((account) => ({
+      account,
+      step: stepFor(account, waiting.get(account.accountId)!),
+    }));
+    // Saving works if it works for one Ring account. Otherwise the first thing to do leads.
+    const order: PlanState[] = ['signed_out', 'unknown', 'active', 'ended', 'new', 'blocked'];
+    const rank = ({ account, step }: (typeof each)[number]) =>
+      order.indexOf(account.plan) * 2 + (step.action ? 0 : 1);
+    const leader =
+      each.find(({ account }) => account.plan === 'signed_out') ??
+      each.find(({ step }) => step.live) ??
+      [...each].sort((a, b) => rank(a) - rank(b))[0];
+    const about = each
+      .filter(({ account, step }) =>
+        leader?.step.live
+          ? step.live
+          : account.plan === leader?.account.plan && step.status === leader.step.status,
+      )
+      .map(({ account }) => account);
+    const copying = about.reduce((sum, { accountId }) => sum + waiting.get(accountId)!, 0);
+    const step = stepFor(leader?.account, copying);
+    if (!step.live && about.length < accounts.length) {
+      const whose = `For the ${about.map(({ label }) => label).join(' and the ')}.`;
+      step.detail = step.detail ? `${whose} ${step.detail}` : whose;
+    }
+    // "Saving new clips" is about one Ring account. Never let it hide what stops another one.
+    const othersHtml = step.live
+      ? each
+          .filter(
+            ({ account, step: other }) =>
+              !other.live && other.action && ['unknown', 'active'].includes(account.plan),
+          )
+          .map(
+            ({ account, step: other }) =>
+              `<aside class="notice warn"><strong>${escapeHtml(`${other.status}: ${account.label}`)}</strong><p>${escapeHtml(other.detail ?? '')}</p><p><a href="${escapeHtml(other.action!.href)}">${escapeHtml(other.action!.label)}</a></p></aside>`,
+          )
+          .join('')
+      : '';
     const statusPill = `<span class="pill ${step.live ? 'live' : 'warn'}"><span class="beat" aria-hidden="true"></span><span>${escapeHtml(step.status)}</span></span>`;
 
+    const places = about.map(({ place }) => place);
     const destPills = [
-      liveStatus.driveStatus !== 'active'
-        ? ''
-        : !liveStatus.driveFull
+      places.some(({ driveFull }) => driveFull)
+        ? step.live
+          ? '<span class="pill"><span class="tick gap" aria-hidden="true">!</span>Google Drive is full</span>'
+          : ''
+        : places.some(({ driveStatus }) => driveStatus === 'active')
           ? '<span class="pill"><span class="tick" aria-hidden="true">✓</span>Google Drive</span>'
-          : liveStatus.live
-            ? '<span class="pill"><span class="tick gap" aria-hidden="true">!</span>Google Drive is full</span>'
-            : '',
-      deps.pc && liveStatus.pcPaired > 0
+          : '',
+      places.some(({ pcPaired }) => pcPaired > 0)
         ? '<span class="pill"><span class="tick" aria-hidden="true">✓</span>PC or NAS</span>'
         : '',
     ]
@@ -588,20 +643,29 @@ ${active}
 
     // Conditional uncovered-camera nudge (only when saving works, never for encrypted/unknown devices,
     // and not in the way of someone who is looking for a clip).
-    const uncoveredCameras = step.live && !filtered
-      ? present
-          .filter((camera) => camera.isCamera && camera.encrypted === false && !paid(camera))
-          .map((camera) => camera.name)
+    // While Ring is silent about a plan, its cameras may be paid for by now.
+    const known = accounts.filter(
+      ({ accountId, plan }) => plan !== 'signed_out' && deps.coverage.isPlanCurrent(accountId),
+    );
+    const uncovered = step.live && !filtered
+      ? known.flatMap((account) =>
+          account.cameras
+            .filter((camera) => camera.isCamera && camera.encrypted === false && !paid(camera))
+            .map((camera) => ({ name: camera.name, plan: account.plan })),
+        )
       : [];
+    const uncoveredCameras = uncovered.map(({ name }) => name);
+    // A plan that never started is not in Ring My Apps. The next page says where it is.
+    const where = uncovered.every(({ plan }) => plan === 'active') ? ' in Ring My Apps' : '';
     const nudgeHtml =
       uncoveredCameras.length > 0
         ? `<aside class="nudge" data-coverage-nudge data-coverage-key="${escapeHtml(uncoveredCameras.join(','))}">
   <div class="stack-sm">
     <strong>${uncoveredCameras.length} ${uncoveredCameras.length === 1 ? 'camera is' : 'cameras are'} not backed up yet</strong>
-    <p class="sub">${escapeHtml(uncoveredCameras.join(', '))} · $2.99 ${uncoveredCameras.length === 1 ? '' : 'each '}per month in Ring My Apps.</p>
+    <p class="sub">${escapeHtml(uncoveredCameras.join(', '))} · $2.99 ${uncoveredCameras.length === 1 ? '' : 'each '}per month${where}.</p>
   </div>
   <div class="row">
-    <a class="btn gold" href="/ring/linked"><span>Review cameras</span></a>
+    <a class="btn ${step.action ? 'soft' : 'gold'}" href="/ring/linked"><span>Review cameras</span></a>
     <button class="btn soft" type="button" data-dismiss-nudge><span>Dismiss</span></button>
   </div>
 </aside>`
@@ -613,11 +677,11 @@ ${active}
     const words = step.headline
       ? `<p class="headline">${escapeHtml(step.headline)}</p>`
       : `<div class="num">${number(counts.kept)}</div>
-    <p class="what">${counts.kept === 1 ? 'clip' : 'clips'} kept.${step.live && counts.copying ? ` ${number(counts.copying)} not copied yet.` : ''}</p>`;
+    <p class="what">${counts.kept === 1 ? 'clip' : 'clips'} kept.${step.live && copying ? ` ${number(copying)} not copied yet.` : ''}</p>`;
     const action = step.action
       ? `<a class="btn gold" href="${escapeHtml(step.action.href)}"><span>${escapeHtml(step.action.label)}</span></a>`
       : '';
-    const hero = `class="vault m-live${step.live ? ' is-live' : ''}${step.first ? ' m-first' : ''}" data-state="${step.live && liveStatus.copying > 0 ? 'copying' : 'idle'}" data-kept="${counts.kept}">
+    const hero = `class="vault m-live${step.live ? ' is-live' : ''}${step.first ? ' m-first' : ''}" data-state="${step.live && copying > 0 ? 'copying' : 'idle'}" data-kept="${counts.kept}">
   ${auroraBannerSvg(960, 220, 'cl')}
   <div class="pills">${statusPill}${destPills}${older}</div>
   <div>
@@ -627,6 +691,7 @@ ${active}
   </div>
 </section>`;
     const offlineHtml =
+      othersHtml +
       (await offlineNotice(offlineNow, accountIds, timeZone)) + unsureNotice(offlineBefore);
     const notice = `<div data-live-notice${offlineHtml ? '' : ' hidden'}>${offlineHtml}</div>`;
     // An open page swaps these parts, so its version is made from every word in them.

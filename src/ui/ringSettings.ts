@@ -13,6 +13,10 @@ export const OFFLINE_MEANS =
 export const ALL_ENCRYPTED =
   'Everkeep cannot save any of your cameras while video encryption is on.';
 
+/** The same, for one of several Ring accounts. */
+export const THESE_ENCRYPTED =
+  'Everkeep cannot save these cameras while video encryption is on.';
+
 /**
  * Ring shared no camera: why, and how to connect one. `page` is where "Check again" leads.
  * Leave it out where the page already says how to start the plan: those are the same steps.

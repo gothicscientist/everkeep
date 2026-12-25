@@ -3,8 +3,8 @@
  * Every sentence rests on something the server knows. Nothing here guesses.
  */
 import type { BillingRecord, CameraRecord } from '../store/types.js';
-import { PRICE } from './plan.js';
-import { ALL_ENCRYPTED } from './ringSettings.js';
+import { DO_NOT_PAY_AGAIN, ENCRYPTED_BEFORE, PRICE } from './plan.js';
+import { ALL_ENCRYPTED, THESE_ENCRYPTED } from './ringSettings.js';
 
 /** Whether an active Ring subscription pays for this camera. */
 export function isPaid(
@@ -45,6 +45,8 @@ export interface Situation {
   nothingToSave: boolean;
   /** Video encryption is on for every camera. */
   allEncrypted?: boolean;
+  /** The customer has more Ring accounts than this one. */
+  several?: boolean;
   /** Ring shares none, removed them all, or has not told us about any yet. */
   noCameras: boolean;
   /** Every camera that would be saved is offline. */
@@ -102,7 +104,10 @@ function problem(now: Situation): NextStep | undefined {
       live: false,
       status: 'Plan not confirmed',
       headline: 'Check your plan again',
-      detail: 'Ring did not answer. Everkeep saves new clips once Ring confirms your plan.',
+      detail: say(
+        `Ring did not answer. ${DO_NOT_PAY_AGAIN}`,
+        now.allEncrypted ? ENCRYPTED_BEFORE : undefined,
+      ),
       action: { label: 'Check again', href: '/ring/linked?checked=1' },
     };
   }
@@ -113,8 +118,9 @@ function problem(now: Situation): NextStep | undefined {
     detail,
     action: { label: 'Review cameras', href: '/ring/linked' },
   });
+  const encrypted = now.several ? THESE_ENCRYPTED : ALL_ENCRYPTED;
   // Before the plan: paying would save nothing.
-  if (!now.planActive && now.allEncrypted) return noCamera(ALL_ENCRYPTED);
+  if (!now.planActive && now.allEncrypted) return noCamera(encrypted);
   if (!now.planActive) {
     return {
       live: false,
@@ -130,7 +136,7 @@ function problem(now: Situation): NextStep | undefined {
       now.noCameras
         ? 'Everkeep has no camera from Ring right now.'
         : now.allEncrypted
-          ? ALL_ENCRYPTED
+          ? encrypted
           : 'None of them can be saved right now.',
     );
   }
