@@ -154,10 +154,11 @@ There is no free trial, so a new customer has already paid when they first open 
 | First clip saved | Your first clip is saved | **Watch it** |
 | Quiet day | The count, the last clip, "Nothing new from Ring since." | None |
 | One camera offline | The count, then a note that names the camera | Check its power and Wi-Fi |
+| No camera from Ring, or none it can save | The count stays. No camera to save | **Review cameras** |
 | Drive full | The count stays. Google Drive is full | **See what fills it** |
 | Drive signed out | The count stays. Google Drive signed out | **Reconnect Drive** |
 | Ring signed out | The count stays. Ring is signed out | Open Everkeep from the Ring app |
-| Plan ended | The count stays. Your plan ended, with the date | Restart in Ring My Apps, then **Check my plan** |
+| Plan ended | The count stays. Your plan ended, with the date | **Check my plan** opens Settings: the end date and "Restart your plan in Ring My Apps" |
 
 1. **One next step per state.** One gold button at most. When there is nothing to do, show no button.
 2. **Fix the first broken link first.** Check in this order: Ring, plan, cameras, Drive. Name one problem, not four.

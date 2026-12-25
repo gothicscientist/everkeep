@@ -247,7 +247,7 @@ ${input('toTime', 'To time', 'time', params.toTime)}
       const { date } = dateAndTime(gap.startedAt, timeZone);
       return `<strong>${escapeHtml(camera.name)} is offline ${gapTimes(gap, timeZone)}${date === today ? '' : `, ${date}`}</strong>`;
     });
-    return `<aside class="notice warn">${lines.join('')}<p>It records nothing until it is back. Check its power and Wi-Fi.</p></aside>`;
+    return `<aside class="notice warn">${lines.join('')}<p>${lines.length === 1 ? 'It records nothing until it is back. Check its' : 'They record nothing until they are back. Check their'} power and Wi-Fi.</p></aside>`;
   }
 
   function line(item: ArchiveItem, cameras: Map<string, CameraRecord>, timeZone: string): string {
@@ -393,7 +393,8 @@ ${input('toTime', 'To time', 'time', params.toTime)}
           ? dateAndTime(liveStatus.paidThrough, timeZone).date
           : undefined,
       ringSignedOut: connections.some(({ status }) => status === 'needs_relink'),
-      nothingToSave: present.length > 0 && savable.length === 0,
+      nothingToSave: savable.length === 0,
+      noCameras: present.length === 0,
       allOffline: offline.length > 0 && offline.length === savable.length,
       last: lastClip &&
         lastSeen && {

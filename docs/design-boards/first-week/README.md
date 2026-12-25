@@ -24,6 +24,7 @@ A customer pays $2.99 per camera before they first open Everkeep, and there is n
 ![Copying, first clip saved, quiet day, camera offline](png/phone-2-saving.png)
 ![Drive full, Drive signed out, Ring signed out, plan ended](png/phone-3-needs-you.png)
 ![Link page, Settings, Settings after the plan ended, cameras](png/phone-4-billing.png)
+![No camera from Ring, two cameras offline with a very long name](png/phone-5-edge.png)
 
 ## Desktop
 
@@ -32,4 +33,4 @@ A customer pays $2.99 per camera before they first open Everkeep, and there is n
 
 ## Make them again
 
-`node capture.mjs` photographs the 16 states, and `node sheet.mjs` puts pictures side by side. The first lines of each file say how to run it.
+`node capture.mjs` photographs the 18 states and checks that each one fits a 320 px screen, and `node sheet.mjs` puts pictures side by side. The first lines of each file say how to run it.

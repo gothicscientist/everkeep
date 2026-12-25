@@ -181,7 +181,7 @@ const storeGridBody = `<div class="board-wrap">
     <p>At this size only the headline can be read, so each headline has to work alone. The three on the right are common layouts we drew ourselves, not real apps.</p>
     <div class="grid-160-row">
       ${thumb160(listing['1-plain-mp4'], 'Everkeep 1', 'Also the main image')}
-      ${thumb160(listing['2-saves-itself'], 'Everkeep 2', 'Real Clips page')}
+      ${thumb160(listing['2-saves-itself'], 'Everkeep 2', 'Real Clips page. Do not submit yet, needs our own camera pictures')}
       ${thumb160(listing['3-past-180-days'], 'Everkeep 3', 'Past 180 days')}
       ${thumb160(listing['4-whole-case'], 'Everkeep 4', 'Real incident page')}
       ${thumb160(listing['5-price'], 'Everkeep 5', 'Price')}

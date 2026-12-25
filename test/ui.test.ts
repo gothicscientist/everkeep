@@ -67,6 +67,8 @@ describe('Pine v4 Aurora static assets and strict CSP', () => {
     expect(motion.text).toContain('prefers-reduced-motion: reduce');
     expect(motion.text).toContain('.is-live');
 
+    expect(css.text.split('\n.notice {')[1]!.split('}')[0]).toContain('overflow-wrap: anywhere');
+
     const js = await request(context.app).get('/assets/app.js').expect(200);
     expect(js.headers['content-type']).toContain('text/javascript');
 
@@ -580,6 +582,104 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(tab.glows()).toBe(false); // it was the only camera that is saved
     expect(tab.words()).toContain('Cameras are offline');
     await tab.matchesReload();
+  });
+
+  it('speaks of two offline cameras in the plural', async () => {
+    const context = await linked(false);
+    context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1', 'd2'], expiresAt: NOW + 30 * DAY }]);
+    await context.maintain();
+    await connectDrive(context);
+    vi.setSystemTime(NOW + DAY);
+    const offline = (deviceId: string) =>
+      context.stores.cameras.observe({ accountId: alice.accountId, deviceId, at: NOW + 1000, state: 'offline', source: 'event' });
+    await offline('d1');
+    expect(await read(context, '/clips')).toContain('It records nothing until it is back. Check its power');
+    await offline('d2');
+    const both = await read(context, '/clips');
+    expect(both).toContain('They record nothing until they are back. Check their power and Wi-Fi.');
+    expect(both).not.toContain('It records nothing');
+  });
+
+  it('never says saving works while Ring shares no camera', async () => {
+    const stopped = async (context: Context, name: string) => {
+      const tab = await openClips(context);
+      expect(tab.glows(), name).toBe(false);
+      expect(tab.words(), name).toContain('No camera to save');
+      const hero = tab.document.querySelector('[data-live-poll]')!;
+      expect(hero.textContent, name).toContain('Everkeep has no camera from Ring right now.');
+      expect(hero.textContent, name).not.toMatch(/Saving new clips|Ready for your first clip/);
+      expect(hero.querySelector('a[href="/ring/linked"]')?.textContent, name).toContain('Review cameras');
+      return tab;
+    };
+    const plan = [{ devices: ['d1'], expiresAt: NOW + 30 * DAY }];
+    const fresh = async () => {
+      const context = setup();
+      const cookie = cookieOf(await link(context, alice));
+      context.fake.setSubscriptions(alice.accountId, plan);
+      return { ...context, cookie };
+    };
+
+    // Ring answered: it shares none, for example because all are end-to-end encrypted.
+    const none = await fresh();
+    none.fake.setDevices(alice.accountId, []);
+    await none.maintain();
+    await connectDrive(none);
+    await stopped(none, 'never shared');
+    expect(await read(none, '/ring/linked')).not.toContain('Front Door');
+
+    // The list was never read; only the plan is known.
+    const unread = await fresh();
+    await unread.billing.reconcile(alice.accountId);
+    await connectDrive(unread);
+    expect(await unread.stores.cameras.list([alice.accountId])).toEqual([]);
+    const tab = await stopped(unread, 'never read');
+    // Once Ring shares a camera, the open page says so by itself.
+    unread.fake.setDevices(alice.accountId, [{ id: 'd1', name: 'Front Door' }]);
+    await unread.maintain();
+    await tab.check();
+    expect(tab.document.querySelector('[data-live-poll]')!.textContent).toContain('Ready for your first clip');
+
+    // Shared once, all removed later.
+    unread.fake.setDevices(alice.accountId, []);
+    await unread.maintain();
+    await stopped(unread, 'removed later');
+  });
+
+  it('leads from an ended plan to its end date and how to restart, and sees the restart', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1'], expiresAt: NOW + 2 * DAY }]);
+    await context.maintain();
+    vi.setSystemTime(NOW + 3 * DAY);
+    context.fake.setSubscriptions(alice.accountId, []); // Ring no longer lists it
+    await context.maintain();
+    const tab = await openClips(context);
+    expect(tab.words()).toContain('Your plan ended Dec 27, 2026');
+    const check = tab.document.querySelector('[data-live-poll] a[href="/settings"]');
+    expect(check?.textContent).toContain('Check my plan');
+
+    const ended = await read(context, '/settings');
+    expect(ended).toContain('Your plan ended Dec 27, 2026.');
+    expect(ended).toContain('Restart your plan in Ring My Apps');
+    expect(ended).not.toContain('Change or cancel');
+
+    // Paid again: the page asks Ring, without waiting for a webhook.
+    context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1'], expiresAt: NOW + 33 * DAY }]);
+    const active = await read(context, '/settings');
+    expect(active).toContain('Paid through Jan 27, 2027');
+    expect(active).toContain('Change or cancel');
+    expect(active).not.toContain('Restart your plan');
+  });
+
+  it('shows Settings, and how to start, when there is no plan or Ring does not answer', async () => {
+    const context = await linked(false);
+    context.fake.setSubscriptions(alice.accountId, []);
+    await context.stores.billing.put({ accountId: alice.accountId, coverage: [], updatedAt: NOW });
+    context.fake.failNext('GET /v1/accounts/me/subscriptions', 403);
+    const page = await read(context, '/settings');
+    expect(page).toContain('Start your plan in Ring My Apps.');
+    expect(page).toContain('Change or cancel');
+    expect(page).not.toContain('Your plan ended');
   });
 
   it('puts Google Drive first until it is connected, then lands on Clips', async () => {

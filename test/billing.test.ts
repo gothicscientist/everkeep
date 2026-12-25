@@ -45,6 +45,34 @@ describe('Ring billing', () => {
     expect(await context.billing.isEntitled(alice.accountId, porch)).toBe(false);
   });
 
+  it('remembers when a plan ended after Ring stops listing it, and gives no access', async () => {
+    const context = await linked();
+    const paidUntil = Date.now() + 86_400_000;
+    context.fake.setSubscriptions(alice.accountId, [{ devices: ['porch'], expiresAt: paidUntil }]);
+    expect(await context.billing.isEntitled(alice.accountId, porch)).toBe(true);
+
+    // Ended early, for example after a failed payment: Ring lists it as inactive, then not at all.
+    context.fake.setSubscriptions(alice.accountId, [{ devices: ['porch'], status: 'inactive' }]);
+    const before = Date.now();
+    await context.billing.reconcile(alice.accountId);
+    const [ended] = (await context.stores.billing.get(alice.accountId))!.coverage;
+    expect(ended!.expiresAt).toBeGreaterThanOrEqual(before);
+    expect(ended!.expiresAt).toBeLessThanOrEqual(Date.now());
+    expect(await context.billing.isEntitled(alice.accountId, porch)).toBe(false);
+
+    context.fake.setSubscriptions(alice.accountId, []);
+    await context.billing.reconcile(alice.accountId);
+    expect((await context.stores.billing.get(alice.accountId))!.coverage).toEqual([ended]);
+    expect(await context.billing.isEntitled(alice.accountId, porch)).toBe(false);
+
+    // A new plan replaces it.
+    context.fake.setSubscriptions(alice.accountId, [{ devices: ['garage'] }]);
+    await context.billing.reconcile(alice.accountId);
+    expect((await context.stores.billing.get(alice.accountId))!.coverage).toHaveLength(1);
+    expect(await context.billing.isEntitled(alice.accountId, { deviceId: 'garage' })).toBe(true);
+    expect(await context.billing.isEntitled(alice.accountId, porch)).toBe(false);
+  });
+
   it('reads new coverage when Ring says a subscription started', async () => {
     const context = await linked();
     expect(await context.billing.isEntitled(alice.accountId, porch)).toBe(false);

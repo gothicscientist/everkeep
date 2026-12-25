@@ -184,6 +184,22 @@ const scenes = {
     return { ...house, path: '/settings' };
   },
   '16-cameras': async () => ({ ...(await firstDays()), path: '/ring/linked' }),
+  '17-no-cameras': async () => {
+    const house = await connected();
+    house.ctx.fake.setDevices(customer.accountId, []);
+    await house.ctx.maintain();
+    return { ...house, path: '/clips' };
+  },
+  '18-two-offline-long-name': async () => {
+    const house = await connected();
+    house.ctx.fake.setDevices(customer.accountId, [
+      { id: 'front', name: 'BackyardGateCameraNextToTheOldGardenShed1234', offline: true },
+      { id: 'drive', name: 'Driveway', offline: true },
+    ]);
+    now += 10 * MINUTE;
+    await house.ctx.maintain();
+    return { ...house, path: '/clips' };
+  },
 };
 
 // ---- Chrome ----
@@ -231,6 +247,10 @@ try {
       const { data } = await call('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(out, `${name}-${size}.png`), data, 'base64');
     }
+    // The smallest phone: nothing may leave the screen.
+    await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
+    await sleep(100);
+    if ((await evaluate('document.documentElement.scrollWidth')) > 320) problems.push(`${name} is wider than a 320 px screen`);
     server.close();
     log(`captured ${name}`);
   }

@@ -8,6 +8,7 @@ const fine: Situation = {
   planActive: true,
   ringSignedOut: false,
   nothingToSave: false,
+  noCameras: false,
   allOffline: false,
   kept: 0,
   copying: 0,
@@ -25,6 +26,7 @@ describe('the one next step on Clips', () => {
       ['Drive signed out', { ...stopped, driveStatus: 'needs_reconnect' }, 'Google Drive signed out', 'Reconnect Drive'],
       ['Drive full', { ...stopped, driveFull: true }, 'Google Drive is full', 'See what fills it'],
       ['every paid camera encrypted', { nothingToSave: true }, 'No camera to save', 'Review cameras'],
+      ['no camera from Ring', { nothingToSave: true, noCameras: true }, 'No camera to save', 'Review cameras'],
       ['every camera offline', { allOffline: true }, 'Cameras are offline', undefined],
     ];
     for (const [name, change, status, action] of cases) {
@@ -38,6 +40,18 @@ describe('the one next step on Clips', () => {
         expect(step.headline === undefined, name).toBe(kept > 0);
       }
     }
+  });
+
+  it('sends each button to the page that has the answer', () => {
+    // Settings has the end date and how to restart; Your cameras lists what Ring shares.
+    for (const planEnded of [undefined, 'Dec 15, 2026']) {
+      expect(nextStep({ ...fine, ...stopped, planActive: false, planEnded }).action?.href).toBe('/settings');
+    }
+    expect(nextStep({ ...fine, nothingToSave: true }).action?.href).toBe('/ring/linked');
+    expect(nextStep({ ...fine, nothingToSave: true }).detail).toBe('None of them can be saved right now.');
+    expect(nextStep({ ...fine, nothingToSave: true, noCameras: true }).detail).toBe(
+      'Everkeep has no camera from Ring right now.',
+    );
   });
 
   it('counts the clips that wait, in words that fit the number', () => {

@@ -28,8 +28,10 @@ export interface Situation {
   planEnded?: string;
   /** Ring no longer accepts our access, so no clip can be fetched. */
   ringSignedOut: boolean;
-  /** We know the cameras, and none of them is both paid for and readable. */
+  /** No camera that we know of is both paid for and readable. */
   nothingToSave: boolean;
+  /** Ring shares none, removed them all, or has not told us about any yet. */
+  noCameras: boolean;
   /** Every camera that would be saved is offline. */
   allOffline: boolean;
   kept: number;
@@ -84,7 +86,7 @@ function problem(now: Situation): NextStep | undefined {
       status: now.planEnded ? `Your plan ended ${now.planEnded}` : 'No plan found in Ring',
       headline: now.planEnded ? 'Restart your plan' : 'Start your plan',
       detail: `New clips are not saved. ${now.planEnded ? 'Restart' : 'Start'} your plan in Ring My Apps, in the Ring app.`,
-      action: { label: 'Check my plan', href: '/ring/linked' },
+      action: { label: 'Check my plan', href: '/settings' },
     };
   }
   if (now.live) {
@@ -93,7 +95,9 @@ function problem(now: Situation): NextStep | undefined {
         live: false,
         status: 'No camera to save',
         headline: 'Check your cameras',
-        detail: 'None of them can be saved right now.',
+        detail: now.noCameras
+          ? 'Everkeep has no camera from Ring right now.'
+          : 'None of them can be saved right now.',
         action: { label: 'Review cameras', href: '/ring/linked' },
       };
     }

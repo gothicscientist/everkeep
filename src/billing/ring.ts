@@ -43,11 +43,19 @@ export function createRingBilling(options: RingBillingOptions): Billing {
     const subscriptions = await connections.withAuth(accountId, (auth) =>
       client.getSubscriptions(auth),
     );
+    const active = subscriptions
+      .filter((subscription) => subscription.status === 'active')
+      .map(({ deviceIds, locationIds, expiresAt }) => ({ deviceIds, locationIds, expiresAt }));
+    // Ring stops listing a plan that is over. Keeping it, as ended, pays for nothing
+    // and lets the customer see when it ended.
+    const ended = async () =>
+      ((await store.get(accountId))?.coverage ?? []).map((entry) => ({
+        ...entry,
+        expiresAt: Math.min(entry.expiresAt, now()),
+      }));
     const record: BillingRecord = {
       accountId,
-      coverage: subscriptions
-        .filter((subscription) => subscription.status === 'active')
-        .map(({ deviceIds, locationIds, expiresAt }) => ({ deviceIds, locationIds, expiresAt })),
+      coverage: active.length > 0 ? active : await ended(),
       updatedAt: now(),
     };
     await store.put(record);
