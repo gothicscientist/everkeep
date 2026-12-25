@@ -31,6 +31,8 @@ function wrapHtml(options: {
   subline: string;
   bodyHtml: string;
   cta?: { label: string; url: string };
+  /** Small print under the button. */
+  afterCtaHtml?: string;
   footer: EmailFooter;
 }): string {
   const bannerBg =
@@ -45,16 +47,17 @@ function wrapHtml(options: {
       : options.bannerTone === 'warn'
         ? '#C86A35'
         : '#748E82';
+  // 44 px tall, so a finger hits the right one.
+  const footerLink = (url: string, label: string) =>
+    `<a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 0;margin-right:20px;font-size:13px;line-height:20px;color:#1B6B4F;text-decoration:underline;">${escapeHtml(label)}</a>`;
   const footerLinks = [
-    options.footer.emailsUrl
-      ? `<a href="${escapeHtml(options.footer.emailsUrl)}" style="color:#1B6B4F;text-decoration:underline;">Change emails</a>`
-      : '',
+    options.footer.emailsUrl ? footerLink(options.footer.emailsUrl, 'Change emails') : '',
     options.footer.stopUrl
-      ? `<a href="${escapeHtml(options.footer.stopUrl)}" style="color:#1B6B4F;text-decoration:underline;">${escapeHtml(options.footer.stopLabel ?? 'Stop these emails')}</a>`
+      ? footerLink(options.footer.stopUrl, options.footer.stopLabel ?? 'Stop these emails')
       : '',
   ]
     .filter(Boolean)
-    .join(' &middot; ');
+    .join(' ');
   const legal = [options.footer.companyName, options.footer.postalAddress]
     .filter(Boolean)
     .map(escapeHtml)
@@ -85,10 +88,11 @@ ${
     ? `<p style="margin:24px 0 0 0;"><a href="${escapeHtml(options.cta.url)}" style="display:inline-block;background:#1B6B4F;color:#FFFFFF;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:10px;font-size:15px;">${escapeHtml(options.cta.label)}</a></p>`
     : ''
 }
+${options.afterCtaHtml ?? ''}
 </td></tr>
 <tr><td style="padding:18px 28px;background:#F9F7F1;border-top:1px solid #EAE5D5;font-size:12px;line-height:1.6;color:#55665E;">
 ${options.footer.note ? `<p style="margin:0 0 6px 0;">${escapeHtml(options.footer.note)}</p>` : ''}
-${footerLinks ? `<p style="margin:0 0 6px 0;">${footerLinks}</p>` : ''}
+${footerLinks ? `<p style="margin:0;">${footerLinks}</p>` : ''}
 ${legal ? `<p style="margin:0;">${legal}</p>` : ''}
 </td></tr>
 </table>
@@ -112,8 +116,9 @@ export function minutesLeft(minutes: number): string {
 }
 
 function codeBlock(code: string): string {
-  const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
-  return `<p style="margin:0 0 18px 0;padding:16px 20px;background:#F4F1E8;border-radius:10px;text-align:center;font-size:30px;letter-spacing:6px;font-weight:700;color:#0B1F17;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(spaced)}</p>`;
+  // The gap is not a space, so a copied code is only its digits.
+  const digits = `${escapeHtml(code.slice(0, 3))}<span style="padding-left:14px;">${escapeHtml(code.slice(3))}</span>`;
+  return `<p style="margin:0 0 18px 0;padding:16px 20px;background:#F4F1E8;border-radius:10px;text-align:center;font-size:30px;letter-spacing:6px;font-weight:700;color:#0B1F17;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${digits}</p>`;
 }
 
 export function renderSignInEmail(input: {
@@ -124,18 +129,21 @@ export function renderSignInEmail(input: {
   postalAddress: string;
 }): RenderedEmail {
   const subject = `Your Everkeep sign-in code: ${input.code}`;
-  const bodyHtml = `<p style="margin:0 0 16px 0;">Enter this 6-digit code in Everkeep, or tap the button below to sign in right away.</p>
-${codeBlock(input.code)}
-<p style="margin:0;color:#55665E;font-size:14px;">This code and link expire in ${input.expiresMinutes} minutes and can only be used once. If you did not ask to sign in, you can safely ignore this email.</p>`;
+  const expires = `Expires in ${minutesLeft(input.expiresMinutes)}`;
+  const how = 'Enter this code in Everkeep, or use the link below.';
+  const once = 'The code and the link work once.';
+  const ignore = 'If you did not ask to sign in, ignore this email.';
 
   const html = wrapHtml({
     title: subject,
-    preview: `Your Everkeep code is ${input.code}. Expires in ${input.expiresMinutes} minutes.`,
+    preview: `${expires}. ${ignore}`,
     bannerTone: 'live',
     headline: 'Sign in to Everkeep',
-    subline: `Expires in ${input.expiresMinutes} minutes.`,
-    bodyHtml,
-    cta: { label: 'Sign in to Everkeep', url: input.magicUrl },
+    subline: `${expires}.`,
+    bodyHtml: `<p style="margin:0 0 16px 0;">${how}</p>
+${codeBlock(input.code)}`,
+    cta: { label: 'Sign in', url: input.magicUrl },
+    afterCtaHtml: `<p style="margin:20px 0 0 0;color:#55665E;font-size:14px;">${once} ${ignore}</p>`,
     footer: { companyName: input.companyName, postalAddress: input.postalAddress },
   });
 
@@ -145,10 +153,11 @@ ${codeBlock(input.code)}
     '',
     `Your sign-in code: ${input.code}`,
     '',
-    `Or open this one-time link: ${input.magicUrl}`,
+    how,
+    `Sign in: ${input.magicUrl}`,
     '',
-    `Expires in ${input.expiresMinutes} minutes and works once.`,
-    'If you did not request this, you can safely ignore this email.',
+    `${expires}. ${once}`,
+    ignore,
     ...(legal ? ['', legal] : []),
   ].join('\n');
 
@@ -164,15 +173,16 @@ export function renderLinkCodeEmail(input: {
 }): RenderedEmail {
   const subject = `Your Everkeep code: ${input.code}`;
   const expires = `Expires in ${minutesLeft(input.expiresMinutes)}`;
+  const how = 'Enter this code on the Everkeep page you have open.';
   const warning =
     'Entering it links a Ring account to Everkeep under this email address. If you did not ask for it, ignore this email and do not share the code.';
   const html = wrapHtml({
     title: subject,
-    preview: `Your Everkeep code is ${input.code}. ${expires}.`,
+    preview: `${expires}. ${how}`,
     bannerTone: 'live',
     headline: 'Finish linking Ring',
     subline: `${expires}.`,
-    bodyHtml: `<p style="margin:0 0 16px 0;">Enter this 6-digit code on the Everkeep page you have open.</p>
+    bodyHtml: `<p style="margin:0 0 16px 0;">${how}</p>
 ${codeBlock(input.code)}
 <p style="margin:0;color:#55665E;font-size:14px;">${warning}</p>`,
     footer: { companyName: input.companyName, postalAddress: input.postalAddress },
@@ -183,7 +193,7 @@ ${codeBlock(input.code)}
     '',
     `Your code to finish linking Ring: ${input.code}`,
     '',
-    `Enter it on the Everkeep page you have open. ${expires} and works once.`,
+    `${how} ${expires} and works once.`,
     warning,
     ...(legal ? ['', legal] : []),
   ].join('\n');
@@ -218,10 +228,11 @@ export function renderSavingStoppedEmail(input: {
     ? 'Clips already saved in your Google Drive or computer stay safe.'
     : 'Clips already saved in your Google Drive stay safe.';
 
-  const stepsHtml = `<ol style="margin:12px 0 16px 0;padding-left:20px;">${steps
+  const stepsHtml = `<ol style="margin:0 0 16px 0;padding-left:20px;">${steps
     .map((s) => `<li style="margin:6px 0;">${escapeHtml(s)}</li>`)
     .join('')}</ol>`;
-  const bodyHtml = `<p style="margin:0 0 8px 0;"><strong>What to do next:</strong></p>${stepsHtml}<p style="margin:0;color:#55665E;">${escapeHtml(savedNote)}</p>`;
+  const cta = { label: isFull ? 'Open Everkeep' : 'Reconnect Google Drive', url: input.openUrl };
+  const bodyHtml = `${stepsHtml}<p style="margin:0;color:#55665E;">${escapeHtml(savedNote)}</p>`;
 
   const html = wrapHtml({
     title: subject,
@@ -230,7 +241,7 @@ export function renderSavingStoppedEmail(input: {
     headline,
     subline,
     bodyHtml,
-    cta: { label: isFull ? 'Open Everkeep' : 'Reconnect Google Drive', url: input.openUrl },
+    cta,
     footer: {
       emailsUrl: input.emailsUrl,
       stopUrl: input.stopUrl,
@@ -251,7 +262,7 @@ export function renderSavingStoppedEmail(input: {
     '',
     savedNote,
     '',
-    `Open Everkeep: ${input.openUrl}`,
+    `${cta.label}: ${cta.url}`,
     '',
     `Change emails: ${input.emailsUrl}`,
     `Stop saving alerts: ${input.stopUrl}`,
@@ -272,10 +283,8 @@ export function renderRingLinkEndedEmail(input: {
   const subject = 'Everkeep: Ring is signed out, saving has stopped';
   const headline = 'Ring is signed out';
   const subline = 'New clips are not saved until you link Ring again.';
-  const steps = [
-    'Open Everkeep from the Ring app to link it again.',
-    'Do not remove Everkeep in Ring. That deletes your Everkeep account.',
-  ];
+  const fix = 'Open Everkeep from the Ring app to link it again.';
+  const warning = 'Do not remove Everkeep in Ring. That deletes your Everkeep account.';
   const savedNote = input.pc
     ? 'Clips already saved stay in your Google Drive and on your computer.'
     : 'Clips already saved stay in your Google Drive.';
@@ -286,9 +295,8 @@ export function renderRingLinkEndedEmail(input: {
     bannerTone: 'warn',
     headline,
     subline,
-    bodyHtml: `<ol style="margin:0 0 16px 0;padding-left:20px;">${steps
-      .map((s) => `<li style="margin:6px 0;">${escapeHtml(s)}</li>`)
-      .join('')}</ol>
+    bodyHtml: `<p style="margin:0 0 16px 0;">${fix}</p>
+<p style="margin:0 0 16px 0;padding:12px 16px;background:#FDF2EC;border-left:4px solid #C86A35;border-radius:8px;">${warning}</p>
 <p style="margin:0;color:#55665E;">${escapeHtml(savedNote)}</p>`,
     footer: {
       emailsUrl: input.emailsUrl,
@@ -306,7 +314,8 @@ export function renderRingLinkEndedEmail(input: {
     headline,
     subline,
     '',
-    ...steps.map((s, i) => `${i + 1}. ${s}`),
+    fix,
+    warning,
     '',
     savedNote,
     '',
@@ -331,18 +340,21 @@ export function renderFirstClipSavedEmail(input: {
   postalAddress: string;
 }): RenderedEmail {
   const subject = 'Your first clip is saved';
-  const subline = `${input.camera}, ${input.timeText}`;
+  const clip = `${input.camera}, ${input.timeText}`;
   const where = 'It is in the Everkeep folder in your Google Drive.';
   const next = 'New clips from the cameras in your plan now save themselves.';
   const once = 'You get this email once.';
 
   const html = wrapHtml({
     title: subject,
-    preview: `${subline}. ${where}`,
+    preview: `${clip}. ${where}`,
     bannerTone: 'live',
     headline: subject,
-    subline,
-    bodyHtml: `<p style="margin:0 0 8px 0;">${where}</p>
+    subline: where,
+    bodyHtml: `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px 0;background:#F9F7F1;border-radius:10px;"><tr>
+<td width="28" valign="top" style="padding:16px 0 16px 16px;"><div aria-hidden="true" style="width:28px;height:28px;border-radius:14px;background:#1B6B4F;color:#FFFFFF;font-size:16px;line-height:28px;font-weight:700;text-align:center;">&#10003;</div></td>
+<td style="padding:14px 16px 14px 12px;line-height:1.4;"><strong style="font-size:16px;">${escapeHtml(input.camera)}</strong><br><span style="color:#55665E;">${escapeHtml(input.timeText)}</span></td>
+</tr></table>
 <p style="margin:0;">${next}</p>`,
     cta: { label: 'See it in Everkeep', url: input.openUrl },
     footer: {
@@ -360,7 +372,7 @@ export function renderFirstClipSavedEmail(input: {
     'EVERKEEP',
     '',
     subject,
-    subline,
+    clip,
     '',
     where,
     next,
@@ -504,24 +516,26 @@ export function renderBackOnlineEmail(input: {
   const title = several
     ? `${input.cameras.length} cameras are back online`
     : `${input.cameras[0]?.camera ?? 'Camera'} is back online`;
-  const subline = several
-    ? 'New clips are being saved again.'
-    : `It was offline for ${input.cameras[0]?.duration ?? ''}.`;
+  const subline = 'New clips are being saved again.';
+  const missed = "Anything that happened in that time wasn't recorded.";
 
-  const rowsHtml = input.cameras
-    .map(
-      (c) =>
-        `<tr><td style="padding:8px 0;border-bottom:1px solid #EAE5D5;"><strong>${escapeHtml(c.camera)}</strong></td><td style="padding:8px 0;border-bottom:1px solid #EAE5D5;text-align:right;color:#55665E;">${escapeHtml(c.times)} (${escapeHtml(c.duration)})</td></tr>`,
-    )
-    .join('');
+  // The headline already names a single camera.
+  const offline = (c: { times: string; duration: string }) => `Offline ${c.times} (${c.duration})`;
+  const listHtml = several
+    ? `<ul style="margin:0 0 14px 0;padding:0;list-style:none;">${input.cameras
+        .map(
+          (c) =>
+            `<li style="padding:8px 0;border-bottom:1px solid #EAE5D5;"><strong>${escapeHtml(c.camera)}</strong><br><span style="color:#55665E;">${escapeHtml(offline(c))}</span></li>`,
+        )
+        .join('')}</ul>`
+    : input.cameras.map((c) => `<p style="margin:0 0 8px 0;">${escapeHtml(offline(c))}</p>`).join('');
 
-  const bodyHtml = `<p style="margin:0 0 14px 0;">New clips are being saved again.</p>
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 14px 0;">${rowsHtml}</table>
-<p style="margin:0;color:#55665E;">Anything that happened in that time wasn&#39;t recorded.</p>`;
+  const bodyHtml = `${listHtml}
+<p style="margin:0;color:#55665E;">${escapeHtml(missed)}</p>`;
 
   const html = wrapHtml({
     title,
-    preview: `${title}. New clips are being saved again.`,
+    preview: `${subline} ${missed}`,
     bannerTone: 'live',
     headline: title,
     subline,
@@ -541,10 +555,10 @@ export function renderBackOnlineEmail(input: {
     'EVERKEEP',
     '',
     title,
-    'New clips are being saved again.',
+    subline,
     '',
     ...input.cameras.map((c) => `${c.camera} offline, ${c.times} (${c.duration})`),
-    "Anything that happened in that time wasn't recorded.",
+    missed,
     '',
     `Open Everkeep: ${input.openUrl}`,
     '',
@@ -575,71 +589,89 @@ export function renderMonthlyDigestEmail(input: {
   postalAddress: string;
   pc: boolean;
 }): RenderedEmail {
-  const countFmt = input.monthCount.toLocaleString('en-US');
-  const countLabel = `${input.monthCount === 1 ? 'clip' : 'clips'} saved in ${input.monthLabel}`;
-  const subject = `${countFmt} ${countLabel}`;
+  const number = (n: number) => n.toLocaleString('en-US');
+  const subject = `${input.monthCount === 0 ? 'No' : number(input.monthCount)} ${input.monthCount === 1 ? 'clip' : 'clips'} saved in ${input.monthLabel}`;
 
-  const stats: [string, string][] =
+  // Each fact is said once: here, in the numbers, or in the notes.
+  const subline =
     input.past180Days > 0
-      ? [
-          [input.totalSaved.toLocaleString('en-US'), 'saved so far'],
-          [input.past180Days.toLocaleString('en-US'), 'past 180 days'],
-          [input.failedCount.toLocaleString('en-US'), 'not saved'],
-        ]
-      : [
-          [input.totalSaved.toLocaleString('en-US'), 'saved so far'],
-          [input.activeCameras.toLocaleString('en-US'), input.activeCameras === 1 ? 'camera saving' : 'cameras saving'],
-          [input.failedCount.toLocaleString('en-US'), 'not saved'],
-        ];
-
-  const allNotes = [...input.notes];
-  if (input.past180Days === 0 && input.first180Date) {
-    allNotes.push(
-      input.pc
-        ? `Your first clips turn 180 days old on ${input.first180Date}. They stay in your Drive and computer.`
-        : `Your first clips turn 180 days old on ${input.first180Date}. They stay in your Drive.`,
-    );
-  }
-
-  const preview =
-    input.past180Days > 0
-      ? `${input.totalSaved.toLocaleString('en-US')} saved so far. ${input.past180Days.toLocaleString('en-US')} are past 180 days.`
-      : `${input.totalSaved.toLocaleString('en-US')} saved so far across ${input.activeCameras} cameras.`;
-
-  const statsHtml = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px 0;background:#F9F7F1;border-radius:10px;">
-<tr>${stats
-    .map(
-      ([num, label]) =>
-        `<td style="padding:14px 10px;text-align:center;width:${Math.floor(100 / stats.length)}%;"><div style="font-size:20px;font-weight:700;color:#0B1F17;">${escapeHtml(num)}</div><div style="font-size:12px;color:#55665E;margin-top:2px;">${escapeHtml(label)}</div></td>`,
-    )
-    .join('')}</tr></table>`;
-
-  const failedHtml =
+      ? `${number(input.past180Days)} ${input.past180Days === 1 ? 'clip' : 'clips'} kept past 180 days.`
+      : input.monthCount > 0
+        ? input.pc
+          ? 'Safe in your Google Drive or computer.'
+          : 'Safe in your Google Drive.'
+        : '';
+  const failed =
     input.failedCount > 0
-      ? `<div style="margin:0 0 18px 0;padding:12px 16px;background:#FDF2EC;border-left:4px solid #C86A35;border-radius:8px;"><strong>${input.failedCount.toLocaleString('en-US')} ${input.failedCount === 1 ? "clip wasn't" : "clips weren't"} saved.</strong>${input.failedNote ? ` ${escapeHtml(input.failedNote)}` : ''} <a href="${escapeHtml(input.failedUrl)}" style="color:#8F3F16;">See which</a></div>`
+      ? `${number(input.failedCount)} ${input.failedCount === 1 ? "clip wasn't" : "clips weren't"} saved.`
       : '';
 
-  const maxClips = Math.max(1, ...input.cameraCounts.map((c) => c.clips));
+  // In the first month the total is the number in the headline.
+  const hasTotal = input.totalSaved > input.monthCount;
+  const stats: [string, string][] = [];
+  if (hasTotal) stats.push([number(input.totalSaved), 'saved so far']);
+  if (input.activeCameras > 0) {
+    stats.push([
+      number(input.activeCameras),
+      input.activeCameras === 1 ? 'camera in your plan' : 'cameras in your plan',
+    ]);
+  }
+  if (!failed) stats.push(['0', 'not saved']);
+  if (stats.length === 1 && !hasTotal) stats.length = 0;
+
+  const notes = [...input.notes];
+  if (input.past180Days === 0 && input.first180Date) {
+    notes.unshift(`Your first clips turn 180 days old on ${input.first180Date}. You keep them.`);
+  }
+
+  const preview = [
+    subline,
+    failed,
+    hasTotal ? `${number(input.totalSaved)} saved so far.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const statsHtml =
+    stats.length > 0
+      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px 0;background:#F9F7F1;border-radius:10px;">
+<tr>${stats
+          .map(
+            ([num, label]) =>
+              `<td valign="top" style="padding:14px 6px;text-align:center;line-height:1.35;width:${Math.floor(100 / stats.length)}%;"><div style="font-size:20px;font-weight:700;color:#0B1F17;white-space:nowrap;">${num}</div><div style="font-size:12px;color:#55665E;margin-top:2px;">${label}</div></td>`,
+          )
+          .join('')}</tr></table>`
+      : '';
+
+  const failedHtml = failed
+    ? `<div style="margin:0 0 18px 0;padding:12px 16px;background:#FDF2EC;border-left:4px solid #C86A35;border-radius:8px;"><strong>${failed}</strong>${input.failedNote ? ` ${escapeHtml(input.failedNote)}` : ''} <a href="${escapeHtml(input.failedUrl)}" style="color:#8F3F16;">See which</a></div>`
+    : '';
+
+  // With one camera, its count is the number in the headline.
+  const cameraCounts =
+    input.cameraCounts.length > 1 || input.activeCameras > 1 ? input.cameraCounts : [];
+  const maxClips = Math.max(1, ...cameraCounts.map((c) => c.clips));
   const camerasHtml =
-    input.cameraCounts.length > 0
-      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 16px 0;">${input.cameraCounts
+    cameraCounts.length > 0
+      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 16px 0;">${cameraCounts
           .map((c) => {
             const pct = Math.max(2, Math.round((c.clips / maxClips) * 100));
-            return `<tr><td style="padding:6px 0;font-size:14px;"><strong>${escapeHtml(c.camera)}</strong><div style="height:6px;background:#EAE5D5;border-radius:4px;margin-top:4px;"><div style="height:6px;width:${pct}%;background:#1B6B4F;border-radius:4px;"></div></div></td><td style="padding:6px 0 6px 12px;text-align:right;vertical-align:top;font-size:14px;color:#55665E;white-space:nowrap;">${c.clips.toLocaleString('en-US')}</td></tr>`;
+            return `<tr><td style="padding:6px 0;font-size:14px;"><strong>${escapeHtml(c.camera)}</strong><div style="height:6px;background:#EAE5D5;border-radius:4px;margin-top:4px;"><div style="height:6px;width:${pct}%;background:#1B6B4F;border-radius:4px;"></div></div></td><td style="padding:6px 0 6px 12px;text-align:right;vertical-align:top;font-size:14px;color:#55665E;white-space:nowrap;">${number(c.clips)}</td></tr>`;
           })
           .join('')}</table>`
       : '';
 
-  const notesHtml = allNotes
+  const notesHtml = notes
     .map((n) => `<p style="margin:6px 0;color:#55665E;font-size:14px;">${escapeHtml(n)}</p>`)
     .join('');
 
   const html = wrapHtml({
     title: subject,
     preview,
-    bannerTone: 'live',
-    headline: `${countFmt} ${countLabel}`,
-    subline: preview,
+    // Ember only when something was missed and nothing was saved.
+    bannerTone: input.monthCount > 0 ? 'live' : failed ? 'warn' : 'quiet',
+    headline: subject,
+    subline,
     bodyHtml: `${statsHtml}${failedHtml}${camerasHtml}${notesHtml}`,
     cta: { label: 'Open Everkeep', url: input.openUrl },
     footer: {
@@ -655,20 +687,20 @@ export function renderMonthlyDigestEmail(input: {
   const text = [
     'EVERKEEP',
     '',
-    `${countFmt} ${countLabel}`,
-    '',
-    ...stats.map(([num, label]) => `${num} ${label}`),
-    ...(input.failedCount > 0
+    subject,
+    ...(subline ? [subline] : []),
+    ...(stats.length > 0 ? ['', ...stats.map(([num, label]) => `${num} ${label}`)] : []),
+    ...(failed
       ? [
           '',
-          `${input.failedCount.toLocaleString('en-US')} ${input.failedCount === 1 ? "clip wasn't" : "clips weren't"} saved.${input.failedNote ? ` ${input.failedNote}` : ''}`,
+          `${failed}${input.failedNote ? ` ${input.failedNote}` : ''}`,
           `See which: ${input.failedUrl}`,
         ]
       : []),
-    ...(input.cameraCounts.length > 0
-      ? ['', ...input.cameraCounts.map((c) => `${c.camera}: ${c.clips.toLocaleString('en-US')}`)]
+    ...(cameraCounts.length > 0
+      ? ['', ...cameraCounts.map((c) => `${c.camera}: ${number(c.clips)}`)]
       : []),
-    ...(allNotes.length > 0 ? ['', ...allNotes] : []),
+    ...(notes.length > 0 ? ['', ...notes] : []),
     '',
     `Open Everkeep: ${input.openUrl}`,
     '',

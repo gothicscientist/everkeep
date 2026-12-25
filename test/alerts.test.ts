@@ -116,9 +116,9 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
       expect(body).not.toContain('Finish linking');
       expect(body).not.toContain('/ring/link');
     }
-    expect(email!.text).toContain('1. Open Everkeep from the Ring app to link it again.');
+    expect(email!.text).toContain('Open Everkeep from the Ring app to link it again.');
     expect(email!.text).toContain(
-      '2. Do not remove Everkeep in Ring. That deletes your Everkeep account.',
+      'Do not remove Everkeep in Ring. That deletes your Everkeep account.',
     );
     expect(email!.html).not.toContain('display:inline-block;background:#1B6B4F');
 
@@ -639,6 +639,22 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect((await ctx.alerts.runDue()).sent).toBe(1);
     expect(mail.sent[1]!.subject).toBe('1 clip saved in October');
     expect(mail.sent[1]!.text).toContain('past 180 days');
+    expect(mail.sent[1]!.text).not.toContain('in your plan'); // it ended in June
+
+    // Five offline times in November: three are named, the rest are counted.
+    const nov10 = Date.parse('2027-11-10T15:00:00Z');
+    for (let day = 0; day < 5; day++) {
+      const at = nov10 + day * 86_400_000;
+      const event = { accountId: 'acct-dig', deviceId: 'cam-a', source: 'event' } as const;
+      await ctx.stores.cameras.observe({ ...event, at, state: 'offline' });
+      await ctx.stores.cameras.observe({ ...event, at: at + 3600_000, state: 'online' });
+    }
+    clock = Date.parse('2027-12-02T14:00:00Z');
+    await ctx.alerts.runDue();
+    const november = mail.sent.at(-1)!;
+    expect(november.subject).toBe('No clips saved in November');
+    expect(november.text.match(/Front Door was offline for/g)).toHaveLength(3);
+    expect(november.text).toContain('There were 2 more offline times.');
   });
 
   it('supports granular email preferences and scanner-safe / RFC 8058 one-click unsubscribe', async () => {

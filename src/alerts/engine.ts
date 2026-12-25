@@ -531,8 +531,10 @@ export function createAlertEngine(deps: AlertEngineDeps) {
 
         // Notable offline gaps (>= 15 min) during that month.
         const monthGaps = await deps.stores.archive.gaps(accountId, monthStart, monthEnd);
-        const gapNotes = monthGaps
-          .filter((g) => (g.endedAt ?? monthEnd) - g.startedAt >= OFFLINE_CONFIRM_MS)
+        const longGaps = monthGaps.filter(
+          (g) => (g.endedAt ?? monthEnd) - g.startedAt >= OFFLINE_CONFIRM_MS,
+        );
+        const gapNotes = longGaps
           .slice(0, 3)
           .map((g) => {
             const name = byId.get(g.deviceId)?.name ?? 'Camera';
@@ -540,6 +542,10 @@ export function createAlertEngine(deps: AlertEngineDeps) {
             const onDate = dateAndTime(g.startedAt, timeZone).date;
             return `${name} was offline for ${dur} on ${onDate}.`;
           });
+        const moreGaps = longGaps.length - gapNotes.length;
+        if (moreGaps > 0) {
+          gapNotes.push(`There ${moreGaps === 1 ? 'was 1 more offline time' : `were ${moreGaps} more offline times`}.`);
+        }
 
         if (savedMonth.length > 0 || failedMonth.length > 0 || counts.kept > 0) {
           const activeCameras = cameras.filter((c) => isCameraInPlan(c, activeCoverage, at)).length;
@@ -549,7 +555,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
             totalSaved: counts.kept,
             past180Days: counts.older,
             first180Date,
-            activeCameras: activeCameras || cameraCounts.length,
+            activeCameras,
             failedCount: failedMonth.length,
             failedNote: explainFailure(failedMonth, timeZone),
             cameraCounts,

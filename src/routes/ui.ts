@@ -437,12 +437,11 @@ ${NEW_HERE}
               return `<li>${clipTick(clip.status)}<div class="grow"><strong>${escapeHtml(name)} · ${escapeHtml(clipType(clip))}</strong><div class="sub">${escapeHtml(statusText)}</div></div><span class="muted">${escapeHtml(when.date)}, ${escapeHtml(when.time)}</span></li>`;
             })
             .join('')}</ul>`
-        : '<div class="panel"><p>No activity recorded yet. New clips and offline gaps appear here automatically.</p></div>';
+        : '<div class="panel"><p>Nothing yet. Clips and offline times show here.</p></div>';
 
     const body = `<section class="panel">
   <h2>Past 7 days</h2>
-  ${keyHtml}
-  ${barsHtml}
+  ${saved + missed > 0 ? `${keyHtml}\n  ${barsHtml}` : '<p class="sub">No clips saved.</p>'}
 </section>
 <section class="stack-sm">
   <h2>Recent activity</h2>
