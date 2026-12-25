@@ -2,6 +2,11 @@
 
 All AI agents and human contributors working on Everkeep MUST follow these rules without exception.
 
+## 0. Founder Standing Rules (override anything else in this repository)
+1. **No artificial dates.** No internal build schedules or target dates. Ship as soon as possible, around the clock. Ring's and the contest's own deadlines are facts, not our targets.
+2. **Founder contact goes through the Chief of Staff only.** No other agent contacts, asks or prompts the Founder, including with `openbot.ask_user` or `openbot.ask_ui`. Send every question, blocker and update to the Chief of Staff (`agent-6fd6c73e-8281-4a1b-a43f-c82220e42d5e`).
+3. **No compliance review gate.** Do not wait on a separate compliance review. Engineering checks Ring's certification requirements itself (section 5).
+
 ## 1. GitHub Is the Single Source of Truth
 - Never treat any laptop or local folder as the primary repository.
 - Every spec, Design Board, compliance checklist, infrastructure config, and code change must be committed and pushed to `github.com/gothicscientist/everkeep`.
@@ -31,7 +36,8 @@ See [docs/WORKTREE_PLAYBOOK.md](./docs/WORKTREE_PLAYBOOK.md) for exact commands.
   `Co-authored-by: OpenBot <335604065+openbotgit[bot]@users.noreply.github.com>`
 
 ## 4. Founder Design Board Gate
-- Before writing application code for any major feature, UI flow, or pricing/paywall design, publish a Design Board in `docs/design-boards/` using [docs/DESIGN_BOARD_TEMPLATE.md](./docs/DESIGN_BOARD_TEMPLATE.md) and get Founder approval.
+- Before writing application code for any major feature, UI flow, or pricing/paywall design, publish a Design Board in `docs/design-boards/` using [docs/DESIGN_BOARD_TEMPLATE.md](./docs/DESIGN_BOARD_TEMPLATE.md) and get Founder approval, requested through the Chief of Staff.
+- While a board is in review, keep building design-independent foundation code: tooling, CI, tests, Ring and storage integrations. No screens, pricing or paywall decisions.
 - After approval, execute autonomously end-to-end without asking trivial questions.
 
 ## 5. Ring Appstore Technical & Certification Standards

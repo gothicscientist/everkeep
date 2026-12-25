@@ -25,5 +25,4 @@
   - Chief of Staff (Coordination, tracker, schedules, Founder briefs)
   - Product, Pricing & Design Lead (Customer research, pricing math, Design Boards)
   - Everkeep Core Engineer (24/7 Claude-primary build, Ring API/emulator, worktree PRs)
-  - Compliance & Certification Lead (Ring rules, Content Policy 3.1/3.3, preflight check, PR video approvals)
   - Growth & Paid Ads Lead ($3,000 US Ring-owner acquisition, landing pages, creator campaigns)
