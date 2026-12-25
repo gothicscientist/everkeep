@@ -1,4 +1,10 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto';
+
+/** Recognises a deleted Ring account without naming it. Only the token key can make a mark. */
+export function createDeletionMark(key: Buffer): (accountId: string) => string {
+  const markKey = Buffer.from(hkdfSync('sha256', key, '', 'everkeep deletion mark', 32));
+  return (accountId) => createHmac('sha256', markKey).update(accountId).digest('hex');
+}
 
 /**
  * Encrypts OAuth tokens before they reach a store (AES-256-GCM).
