@@ -68,6 +68,19 @@ export function createRingLinking(options: LinkingOptions) {
     },
 
     /**
+     * Whether this link was already used to link a Ring account this signed-in
+     * customer still has. A link Ring made later is a new one, to be finished.
+     */
+    async alreadyLinked(userId: string, nonce: string, time: string): Promise<boolean> {
+      return (await stores.connections.listByUser(userId)).some(
+        ({ accountId, status, confirmedAt }) =>
+          status === 'active' &&
+          Number(time) <= confirmedAt &&
+          nonceMatches(nonce, hmacKey, time, accountId),
+      );
+    },
+
+    /**
      * Passwordless linking. The customer's identity is read from Ring with the
      * matched token; nothing the browser sends is trusted beyond nonce and time.
      */

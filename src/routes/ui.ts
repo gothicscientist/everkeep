@@ -19,6 +19,7 @@ import type { CameraRecord, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { GOOGLE_STORAGE, isPaid } from '../ui/nextStep.js';
 import { checkedNotice, NEW_HERE, planSteps, PRICE } from '../ui/plan.js';
+import { MISSING_CLIPS, noCameras, OFFLINE_MEANS } from '../ui/ringSettings.js';
 import {
   CANCEL_STEPS,
   DEFAULT_TIME_ZONE,
@@ -119,7 +120,9 @@ export async function readLiveStatus(
 function cameraState(
   camera: CameraRecord & { online?: boolean },
   paid: boolean,
-  signedOut = false,
+  signedOut: boolean,
+  /** False when Ring did not answer the latest check. */
+  current: boolean,
 ): string {
   const [mark, look, words] = camera.encrypted
     ? ['!', 'gap', 'Encrypted · Cannot save while encryption is on']
@@ -127,12 +130,21 @@ function cameraState(
       ? ['·', 'muted', 'Not saving while Ring is signed out']
       : !paid
         ? ['·', 'muted', 'Not in your plan · Not saved']
-        : camera.online === false
-          ? ['!', 'gap', 'In your plan · Offline now']
-          : camera.encrypted === undefined
-            ? ['·', 'muted', 'In your plan · Ring did not say whether it is encrypted']
-            : ['✓', '', 'In your plan'];
-  return `<span class="tick ${look}" aria-hidden="true">${mark}</span><div class="grow"><strong>${escapeHtml(camera.name)}</strong><div class="sub">${words}</div></div>`;
+        : current && camera.motionOff
+          ? ['!', 'gap', 'In your plan · Motion detection is off in Ring']
+          : current && camera.online === false
+            ? ['!', 'gap', 'In your plan']
+            : camera.encrypted === undefined
+              ? ['·', 'muted', 'In your plan · Ring did not say whether it is encrypted']
+              : ['✓', '', 'In your plan'];
+  // While Ring is signed out or not answering, what it said last may no longer be true.
+  const connection =
+    signedOut || !current || camera.online === undefined
+      ? ''
+      : camera.online
+        ? ' · Online'
+        : ' · Offline now';
+  return `<span class="tick ${look}" aria-hidden="true">${mark}</span><div class="grow"><strong>${escapeHtml(camera.name)}</strong><div class="sub">${words}${connection}</div></div>`;
 }
 
 export function uiRouter(deps: UiRouterDeps): Router {
@@ -208,8 +220,10 @@ ${NEW_HERE}
     let status = await readLiveStatus(deps, accountIds, now());
     const checked = req.query.checked === '1';
     let answered = true;
-    if (!status.planActive || checked) {
+    const known = await stores.cameras.list(accountIds);
+    if (!status.planActive || checked || known.every((c) => c.removedAt)) {
       // "Check my plan" leads here, often right after paying: ask Ring now.
+      // And only Ring can say that it shares no cameras.
       answered = await askRing(accountIds);
       status = await readLiveStatus(deps, accountIds, now());
     }
@@ -222,6 +236,7 @@ ${NEW_HERE}
     );
     const paid = (camera: CameraRecord) => isPaid(camera, billing.get(camera.accountId), now());
     const paidCount = cameras.filter(paid).length;
+    const current = (camera: CameraRecord) => deps.coverage.isCurrent(camera.accountId);
 
     // Billing status: "Paid through [date]" (never "Renews").
     let planCopy: string;
@@ -274,10 +289,23 @@ ${NEW_HERE}
         ? `<ul class="rows">${cameras
             .map(
               (c) =>
-                `<li>${cameraState(c, paid(c), signedOut)}<a href="/ring/linked">Details</a></li>`,
+                `<li>${cameraState(c, paid(c), signedOut, current(c))}<a href="/ring/linked">Details</a></li>`,
             )
-            .join('')}</ul>`
-        : '<p class="sub">No cameras synced yet. <a href="/ring/linked">Check cameras</a></p>';
+            .join('')}</ul>${
+            !signedOut && cameras.some((c) => current(c) && c.online === false)
+              ? `<p class="sub">${OFFLINE_MEANS}</p>`
+              : ''
+          }${
+            !signedOut && !cameras.every(current)
+              ? '<p class="sub">Ring did not answer the last time we asked, so camera details may be out of date.</p>'
+              : ''
+          }`
+        : signedOut
+          ? '<p class="sub">Your cameras can be checked after Ring is linked again.</p>'
+          : !answered
+            ? '<p class="sub">We could not read your cameras from Ring. Try again in a few minutes.</p>'
+            : // Without a plan, the plan panel above already says how to start in Ring.
+              noCameras(status.planActive ? '/settings' : undefined);
 
     const body = `${signedOut ? RING_SIGNED_OUT : ''}
 <section class="panel">
@@ -425,7 +453,7 @@ ${NEW_HERE}
           ? '<li><span class="tick" aria-hidden="true">2</span><div class="grow"><strong>My PC was off</strong><div class="sub">When your computer is back on, it catches up automatically on clips still available in Ring.</div></div><a href="/ring/linked">Check</a></li>'
           : ''
       }
-      <li><span class="tick" aria-hidden="true">${pc ? '3' : '2'}</span><div class="grow"><strong>A quiet camera</strong><div class="sub">Check two Ring settings: Motion Recording is turned on, and the camera is included in your Everkeep plan in Ring My Apps.</div></div><a href="/ring/linked">Cameras</a></li>
+      <li><span class="tick" aria-hidden="true">${pc ? '3' : '2'}</span><div class="grow"><strong>A quiet camera or a missing clip</strong><div class="sub">${MISSING_CLIPS} Also check in Ring My Apps that the camera is in your Everkeep plan.</div></div><a href="/ring/linked">Cameras</a></li>
       <li><span class="tick" aria-hidden="true">${pc ? '4' : '3'}</span><div class="grow"><strong>Encrypted camera</strong><div class="sub">Pause TAKE or turn off video encryption in the Ring app, then tap Check again. Or drop your own MP4 into an Incident.</div></div><a href="/incidents">Incidents</a></li>
       <li><span class="tick" aria-hidden="true">${pc ? '5' : '4'}</span><div class="grow"><strong>A camera is not in the list</strong><div class="sub">Ring does not share cameras with end-to-end encryption. Turn it off for that camera in the Ring app, then check again.</div></div><a href="/ring/linked">Cameras</a></li>
     </ul>
