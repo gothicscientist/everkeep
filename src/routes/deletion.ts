@@ -77,42 +77,27 @@ ${
       return;
     }
 
-    // A second click finds nothing left to do and ends on the same page. The loop
-    // also catches a Ring account that finishes linking meanwhile.
-    for (;;) {
-      const [connection] = await stores.connections.listByUser(userId);
-      if (!connection) break;
-      const { accountId } = connection;
-      if (
-        drive &&
-        req.body?.trashDrive === 'yes' &&
-        (await drive.status(accountId)) === 'active'
-      ) {
+    // First, because afterwards we have no access. Google being down must not
+    // keep anyone from deleting their account, so a failure is only reported.
+    let folderLeft = false;
+    if (drive && req.body?.trashDrive === 'yes') {
+      for (const { accountId } of await stores.connections.listByUser(userId)) {
+        if ((await drive.status(accountId)) === 'none') continue;
         try {
-          // First, because afterwards we no longer have access.
           await drive.trashFolder(accountId);
         } catch (error) {
-          // Removed by a second click: that request does the rest.
-          if (!(await stores.connections.get(accountId))) continue;
+          // Gone means that a second click got here first, and did this too.
+          folderLeft ||= (await stores.connections.get(accountId)) !== undefined;
           logger.error('drive folder not trashed', {
-            accountId,
             error: error instanceof Error ? error.name : 'unknown',
           });
-          send(
-            res,
-            502,
-            'Your account is not deleted yet',
-            `<p>Google Drive did not answer. Try again, or leave the Google Drive box unticked and remove the Everkeep folder yourself.</p>
-<p><a href="/account/delete">Try again</a></p>`,
-          );
-          return;
         }
       }
-      await connections.remove(accountId, 'customer');
     }
-    await stores.users.delete(userId);
+    // All of it or nothing. A second click finds nothing and ends on the same page.
+    await connections.removeCustomer(userId);
     sessions.end(res);
-    res.redirect(303, '/account/deleted');
+    res.redirect(303, `/account/deleted${folderLeft ? '?folder=left' : ''}`);
   });
 
   router.get('/account/deleted', async (req, res) => {
@@ -125,7 +110,11 @@ ${
       200,
       'Your Everkeep account is deleted',
       `${BILLING}
-<p>To stop Ring sharing your cameras with Everkeep, remove Everkeep in Ring My Apps too.</p>`,
+<p>To stop Ring sharing your cameras with Everkeep, remove Everkeep in Ring My Apps too.</p>${
+        req.query.folder === 'left'
+          ? '<p>We could not move an Everkeep folder in your Google Drive to the trash. You can delete it there yourself.</p>'
+          : ''
+      }`,
     );
   });
 

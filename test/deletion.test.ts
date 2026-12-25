@@ -9,6 +9,8 @@ import { link, linkParams, ORIGIN, setup } from './helpers/setup.js';
 import { deliver, ringPayload } from './helpers/webhooks.js';
 
 const alice = { accountId: 'ava1.ring.account.alice', email: 'alice@example.com' };
+/** Another Ring account of the same customer. */
+const cabin = { accountId: 'ava1.ring.account.cabin', email: alice.email };
 const bob = { accountId: 'ava1.ring.account.bob', email: 'bob@example.com' };
 const NOW = Date.parse('2026-12-25T20:00:00Z');
 const SECOND = 1000;
@@ -41,13 +43,14 @@ function database() {
 
 type Context = Awaited<ReturnType<typeof customer>>;
 
-const cookieOf = (response: request.Response) =>
-  response.headers['set-cookie']![0]!.split(';')[0]!;
+const cookieOf = (response: request.Response) => response.headers['set-cookie']![0]!.split(';')[0]!;
 
 /** A linked, paying customer with one camera and one recording. */
 async function customer(stores?: SqliteStores) {
   const context = setup({ companion: true, ...(stores && { stores }) });
+  vi.setSystemTime(NOW - MINUTE);
   const cookie = cookieOf(await link(context, alice));
+  vi.setSystemTime(NOW);
   context.fake.setDevices(alice.accountId, [{ id: 'd1', name: 'Front Door' }]);
   context.fake.setSubscriptions(alice.accountId, [
     { devices: ['d1'], expiresAt: NOW + 40 * 24 * 60 * MINUTE },
@@ -73,19 +76,19 @@ const remove = (
     .type('form')
     .send(body);
 
-async function driveState(context: Context) {
+async function driveState(context: Context, { accountId } = alice) {
   const response = await request(context.app)
     .post('/api/drive/connect')
     .set('Cookie', context.cookie)
     .set('Origin', ORIGIN)
     .type('form')
-    .send({ accountId: alice.accountId, timeZone: 'America/Chicago' })
+    .send({ accountId, timeZone: 'America/Chicago' })
     .expect(303);
   return new URL(response.headers.location!).searchParams.get('state')!;
 }
 
-async function connectDrive(context: Context) {
-  const state = await driveState(context);
+async function connectDrive(context: Context, account = alice) {
+  const state = await driveState(context, account);
   context.google.addCode('google-code');
   await get(context, '/api/drive/callback').query({ state, code: 'google-code' }).expect(303);
 }
@@ -114,12 +117,12 @@ const pairComputer = async (context: Context) =>
 const jobs = (context: Context, token: string) =>
   request(context.app).get('/api/companion/jobs').set('Authorization', `Bearer ${token}`);
 
-const motionBody = (requestId?: string) =>
+const motionBody = (requestId?: string, timestamp = NOW - 25 * SECOND) =>
   ringPayload({
     accountId: alice.accountId,
     type: 'motion_detected',
     requestId,
-    attributes: { source: 'd1', timestamp: NOW - 25 * SECOND, sub_type: 'human' },
+    attributes: { source: 'd1', timestamp, sub_type: 'human' },
   });
 
 async function motion(context: Context) {
@@ -133,6 +136,27 @@ const removedAt = (timestamp?: number) =>
     type: 'app_integration_removed',
     attributes: { source: alice.accountId, source_type: 'users', timestamp },
   });
+
+async function handle(context: Context, body: string) {
+  await deliver(context.app, body).expect(200);
+  await context.queue.idle();
+}
+
+/** The first half of linking: Ring sends the code, the customer has not finished. */
+function startLink(context: Context, account = alice, code = 'code-2') {
+  context.fake.addCode(code, account);
+  return request(context.app).post('/ring/token').type('form').send({ code });
+}
+
+const finishLink = (context: Context, account = alice) =>
+  request(context.app)
+    .post('/api/link')
+    .set('Origin', ORIGIN)
+    .type('form')
+    .send(linkParams(account));
+
+const eventTimes = async (context: Context) =>
+  (await context.stores.clips.listByAccount(alice.accountId)).map((clip) => clip.eventTime);
 
 /** Every row in every table except the ones that hold nobody's data. */
 function rowsLeft(path: string) {
@@ -234,17 +258,54 @@ describe('delete my account', () => {
     expect(context.google.revoked).toHaveLength(1);
   });
 
-  it('deletes nothing when the Drive folder cannot be moved, so it can be tried again', async () => {
-    const context = await customer();
+  it('deletes both Ring accounts although Google fails on the second folder', async () => {
+    const { path, stores } = database();
+    const context = await customer(stores);
+    await link(context, cabin, 'code-cabin');
     await connectDrive(context);
-    context.google.setTrashFails(true);
-    const page = await remove(context, { confirm: 'yes', trashDrive: 'yes' }).expect(502);
-    expect(page.text).toContain('not deleted yet');
-    expect(await context.stores.connections.get(alice.accountId)).toBeDefined();
+    await connectDrive(context, cabin);
+    const google = context.google.fetch;
+    let folders = 0;
+    context.google.fetch = async (input, init) =>
+      init?.method === 'PATCH' && ++folders === 2
+        ? new Response('{}', { status: 502 })
+        : google(input, init);
 
-    context.google.setTrashFails(false);
-    await remove(context, { confirm: 'yes', trashDrive: 'yes' }).expect(303);
+    const response = await remove(context, { confirm: 'yes', trashDrive: 'yes' }).expect(303);
+    expect(folders).toBe(2);
     expect(context.google.trashed()).toEqual(['Everkeep']);
+    expect(context.google.revoked).toHaveLength(2);
+    const { inbox, deletions, ...others } = rowsLeft(path);
+    expect(inbox!.every((row) => row.job === null)).toBe(true);
+    for (const [table, rows] of Object.entries(others)) expect(rows, table).toEqual([]);
+    expect(deletions).toHaveLength(1);
+
+    // The customer is told about the folder that is left.
+    const page = await request(context.app).get(response.headers.location!).expect(200);
+    expect(page.text).toContain('You can delete it there yourself');
+    expect((await request(context.app).get('/account/deleted')).text).not.toContain('yourself');
+  });
+
+  it('keeps both Ring accounts when the database fails halfway, so it can be tried again', async () => {
+    const { path, stores } = database();
+    const context = await customer(stores);
+    await link(context, cabin, 'code-cabin');
+    await connectDrive(context);
+    await motion(context);
+    const before = rowsLeft(path);
+    const db = new DatabaseSync(path);
+    // The customer is the last row to go.
+    db.exec(`CREATE TRIGGER broken BEFORE DELETE ON users
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+    await remove(context).expect(500);
+    expect(rowsLeft(path)).toEqual(before);
+    expect(context.google.revoked).toEqual([]);
+    await get(context, '/ring/linked').expect(200);
+
+    db.exec('DROP TRIGGER broken');
+    db.close();
+    await remove(context).expect(303);
+    expect(await stores.connections.list()).toEqual([]);
   });
 });
 
@@ -359,24 +420,68 @@ describe('work under way during a deletion', () => {
     await expectGone(context);
   });
 
+  it('keeps no Ring token whose owner was looked up while the account was deleted', async () => {
+    const context = await customer();
+    later(5 * MINUTE);
+    const interrupted = interrupt(context, '/v1/users/me', () => remove(context).expect(303));
+    expect((await startLink(context)).status).toBeGreaterThanOrEqual(400);
+    interrupted();
+    await expectGone(context);
+    await finishLink(context).expect(404);
+    await expectGone(context);
+  });
+
+  it('keeps a Ring token that is newer than a removal Ring reports late', async () => {
+    const context = await customer();
+    later(5 * MINUTE);
+    const removed = Date.now();
+    later(20 * SECOND);
+    const interrupted = interrupt(context, '/v1/users/me', () =>
+      handle(context, removedAt(removed)),
+    );
+    await startLink(context).expect(200);
+    interrupted();
+    expect(await context.stores.connections.list()).toEqual([]);
+    expect(await context.stores.pendingLinks.list()).toHaveLength(1);
+  });
+
+  it('drops a Ring token from before the removal that arrives after it', async () => {
+    const context = await customer();
+    later(5 * MINUTE);
+    const interrupted = interrupt(context, '/v1/users/me', () => {
+      later(20 * SECOND);
+      return handle(context, removedAt(Date.now()));
+    });
+    expect((await startLink(context)).status).toBeGreaterThanOrEqual(400);
+    interrupted();
+    await expectGone(context);
+  });
+
+  it('does not add another Ring account to a customer who is being deleted', async () => {
+    const { path, stores } = database();
+    const context = await customer(stores);
+    await startLink(context, cabin).expect(200);
+    const completeLink = context.client.completeLink;
+    context.client.completeLink = async (...args) => {
+      await remove(context).expect(303);
+      return completeLink(...args);
+    };
+    await finishLink(context, cabin).expect(404);
+    await expectGone(context);
+    expect(rowsLeft(path).users).toEqual([]);
+  });
+
   it('does not finish a link that was deleted halfway', async () => {
     const context = await customer();
-    context.fake.addCode('code-2', alice);
-    await request(context.app).post('/ring/token').type('form').send({ code: 'code-2' });
+    await startLink(context).expect(200);
     const completeLink = context.client.completeLink;
     context.client.completeLink = async (...args) => {
       await context.connections.remove(alice.accountId);
       return completeLink(...args);
     };
-    const submit = () =>
-      request(context.app)
-        .post('/api/link')
-        .set('Origin', ORIGIN)
-        .type('form')
-        .send(linkParams(alice));
-    await submit().expect(409);
+    await finishLink(context).expect(409);
     await expectGone(context);
-    await submit().expect(404);
+    await finishLink(context).expect(404);
   });
 });
 
@@ -438,20 +543,104 @@ describe('webhooks around a deletion', () => {
     expect(rowsLeft(path).deletions).toHaveLength(1);
   });
 
-  it('does not let a late removal delete a newer link', async () => {
-    const context = await customer();
+  /** Linked, with Drive, a computer and one clip; removed at Ring five minutes later. */
+  async function removedAtRing(path?: SqliteStores) {
+    const context = await customer(path);
+    await connectDrive(context);
+    const token = await pairComputer(context);
+    await motion(context);
+    const { userId } = (await context.stores.connections.get(alice.accountId))!;
     later(5 * MINUTE);
     const removed = Date.now();
+    later(20 * SECOND);
+    return { context, token, userId, removed };
+  }
+
+  it('erases the old link although the customer has started to link again', async () => {
+    const { path, stores } = database();
+    const { context, token, userId, removed } = await removedAtRing(stores);
+    await startLink(context).expect(200);
+    await handle(context, removedAt(removed));
+
+    const { inbox, deletions, pending_links, ...others } = rowsLeft(path);
+    expect(inbox!.every((row) => row.job === null)).toBe(true);
+    for (const [table, rows] of Object.entries(others)) expect(rows, table).toEqual([]);
+    expect(deletions).toHaveLength(1);
+    expect(pending_links).toHaveLength(1);
+    expect(context.google.revoked).toHaveLength(1);
+    await jobs(context, token).expect(401);
+
+    // What they started still works, as a new customer.
+    await finishLink(context);
+    const again = await stores.connections.get(alice.accountId);
+    expect(again?.userId).toBeDefined();
+    expect(again?.userId).not.toBe(userId);
+  });
+
+  it('drops an unfinished link from before the removal', async () => {
+    const context = await customer();
+    await startLink(context).expect(200);
+    later(5 * SECOND);
+    await handle(context, removedAt(Date.now()));
+    expect(await context.stores.pendingLinks.list()).toEqual([]);
+    expect(await context.stores.connections.list()).toEqual([]);
+  });
+
+  it('keeps a link made seconds after a removal, and only what belongs to it', async () => {
+    const { context, token, userId, removed } = await removedAtRing();
+    context.cookie = cookieOf(await link(context, alice, 'code-2'));
+    later(SECOND);
+    const fresh = Date.now();
+    await handle(context, motionBody('fresh', fresh));
+    const newToken = await pairComputer(context);
+    expect(await eventTimes(context)).toEqual([fresh, NOW - 25 * SECOND]);
+
+    await handle(context, removedAt(removed));
+    const { stores } = context;
+    expect((await stores.connections.get(alice.accountId))?.userId).toBe(userId);
+    await get(context, '/ring/linked').expect(200);
+    expect(await eventTimes(context)).toEqual([fresh]);
+    await jobs(context, token).expect(401);
+    await jobs(context, newToken).expect(200);
+    expect(await stores.drive.get(alice.accountId)).toBeUndefined();
+    expect(context.google.revoked).toHaveLength(1);
+
+    later(SECOND);
+    await handle(context, removedAt(Date.now()));
+    expect(await stores.connections.list()).toEqual([]);
+    expect(await eventTimes(context)).toEqual([]);
+  });
+
+  it('keeps no event from before the deletion once the customer has linked again', async () => {
+    const context = await customer();
+    later(5 * MINUTE);
+    const before = Date.now();
+    later(SECOND);
     await remove(context).expect(303);
-    later(10 * MINUTE);
+    later(20 * SECOND);
     await link(context, alice, 'code-2');
 
-    await deliver(context.app, removedAt(removed)).expect(200);
-    await context.queue.idle();
-    expect(await context.stores.connections.get(alice.accountId)).toBeDefined();
+    await handle(context, motionBody('late', before));
+    expect(await eventTimes(context)).toEqual([]);
+    later(SECOND);
+    await handle(context, motionBody('fresh', Date.now()));
+    expect(await eventTimes(context)).toEqual([Date.now()]);
+  });
 
-    await deliver(context.app, removedAt(Date.now())).expect(200);
-    await context.queue.idle();
-    expect(await context.stores.connections.get(alice.accountId)).toBeUndefined();
+  it('keeps no event that was being recorded while the customer deleted and linked again', async () => {
+    const context = await customer();
+    const { clips } = context.stores;
+    const find = clips.get;
+    clips.get = async (id) => {
+      clips.get = find;
+      await remove(context).expect(303);
+      later(20 * SECOND);
+      await link(context, alice, 'code-2');
+      return find(id);
+    };
+    await handle(context, motionBody());
+    expect(clips.get).toBe(find);
+    expect(await context.stores.connections.get(alice.accountId)).toBeDefined();
+    expect(await eventTimes(context)).toEqual([]);
   });
 });

@@ -32,7 +32,9 @@ const recording = {
 
 async function linked(options: { plan?: boolean; encrypted?: boolean } = {}) {
   const context = setup();
+  vi.setSystemTime(NOW - 60 * SECOND); // linked before anything is recorded
   const response = await link(context, account);
+  vi.setSystemTime(NOW);
   const cookie = response.headers['set-cookie']![0]!.split(';')[0]!;
   context.fake.setDevices(account.accountId, [
     { id: 'd1', name: 'Front Door', encrypted: options.encrypted },

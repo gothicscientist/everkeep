@@ -43,9 +43,15 @@ function opened(path = ':memory:'): SqliteStores {
 
 /** Links Ring account "a", as the link form does. */
 async function linkedStores(email = 'alice@example.com', stores = opened(), at = 1) {
-  const pending = { accountId: 'a', sealedTokens: `sealed-${at}`, hardwareId: 'h', createdAt: at };
+  const pending = {
+    accountId: 'a',
+    sealedTokens: `sealed-${at}`,
+    hardwareId: 'h',
+    createdAt: at,
+    grantedAt: at,
+  };
   await stores.pendingLinks.put(pending);
-  const user = (await stores.link(pending, email, at))!;
+  const user = (await stores.link(pending, email, at, at))!;
   return { stores, user, pending, connection: (await stores.connections.get('a'))! };
 }
 
@@ -76,17 +82,23 @@ describe('stores', () => {
 
   it('links nothing when the token was deleted or replaced meanwhile', async () => {
     const { pendingLinks, link, connections } = opened();
-    const pending = { accountId: 'a', sealedTokens: 'old', hardwareId: 'h', createdAt: 0 };
-    expect(await link(pending, 'alice@example.com', 1)).toBeUndefined();
+    const pending = {
+      accountId: 'a',
+      sealedTokens: 'old',
+      hardwareId: 'h',
+      createdAt: 0,
+      grantedAt: 0,
+    };
+    expect(await link(pending, 'alice@example.com', 1, 1)).toBeUndefined();
     await pendingLinks.put({ ...pending, sealedTokens: 'new' });
-    expect(await link(pending, 'alice@example.com', 1)).toBeUndefined();
+    expect(await link(pending, 'alice@example.com', 1, 1)).toBeUndefined();
     expect(await connections.list()).toEqual([]);
     expect(await pendingLinks.list()).toHaveLength(1);
   });
 
   it('never accepts a token write from before an account was deleted', async () => {
     const { stores, connection } = await linkedStores();
-    await stores.erase('a', 'customer', 5);
+    await stores.erase('a', 5);
     const again = await linkedStores('alice@example.com', stores, 10);
     expect(await stores.connections.replace(connection, connection.version)).toBe(false);
     expect(await stores.connections.get('a')).toEqual(again.connection);
@@ -94,15 +106,20 @@ describe('stores', () => {
 
   it('lets one request at a time claim a pending link', async () => {
     const { pendingLinks } = opened();
-    await pendingLinks.put({ accountId: 'a', sealedTokens: 's', hardwareId: 'h', createdAt: 0 });
+    const pending = {
+      accountId: 'a',
+      sealedTokens: 's',
+      hardwareId: 'h',
+      createdAt: 0,
+      grantedAt: 0,
+    };
+    await pendingLinks.put(pending);
     expect(await pendingLinks.lock('a', 1000, 500)).toBe(true);
     expect(await pendingLinks.lock('a', 1200, 500)).toBe(false);
     expect(await pendingLinks.lock('a', 1500, 500)).toBe(true);
     await pendingLinks.unlock('a');
     await pendingLinks.markVerified('a');
-    expect(await pendingLinks.list()).toEqual([
-      { accountId: 'a', sealedTokens: 's', hardwareId: 'h', createdAt: 0, verified: true },
-    ]);
+    expect(await pendingLinks.list()).toEqual([{ ...pending, verified: true }]);
     expect(await pendingLinks.lock('missing', 0, 500)).toBe(false);
   });
 
@@ -248,8 +265,8 @@ describe('database setting', () => {
     expect(loadDatabasePath({})).toBe(':memory:');
     expect(loadDatabasePath({ DATABASE_PATH: 'data/e.db' })).toBe('data/e.db');
     expect(() => loadDatabasePath({ NODE_ENV: 'production' })).toThrow('DATABASE_PATH');
-    expect(() =>
-      loadDatabasePath({ NODE_ENV: 'production', DATABASE_PATH: ':memory:' }),
-    ).toThrow('DATABASE_PATH');
+    expect(() => loadDatabasePath({ NODE_ENV: 'production', DATABASE_PATH: ':memory:' })).toThrow(
+      'DATABASE_PATH',
+    );
   });
 });

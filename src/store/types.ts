@@ -15,6 +15,8 @@ export interface PendingLink {
   sealedTokens: string;
   hardwareId: string;
   createdAt: number;
+  /** When Ring issued the token, on Ring's clock. */
+  grantedAt: number;
   /** Set while one request is claiming it. */
   lockedUntil?: number;
   /** Ring accepted the nonce; only the final PATCH is left. */
@@ -28,6 +30,11 @@ export interface RingConnection {
   hardwareId: string;
   status: 'active' | 'needs_relink';
   linkedAt: number;
+  /**
+   * When the customer confirmed this link, on Ring's clock. Ring's events carry
+   * times from the same clock, so they compare exactly.
+   */
+  confirmedAt: number;
   refreshedAt: number;
   /** Bumped on every token write, so a stale refresh cannot overwrite a newer one. */
   version: number;
@@ -36,8 +43,6 @@ export interface RingConnection {
 export interface UserStore {
   findById(id: string): Promise<User | undefined>;
   setTimeZone(id: string, timeZone: string): Promise<void>;
-  /** Does nothing while a Ring account is still linked to this user. */
-  delete(id: string): Promise<void>;
 }
 
 export interface PendingLinkStore {
@@ -173,7 +178,10 @@ export interface ClipRecord {
 
 export interface ClipStore {
   get(id: string): Promise<ClipRecord | undefined>;
-  /** Starts a record. Ignored if it exists, or once the Ring account is gone. */
+  /**
+   * Starts a record. Ignored if it exists, once the Ring account is gone, or when the
+   * event is older than the current link.
+   */
   add(record: ClipRecord): Promise<void>;
   /** Changes a record. A deleted one stays deleted, however late the write. */
   update(record: ClipRecord): Promise<void>;
@@ -224,7 +232,10 @@ export interface LocalCopy {
 export interface CompanionStore {
   /** False when too many pairings are already waiting. Expired ones are dropped first. */
   addPairing(pairing: Pairing, now: number, limit: number): Promise<boolean>;
-  findPairing(by: { code: string } | { secretHash: string }, now: number): Promise<Pairing | undefined>;
+  findPairing(
+    by: { code: string } | { secretHash: string },
+    now: number,
+  ): Promise<Pairing | undefined>;
   /** False if it is gone, someone already approved it, or the Ring account is gone. */
   approvePairing(secretHash: string, accountId: string, now: number): Promise<boolean>;
   deletePairing(secretHash: string): Promise<void>;
@@ -242,9 +253,6 @@ export interface CompanionStore {
   hasSavedCopy(clipId: string): Promise<boolean>;
 }
 
-/** Who asked for the deletion: the customer here, or Ring on their behalf. */
-export type EraseSource = 'customer' | 'ring';
-
 export interface Stores {
   companions: CompanionStore;
   clips: ClipStore;
@@ -258,13 +266,34 @@ export interface Stores {
    * Turns a waiting Ring token into a linked account, creating the customer if
    * needed. Undefined if the token was deleted or replaced meanwhile.
    */
-  link(pending: PendingLink, email: string, at: number): Promise<User | undefined>;
+  link(
+    pending: PendingLink,
+    email: string,
+    at: number,
+    confirmedAt: number,
+  ): Promise<User | undefined>;
   /**
    * Erases everything held for a Ring account in one step, including queued
    * work, and the customer when this was their last Ring account. Later writes
    * by work already under way are ignored. Safe to repeat.
+   *
+   * With `removedAt` (Ring's clock), a token issued or a link confirmed after
+   * that moment stays, and only what is older goes: the result is the same as
+   * if Ring's message had arrived on time.
    */
-  erase(accountId: string, source: EraseSource, at: number): Promise<Erased>;
+  erase(accountId: string, at: number, removedAt?: number): Promise<Erased>;
+  /** Erases a customer with all their Ring accounts, by account id: all or nothing. */
+  eraseCustomer(userId: string, at: number): Promise<Map<string, Erased>>;
+  /** Lets work that waits for Ring or Google find out what was erased meanwhile. */
+  watchErasures<T>(work: (watch: ErasureWatch) => Promise<T>): Promise<T>;
+}
+
+export interface ErasureWatch {
+  /**
+   * Was this Ring account, or the customer with this email, erased since the
+   * work began? A token Ring issued after the removal does not count.
+   */
+  erased(accountIdOrEmail: string, grantedAt?: number): boolean;
 }
 
 /** What the caller still needs in order to withdraw access elsewhere. */

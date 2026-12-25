@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { type ClipFile, type Destination, NoDestinationError } from '../backup/destination.js';
 import type { TokenCipher } from '../crypto.js';
 import type { Logger } from '../log.js';
-import type { DriveConnection, DriveStore } from '../store/types.js';
+import type { DriveConnection, DriveStore, ErasureWatch } from '../store/types.js';
 import { type DriveApi, DriveError } from './api.js';
 import { GoogleAuthError, type GoogleOAuth, type GoogleTokens } from './oauth.js';
 
@@ -128,9 +128,9 @@ export function createDriveDestination(options: DriveDestinationOptions) {
     },
 
     /** Called once Google sends the customer back with a code. */
-    async connect(accountId: string, code: string): Promise<void> {
+    async connect(accountId: string, code: string, watch: ErasureWatch): Promise<void> {
       const connection = seal(accountId, await oauth.exchangeCode(code), now());
-      if (!(await store.put(connection))) {
+      if (watch.erased(accountId) || !(await store.put(connection))) {
         await withdraw(connection);
         throw new NoDestinationError();
       }

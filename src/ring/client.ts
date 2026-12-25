@@ -5,6 +5,8 @@ export interface RingTokens {
   refreshToken: string;
   /** Epoch milliseconds. */
   accessExpiresAt: number;
+  /** When Ring issued them, on Ring's clock. Epoch milliseconds. */
+  grantedAt: number;
 }
 
 export interface RingAuth {
@@ -68,18 +70,20 @@ export function createRingClient(options: RingClientOptions) {
   const now = options.now ?? Date.now;
   const integrationsUrl = `${options.apiBaseUrl}/v1/accounts/me/app-integrations`;
 
-  async function call(request: RingRequest): Promise<unknown> {
-    const response = await options.http(request);
-    if (!response.ok) throw new RingApiError(request.operation, response.status);
-    return response.json();
+  async function request(details: RingRequest): Promise<Response> {
+    const response = await options.http(details);
+    if (!response.ok) throw new RingApiError(details.operation, response.status);
+    return response;
   }
+
+  const call = async (details: RingRequest): Promise<unknown> => (await request(details)).json();
 
   async function requestTokens(
     operation: string,
     hardwareId: string,
     grant: Record<string, string>,
   ): Promise<RingTokens> {
-    const body = (await call({
+    const response = await request({
       operation,
       method: 'POST',
       url: options.tokenUrl,
@@ -89,7 +93,8 @@ export function createRingClient(options: RingClientOptions) {
         client_id: options.clientId,
         client_secret: options.clientSecret,
       },
-    })) as {
+    });
+    const body = (await response.json()) as {
       access_token?: unknown;
       refresh_token?: unknown;
       expires_in?: unknown;
@@ -107,6 +112,7 @@ export function createRingClient(options: RingClientOptions) {
       accessToken: access_token,
       refreshToken: refresh_token,
       accessExpiresAt: now() + expires_in * 1000,
+      grantedAt: Date.parse(response.headers.get('date') ?? '') || now(),
     };
   }
 

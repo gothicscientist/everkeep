@@ -17,7 +17,7 @@ export interface RingEvent {
   /** For device events, the device id. */
   source: string;
   subType?: string;
-  /** When it happened on the device, epoch milliseconds. */
+  /** When it happened, or else when Ring told us. Ring's clock, epoch milliseconds. */
   timestamp?: number;
   componentIds?: string[];
   /** Devices named by a subscription event. */
@@ -29,7 +29,7 @@ const text = (value: unknown): value is string => typeof value === 'string' && v
 /** Returns undefined for anything that does not look like a Ring event. */
 export function parseRingEvent(rawBody: Buffer): RingEvent | undefined {
   let payload: {
-    meta?: { request_id?: unknown; account_id?: unknown };
+    meta?: { time?: unknown; request_id?: unknown; account_id?: unknown };
     data?: {
       id?: unknown;
       type?: unknown;
@@ -62,7 +62,10 @@ export function parseRingEvent(rawBody: Buffer): RingEvent | undefined {
     eventId: id,
     source: text(attributes?.source) ? attributes.source : '',
     subType: text(attributes?.sub_type) ? attributes.sub_type : undefined,
-    timestamp: typeof attributes?.timestamp === 'number' ? attributes.timestamp : undefined,
+    timestamp:
+      typeof attributes?.timestamp === 'number'
+        ? attributes.timestamp
+        : Date.parse(String(payload.meta?.time)) || undefined,
     componentIds: Array.isArray(components) ? components.filter(text) : undefined,
     deviceIds: Array.isArray(devices)
       ? devices.flatMap((device: { id?: unknown }) => (text(device?.id) ? [device.id] : []))

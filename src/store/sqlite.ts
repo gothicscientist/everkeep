@@ -14,6 +14,7 @@ import type {
   ClipRecord,
   Companion,
   DriveConnection,
+  Erased,
   Pairing,
   PendingLink,
   RingConnection,
@@ -67,11 +68,26 @@ const MIGRATIONS = [
   // Proof that deletions happen. It must never say whose data it was.
   `
   CREATE TABLE deletions (deleted_at INTEGER NOT NULL, source TEXT NOT NULL);
+  UPDATE connections SET data = json_set(data, '$.confirmedAt', json_extract(data, '$.linkedAt'));
+  UPDATE pending_links SET data = json_set(data, '$.grantedAt', json_extract(data, '$.createdAt'));
   `,
 ];
 
 /** Condition for writes that must not outlive the Ring account. Takes its id. */
 const STILL_LINKED = 'EXISTS (SELECT 1 FROM connections WHERE account_id = ?)';
+
+/**
+ * When a row was made, for telling an earlier link's data from the current
+ * one's. Tables not named here are erased whole: too much is safer than too little.
+ */
+const MADE_AT: Record<string, string> = {
+  clips: "json_extract(data, '$.createdAt')",
+  // As old as its clip, however late the computer reported it.
+  local_copies: `coalesce(
+    (SELECT json_extract(c.data, '$.createdAt') FROM clips c WHERE c.id = clip_id), 0)`,
+  companions: "json_extract(data, '$.pairedAt')",
+  drive: "json_extract(data, '$.connectedAt')",
+};
 
 export interface SqliteStores extends Stores {
   /** Throws if the stored tokens were encrypted with a different key. */
@@ -170,6 +186,56 @@ export function openSqliteStores(path: string): SqliteStores {
       id,
     );
 
+  /** What was erased while each piece of work ran, up to which moment. */
+  const watches = new Set<Map<string, number>>();
+  const tellWatches = (key: string, upTo: number) => {
+    for (const watch of watches) watch.set(key, Math.max(upTo, watch.get(key) ?? 0));
+  };
+
+  const recordDeletion = (at: number, source: 'customer' | 'ring') =>
+    run('INSERT INTO deletions (deleted_at, source) VALUES (?, ?)', at, source);
+
+  /** Only inside a transaction. Returns how much went. */
+  function eraseAccount(accountId: string, upTo: number): Erased & { rows: number } {
+    const connection = one<RingConnection>(
+      'SELECT data FROM connections WHERE account_id = ?',
+      accountId,
+    );
+    const drive = one<DriveConnection>('SELECT data FROM drive WHERE account_id = ?', accountId);
+    // The customer has linked again since: only what came before that link goes.
+    const keepFrom = connection && connection.confirmedAt > upTo ? connection.linkedAt : undefined;
+
+    run(
+      `DELETE FROM pending_links WHERE account_id = ? AND json_extract(data, '$.grantedAt') <= ?`,
+      accountId,
+      upTo,
+    );
+    let rows = 0;
+    for (const table of accountTables) {
+      if (table === 'pending_links') continue;
+      if (keepFrom === undefined) {
+        rows += run(`DELETE FROM ${table} WHERE account_id = ?`, accountId);
+      } else if (table !== 'connections') {
+        rows += run(
+          `DELETE FROM ${table} WHERE account_id = ? AND ${MADE_AT[table] ?? '0'} < ?`,
+          accountId,
+          keepFrom,
+        );
+      }
+    }
+    if (keepFrom === undefined) {
+      // The ids stay, so a webhook Ring sends again is still recognised.
+      run(
+        `UPDATE inbox SET due_at = NULL, job = NULL
+         WHERE job IS NOT NULL AND json_extract(job, '$.accountId') = ?`,
+        accountId,
+      );
+      if (connection) deleteUnlinkedUser(connection.userId);
+    }
+    const driveKept = keepFrom !== undefined && drive && drive.connectedAt >= keepFrom;
+    return { rows, drive: driveKept ? undefined : drive };
+  }
+
   const checkpoint = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
 
   function user(where: 'id' | 'email', value: string): User | undefined {
@@ -184,7 +250,7 @@ export function openSqliteStores(path: string): SqliteStores {
   }
 
   return {
-    async link(pending, email, at) {
+    async link(pending, email, at, confirmedAt) {
       const { accountId, hardwareId, sealedTokens } = pending;
       const normalized = email.trim().toLowerCase();
       return atomically(() => {
@@ -214,6 +280,7 @@ export function openSqliteStores(path: string): SqliteStores {
           hardwareId,
           status: 'active',
           linkedAt: at,
+          confirmedAt,
           refreshedAt: pending.createdAt,
           // Never a number used before, even if the account was deleted in between:
           // a refresh that started back then must not overwrite these tokens.
@@ -234,33 +301,51 @@ export function openSqliteStores(path: string): SqliteStores {
       });
     },
 
-    async erase(accountId, source, at) {
-      const erased = atomically(() => {
-        const connection = one<RingConnection>(
-          'SELECT data FROM connections WHERE account_id = ?',
-          accountId,
-        );
-        const drive = one<DriveConnection>(
-          'SELECT data FROM drive WHERE account_id = ?',
-          accountId,
-        );
-        for (const table of accountTables) {
-          run(`DELETE FROM ${table} WHERE account_id = ?`, accountId);
-        }
-        // The ids stay, so a webhook Ring sends again is still recognised.
-        run(
-          `UPDATE inbox SET due_at = NULL, job = NULL
-           WHERE job IS NOT NULL AND json_extract(job, '$.accountId') = ?`,
-          accountId,
-        );
-        if (connection) {
-          deleteUnlinkedUser(connection.userId);
-          run('INSERT INTO deletions (deleted_at, source) VALUES (?, ?)', at, source);
-        }
-        return { drive };
+    async erase(accountId, at, removedAt = Number.MAX_SAFE_INTEGER) {
+      const { drive } = atomically(() => {
+        const erased = eraseAccount(accountId, removedAt);
+        if (erased.rows > 0) recordDeletion(at, 'ring');
+        return erased;
       });
+      tellWatches(accountId, removedAt);
+      checkpoint();
+      return { drive };
+    },
+
+    async eraseCustomer(userId, at) {
+      const everything = Number.MAX_SAFE_INTEGER;
+      const email = user('id', userId)?.email;
+      const erased = atomically(() => {
+        const accounts = many<RingConnection>(
+          'SELECT data FROM connections WHERE user_id = ?',
+          userId,
+        ).map(({ accountId }) => {
+          const { drive } = eraseAccount(accountId, everything);
+          return [accountId, { drive }] as const;
+        });
+        deleteUnlinkedUser(userId);
+        if (email) recordDeletion(at, 'customer');
+        return new Map<string, Erased>(accounts);
+      });
+      for (const accountId of erased.keys()) tellWatches(accountId, everything);
+      if (email) tellWatches(email, everything);
       checkpoint();
       return erased;
+    },
+
+    async watchErasures(work) {
+      const seen = new Map<string, number>();
+      watches.add(seen);
+      try {
+        return await work({
+          erased(key, grantedAt = 0) {
+            const upTo = seen.get(key);
+            return upTo !== undefined && grantedAt <= upTo;
+          },
+        });
+      } finally {
+        watches.delete(seen);
+      }
     },
 
     billing: byAccount<BillingRecord>('billing'),
@@ -285,9 +370,6 @@ export function openSqliteStores(path: string): SqliteStores {
       },
       async setTimeZone(id, timeZone) {
         run('UPDATE users SET time_zone = ? WHERE id = ?', timeZone, id);
-      },
-      async delete(id) {
-        deleteUnlinkedUser(id);
       },
     },
 
@@ -364,7 +446,9 @@ export function openSqliteStores(path: string): SqliteStores {
       async add(record) {
         run(
           `INSERT INTO clips (id, account_id, event_id, event_time, next_attempt_at, data)
-           SELECT ?, ?, ?, ?, ?, ? WHERE ${STILL_LINKED}
+           SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (
+             SELECT 1 FROM connections
+             WHERE account_id = ? AND json_extract(data, '$.confirmedAt') <= ?)
            ON CONFLICT (id) DO NOTHING`,
           record.id,
           record.accountId,
@@ -373,6 +457,7 @@ export function openSqliteStores(path: string): SqliteStores {
           record.nextAttemptAt ?? null,
           JSON.stringify(record),
           record.accountId,
+          record.eventTime,
         );
       },
       async update(record) {
@@ -426,8 +511,7 @@ export function openSqliteStores(path: string): SqliteStores {
         );
       },
       async findPairing(by, now) {
-        const [column, value] =
-          'code' in by ? ['code', by.code] : ['secret_hash', by.secretHash];
+        const [column, value] = 'code' in by ? ['code', by.code] : ['secret_hash', by.secretHash];
         const row = db
           .prepare(`SELECT * FROM pairings WHERE ${column} = ? AND expires_at > ?`)
           .get(value!, now);

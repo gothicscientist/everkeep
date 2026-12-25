@@ -20,13 +20,8 @@ export function createRingEventProcessor(deps: ProcessorDeps) {
     const { accountId, type, timestamp } = event;
 
     if (type === 'app_integration_removed') {
-      // Ring retries for about an hour: the customer can have linked again since.
-      if (timestamp !== undefined && (await deps.connections.linkedAfter(accountId, timestamp))) {
-        deps.logger.info('removal of an earlier link ignored');
-        return;
-      }
       // Tokens are already revoked, so nothing here may call Ring.
-      await deps.connections.remove(accountId);
+      await deps.connections.remove(accountId, timestamp);
       return;
     }
 

@@ -209,9 +209,11 @@ The URL handoff keeps local backups off our servers. It is **our design and need
 
 **Removal and deletion** (built)
 - One database step erases every row of the Ring account, its queued webhooks and, with the last Ring account, the customer. The list of tables comes from the schema, so a new table with an `account_id` column is covered by itself.
-- Work already under way cannot write data back: inserts need a linked account, everything else only changes rows that still exist.
-- `app_integration_removed` runs this. A removal older than the current link is ignored, because Ring can deliver late.
-- "Delete my account" runs the same step after a confirmation, then withdraws Google access and signs the browser out. It says before and after that Ring keeps charging until the customer cancels in Ring My Apps.
+- Work already under way cannot write data back: inserts need a linked account, everything else only changes rows that still exist. Work that waits for Ring or Google before it creates a link or a Drive connection asks afterwards whether the account was erased meanwhile (`watchErasures`, in memory only, so nothing about a deleted customer is kept).
+- `app_integration_removed` runs this. Ring can deliver it late, so the step compares times inside the transaction. Everything from before the removal goes. An unfinished link stays only if Ring issued its token after the removal, and never protects older data. If the customer has already finished linking again, that link stays and everything made before it goes.
+- Times that are compared come from one clock. Ring's: the removal, the event, the link confirmation (`confirmedAt`, signed by Ring) and the token (`grantedAt`, the `Date` header of Ring's answer). Ours: when we made a row and when the link was stored.
+- A motion event from before the current link was confirmed is never recorded.
+- "Delete my account" erases all the customer's Ring accounts in one transaction, then withdraws Google access and signs the browser out. If asked, it first moves the Drive folders to the trash; when Google fails, the deletion continues and the customer is told that a folder is left. It says before and after that Ring keeps charging until the customer cancels in Ring My Apps.
 - `deletions` records when and who asked (customer or Ring), and never whose data it was.
 - Clips in the customer's Drive or on their disk stay theirs. Deletion offers to move the Everkeep Drive folder to the trash. It cannot remove files from a PC or NAS. Ring's "all copies" wording against customer-owned files is still to be checked.
 

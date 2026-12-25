@@ -210,7 +210,10 @@ ${timeZoneSelect(timeZone)}
       return;
     }
     try {
-      await deps.drive.destination.connect(connection.accountId, code);
+      const { destination } = deps.drive;
+      await deps.stores.watchErasures((watch) =>
+        destination.connect(connection.accountId, code, watch),
+      );
     } catch (error) {
       const refused = error instanceof GoogleAuthError;
       if (!refused && !(error instanceof NoDestinationError)) throw error;
