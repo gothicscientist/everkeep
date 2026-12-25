@@ -33,6 +33,8 @@ export interface ArchiveRouterDeps {
   drive?: DriveDestination;
   /** The PC and NAS program is switched on. */
   pc: boolean;
+  /** False when Ring did not answer the latest camera check of this account. */
+  isCurrent: (accountId: string) => boolean;
   now?: () => number;
 }
 
@@ -229,6 +231,15 @@ ${input('toTime', 'To time', 'time', params.toTime)}
   const driveUrl = (fileId: string) =>
     `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`;
 
+  /** What Ring said before it stopped answering, told as the past. */
+  function unsureNotice(offline: CameraRecord[]): string {
+    if (offline.length === 0) return '';
+    const lines = offline.map(
+      ({ name }) => `<strong>${escapeHtml(name)} was offline when Ring last told us</strong>`,
+    );
+    return `<aside class="notice">${lines.join('')}<p>Ring did not answer the last time we asked, so this may have changed. <a href="/ring/linked">Check again</a></p></aside>`;
+  }
+
   /** Paid cameras that are offline right now. Only those cost the customer clips. */
   async function offlineNotice(
     offline: CameraRecord[],
@@ -355,7 +366,15 @@ ${input('toTime', 'To time', 'time', params.toTime)}
     const present = cameras.filter((camera) => !camera.removedAt);
     const paid = (camera: CameraRecord) => isPaid(camera, billing.get(camera.accountId), now());
     const savable = present.filter((camera) => camera.encrypted !== true && paid(camera));
-    const offline = savable.filter((camera) => camera.online === false);
+    // While Ring is signed out, nothing is known about its cameras: the top of the page says why.
+    const signedOut = new Set(
+      connections.filter(({ status }) => status === 'needs_relink').map((c) => c.accountId),
+    );
+    const offline = savable.filter(
+      (camera) => camera.online === false && !signedOut.has(camera.accountId),
+    );
+    const offlineNow = offline.filter((camera) => deps.isCurrent(camera.accountId));
+    const offlineBefore = offline.filter((camera) => !deps.isCurrent(camera.accountId));
 
     // One more than a page, to know whether there is another one.
     const found = await stores.archive.search({
@@ -407,6 +426,7 @@ ${input('toTime', 'To time', 'time', params.toTime)}
       nothingToSave: savable.length === 0,
       noCameras: present.length === 0,
       allOffline: offline.length > 0 && offline.length === savable.length,
+      offlineUnsure: offlineBefore.length > 0,
       last: lastClip &&
         lastSeen && {
           label: `${cameras.find(({ deviceId }) => deviceId === lastClip.deviceId)?.name ?? lastClip.deviceName ?? 'Camera'}, ${lastSeen.date}, ${lastSeen.time}`,
@@ -471,7 +491,8 @@ ${input('toTime', 'To time', 'time', params.toTime)}
     ${action}
   </div>
 </section>`;
-    const offlineHtml = await offlineNotice(offline, accountIds, timeZone);
+    const offlineHtml =
+      (await offlineNotice(offlineNow, accountIds, timeZone)) + unsureNotice(offlineBefore);
     const notice = `<div data-live-notice${offlineHtml ? '' : ' hidden'}>${offlineHtml}</div>`;
     // An open page swaps these parts, so its version is made from every word in them.
     const offer = `<div data-live-offer${nudgeHtml ? '' : ' hidden'}>${nudgeHtml}</div>`;

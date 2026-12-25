@@ -29,6 +29,7 @@ describe('the one next step on Clips', () => {
       ['no camera from Ring', { nothingToSave: true, noCameras: true }, 'No camera to save', 'Review cameras'],
       ['no camera and no Drive', { ...stopped, driveStatus: 'none', nothingToSave: true, noCameras: true }, 'No camera to save', 'Review cameras'],
       ['every camera offline', { allOffline: true }, 'Cameras are offline', undefined],
+      ['every camera offline before Ring stopped answering', { allOffline: true, offlineUnsure: true }, 'Cameras may be offline', undefined],
     ];
     for (const [name, change, status, action] of cases) {
       for (const kept of [0, 1, 40]) {
