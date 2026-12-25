@@ -4,6 +4,7 @@ import type { Logger } from '../log.js';
 import { createRateLimit } from '../rateLimit.js';
 import { RingApiError } from '../ring/http.js';
 import { minutesLeft } from '../email/templates.js';
+import { WHAT_YOU_GET } from '../ui/plan.js';
 import type { LinkResult, RingLinking } from '../ring/linking.js';
 import { isFreshTimestamp } from '../ring/nonce.js';
 import type { Sessions } from '../session.js';
@@ -158,13 +159,14 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
       res,
       200,
       'Finish linking Ring',
-      `<p>We may ask you to confirm your email. After that, your cameras page shows what is left to do, such as getting a plan in Ring or connecting Google Drive.</p>
+      `<p>${WHAT_YOU_GET}</p>
 <p class="sub">By linking, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
 <form method="post" action="/api/link">
 <input type="hidden" name="nonce" value="${escapeHtml(nonce)}">
 <input type="hidden" name="time" value="${escapeHtml(time)}">
 <button class="btn" type="submit"><span>Finish linking</span></button>
 </form>
+<p class="sub">We may ask you to confirm your email.</p>
 <p class="sub">Everkeep cannot save a camera while its video encryption is on. Paying for one? You can cancel in Ring My Apps, in the Ring app.</p>`,
     );
   });

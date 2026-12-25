@@ -59,6 +59,7 @@ export function createFakeRing() {
   let corruptMedia = false;
   let eventsPerPage = Infinity;
   let serial = 0;
+  const silentPlans = new Set<string>();
 
   const json = (status: number, body: unknown) =>
     Response.json(body, { status, headers: { Date: new Date().toUTCString() } });
@@ -114,6 +115,7 @@ export function createFakeRing() {
       });
     }
     if (url.pathname === '/v1/accounts/me/subscriptions') {
+      if (silentPlans.has(account.accountId)) return json(403, {});
       return json(200, { data: subscriptions.get(account.accountId) ?? [] });
     }
     if (url.pathname === '/v1/accounts/me/app-integrations') {
@@ -248,6 +250,11 @@ export function createFakeRing() {
           },
         })),
       );
+    },
+    /** Ring refuses every question about the plan of this account, and of no other. */
+    silencePlan(accountId: string, silent = true) {
+      if (silent) silentPlans.add(accountId);
+      else silentPlans.delete(accountId);
     },
     setDevices(accountId: string, list: FakeDevice[]) {
       devices.set(accountId, list);

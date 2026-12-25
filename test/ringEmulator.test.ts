@@ -179,6 +179,7 @@ describe('a cancelled test plan', () => {
       } as unknown as RingClient,
       connections: {
         withAuth: (_id: string, use: (auth: object) => unknown) => use({}),
+        onRemoval: () => undefined,
       } as unknown as RingConnections,
       testAccountIds: [id],
     });

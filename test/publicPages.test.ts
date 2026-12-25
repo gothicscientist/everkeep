@@ -158,8 +158,9 @@ describe('public pages', () => {
       'By linking, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.',
     );
     expect(agreement).toBeGreaterThan(0);
-    // The email code and the plan can come before Google Drive.
-    expect(res.text).toMatch(/confirm your email\..*getting a plan in Ring or connecting Google Drive\./);
+    // What it is for comes first. A code sent by email must not be a surprise.
+    expect(res.text.indexOf('to your own Google Drive.')).toBeLessThan(agreement);
+    expect(res.text).toContain('We may ask you to confirm your email.');
     expect(agreement).toBeLessThan(res.text.indexOf('Finish linking</span>'));
   });
 });

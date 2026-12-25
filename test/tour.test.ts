@@ -180,15 +180,16 @@ describe('first-visit tour', () => {
     const garage = { id: 'd1', name: 'Garage' };
     const porch = { id: 'd2', name: 'Porch' };
     const cookie = cookieOf(await link(context, alice));
-    for (const [words, devices] of [
-      ['Ring shared no cameras', []],
-      ['Video encryption is on', [garage, porch].map((camera) => ({ ...camera, encrypted: true }))],
-      ['Offline', [{ ...garage, offline: true }]],
+    for (const [words, first, devices] of [
+      ['Ring shared no cameras', 'Start your plan', []],
+      // No plan could save these, so nobody is told to start one.
+      ['Video encryption is on', 'No camera to save', [garage, porch].map((camera) => ({ ...camera, encrypted: true }))],
+      ['Offline', 'Start your plan', [{ ...garage, offline: true }]],
     ] as const) {
       context.fake.setDevices(accountId, [...devices]);
       const page = await open(context, cookie, '/ring/linked');
       expect(page.document.body.textContent).toContain(words);
-      expect(page.document.body.textContent).toContain('Start your plan');
+      expect(page.document.querySelector('.panel.todo h2')!.textContent).toBe(first);
       expect(page.document.querySelector('[data-tour]'), words).toBeNull();
       expect(await page.answers()).toEqual([]);
     }
