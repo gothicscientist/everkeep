@@ -17,7 +17,7 @@ One small server (EC2 `t4g.small`, us-east-1) with a fixed IP address. Caddy get
 | 7 | The `Terminal` link | Run `sudo everkeep-release`. The first run takes a few minutes. | The last line it prints. |
 | 8 | [Email limits](https://us-east-1.console.aws.amazon.com/ses/home?region=us-east-1#/account) | **Request production access**, type **Transactional**, website `https://<host>`. Until then SES only sends to verified addresses. | AWS's answer. |
 
-Settings for step 6. Leave out what you do not have yet: without the Ring keys the server runs, but serves only its health check and the public pages. Google and Ring want to see those before they approve the app: `/privacy`, `/terms`, `/delete-data` and `/support` appear once all six settings from `COMPANY_LEGAL_NAME` to `PAGES_EFFECTIVE_DATE` are filled in ([what each one means](../.env.example)). Put a value that contains `$` or `#` in single quotes.
+Settings for step 6. Leave out what you do not have yet: without the Ring keys the server runs, but serves only its health check and the public pages. Google and Ring want to see those before they approve the app: `/privacy`, `/terms`, `/delete-data` and `/support` appear once all six settings from `COMPANY_LEGAL_NAME` to `PAGES_EFFECTIVE_DATE` are filled in ([what each one means](../.env.example)). `SES_FROM_EMAIL` is the address sign-in codes and alerts come from: any name at your `EmailDomain`, for example `hello@example.com`. Put a value that contains `$` or `#` in single quotes.
 
 ```
 APP_STAGE=staging
@@ -38,7 +38,7 @@ PAGES_EFFECTIVE_DATE=
 BILLING_TEST_ACCOUNT_IDS=
 ```
 
-Then follow [`docs/RING_EMULATOR.md`](../docs/RING_EMULATOR.md). **Before real customers:** remove `APP_STAGE` and `BILLING_TEST_ACCOUNT_IDS`, and release again. The live server refuses to start with test accounts, or while one of the six company settings is missing.
+Then follow [`docs/RING_EMULATOR.md`](../docs/RING_EMULATOR.md). **Before real customers:** remove `APP_STAGE` and `BILLING_TEST_ACCOUNT_IDS`, and release again. The live server refuses to start with test accounts, without `SES_FROM_EMAIL`, or while one of the six company settings is missing.
 
 > **Never change `TOKEN_ENCRYPTION_KEY_WRAPPED` or delete the KMS key.** The database and every backup become unreadable.
 
