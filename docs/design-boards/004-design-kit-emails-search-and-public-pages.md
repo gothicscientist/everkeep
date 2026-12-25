@@ -24,7 +24,7 @@ Core Engineer can copy `docs/design-boards/pine-v4-kit/app/` straight into the l
 | [`app/tokens.css`](pine-v4-kit/app/tokens.css) | Colors, display/body type scale, 4px spacing tokens, radii, shadows, spring curves, and sizes |
 | [`app/components.css`](pine-v4-kit/app/components.css) | Production UI primitives (buttons, clip cards, offline gap stripe, live saving pulse, coverage & error banners, fields, modals, responsive desktop/phone frame, `prefers-reduced-motion`, `forced-colors`) |
 | [`app/search.css`](pine-v4-kit/app/search.css) | Search page additions (day headings, result counts, gap list) |
-| [`app/public.css`](pine-v4-kit/app/public.css) | Shared stylesheet for `/privacy`, `/terms`, `/delete-data`, and `/support` |
+| [`assets/ui/public.css`](../../assets/ui/public.css) (moved into the app) | Shared stylesheet for `/privacy`, `/terms`, `/delete-data`, and `/support` |
 | [`app/hero/*.webp`](pine-v4-kit/app/hero/) | Pre-rendered 3-layer hero (`sky`, `aurora`, `pine` for desktop + phone, plus `side.webp`) so only the `aurora` bitmap animates on the compositor (60fps instead of Board 002's 52fps live SVG blur) |
 | [`app/icons.svg`](pine-v4-kit/app/icons.svg), [`app/chevron.svg`](pine-v4-kit/app/chevron.svg), [`app/icon.png`](pine-v4-kit/app/icon.png) | 20-icon SVG sprite, select chevron, and Aurora app icon |
 | [`app/fonts/`](pine-v4-kit/app/fonts/) | Self-hosted `Bricolage Grotesque` + `Hanken Grotesk` WOFF2 + OFL licenses |
@@ -75,16 +75,16 @@ Other desktop states: [Offline gaps](pine-v4-kit/png/search-gaps-desktop.png), [
 
 ![Public legal and support pages on phone](pine-v4-kit/png/public-pages-phone.png)
 
-Generated from a single source of truth ([`docs/public-pages/build.mjs`](../public-pages/build.mjs)) into both plain-English Markdown drafts and strict-CSP static HTML ([`docs/public-pages/site/`](../public-pages/site/)):
+Now served by the app from one source, [`src/publicPages.ts`](../../src/publicPages.ts); the Markdown files are copies for reading ([how it works](../public-pages/README.md)):
 
-| Route | Markdown Draft | Static HTML | Key Requirements Covered |
-|---|---|---|---|
-| `/privacy` | [`privacy.md`](../public-pages/privacy.md) | [`site/privacy.html`](../public-pages/site/privacy.html) | Ring Content Policy 4.1, 5-tab Privacy & Legal Questionnaire, verbatim Google Drive `drive.file` Limited Use disclosure + link, no server video library, no ads/biometrics/AI training, COPPA (<13) |
-| `/terms` | [`terms.md`](../public-pages/terms.md) | [`site/terms.html`](../public-pages/site/terms.html) | `$2.99/cam/mo`, no free trial, Native Ring Billing, Ring `My Apps` cancel path, `Paid through` access, forward-only/E2EE/no-audio/watermark/"clear record" limits, non-alarm disclaimer (Program Requirements 2.8) |
-| `/delete-data` | [`delete-data.md`](../public-pages/delete-data.md) | [`site/delete-data.html`](../public-pages/site/delete-data.html) | Ring Content Policy 4.1.3 & Program Requirements 2.11, in-app deletion steps, explicit "does not cancel billing" warning, email fallback, snapshot roll-off & de-identified audit log |
-| `/support` | [`support.md`](../public-pages/support.md) | [`site/support.html`](../public-pages/site/support.html) | Ring SLA (`24 hours` urgent / `1 to 5 business days` general), public `abuse@` channel (Program Requirements 2.14), zero-JS `<details>` FAQ |
+| Route | Text | Key Requirements Covered |
+|---|---|---|
+| `/privacy` | [`privacy.md`](../public-pages/privacy.md) | Ring Content Policy 4.1, 5-tab Privacy & Legal Questionnaire, verbatim Google Drive `drive.file` Limited Use disclosure + link, no server video library, no ads/biometrics/AI training, COPPA (<13) |
+| `/terms` | [`terms.md`](../public-pages/terms.md) | `$2.99/cam/mo`, no free trial, Native Ring Billing, Ring `My Apps` cancel path, `Paid through` access, forward-only/E2EE/no-audio/watermark/"clear record" limits, non-alarm disclaimer (Program Requirements 2.8) |
+| `/delete-data` | [`delete-data.md`](../public-pages/delete-data.md) | Ring Content Policy 4.1.3 & Program Requirements 2.11, in-app deletion steps, explicit "does not cancel billing" warning, email fallback, backups gone within 14 days |
+| `/support` | [`support.md`](../public-pages/support.md) | Ring SLA (`24 hours` urgent / `1 to 5 business days` general), public `abuse@` channel (Program Requirements 2.14), zero-JS `<details>` FAQ |
 
-**Drive-only default + toggle:** committed files are Drive-only (`companion: false`) and verified by an automated build guard (`node docs/public-pages/build.mjs --check`) that rejects any `PC`, `NAS`, or `companion` string in Drive-only output. Flip with `--companion` only after Ring confirms the PC/NAS saver in writing.
+**Drive-only default:** the pages mention the PC/NAS saver only when the server's `COMPANION_ENABLED` setting is on, which waits for Ring's written answer. A test rejects any `PC`, `NAS`, or `companion` string in the Drive-only pages.
 
 ---
 
@@ -94,10 +94,10 @@ Generated from a single source of truth ([`docs/public-pages/build.mjs`](../publ
 - All 11 PNG sheets rendered in headless Chrome via `node docs/design-boards/pine-v4-kit/render.mjs` with zero horizontal overflow, zero text clipping, zero missing images, and zero CSP violations.
 - `prefers-reduced-motion: reduce` checked in headless Chrome (animations and transitions suppressed cleanly).
 - `emails/fill.mjs` verified for nested `if`/`each` blocks, empty lists, HTML escaping, and literal `{{token}}` injection safety.
-- Drive-only PC/NAS leak guards pass across both `docs/public-pages/build.mjs --check` and `docs/design-boards/pine-v4-full/build.mjs` (extended to cover Drive-only `.srt` captions as well, closing the Board 003 minor nit).
+- Drive-only PC/NAS leak guards pass across both the public pages and `docs/design-boards/pine-v4-full/build.mjs` (extended to cover Drive-only `.srt` captions as well, closing the Board 003 minor nit).
 
 **Still to check before public launch:**
-- Fill bracketed placeholders (`[Company legal name]`, `[Postal address]`, `[State, USA]`, `[domain]`, `[Effective date]`, `[7 to 14 days]`) once Founder completes setup (`docs/CONNECTORS_AND_INFRA.md` items 7–9), and have counsel review legal copy if desired.
+- Fill in the server's six company settings (`.env.example`) once Founder completes setup (`docs/CONNECTORS_AND_INFRA.md` items 7–9), and have counsel review legal copy if desired.
 - Test real phone layout and touch targets on iOS Safari and Android Chrome.
 - Send live test emails through Amazon SES to Gmail (web + iOS/Android), Apple Mail, and Outlook desktop/web to verify dark-mode and Outlook rendering.
 - Re-measure live hero frame rate on real hardware once wired into `PR #22`.

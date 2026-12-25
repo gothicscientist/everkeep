@@ -3,3 +3,6 @@ services:
   app:
     logging: !override
       driver: json-file
+  caddy:
+    logging: !override
+      driver: json-file

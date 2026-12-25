@@ -4,7 +4,7 @@
 - **Last Updated:** 2026-12-25
 - **Hard External Deadline:** Submit for certification **by Feb 15, 2027 latest** (ship earlier to unlock Beta Rollout before the **March 1, 2027** launch)
 - **Active Submission Mode:** **Google Drive only** (`COMPANION_ENABLED=false` per `DEC-005`) until Ring Developer Support confirms the PC/NAS companion program in writing (Question #1 in `docs/CONNECTORS_AND_INFRA.md`).
-- **Bracketed Placeholders:** Fill `[Company legal name]`, `[Postal address]`, `[State, USA]`, `[Year]`, `[domain]`, `[Effective date]` and `[7 to 14 days]` once Founder completes items 7–9 in `docs/CONNECTORS_AND_INFRA.md`.
+- **Bracketed Placeholders:** Fill `[Company legal name]`, `[Postal address]`, `[Year]` and `[domain]` once Founder completes items 7–9 in `docs/CONNECTORS_AND_INFRA.md`. The public pages take the same values from the server's settings.
 - **Code baseline:** Checked against `main` at `0921a6c`, which includes #22 (incidents), #24 (live Pine v4 screens) and #25 (email sign-in and alerts). The Clips, cameras and Settings steps were updated for the first-week changes. Compare again with the deployed app before submitting (section 5).
 
 ---
@@ -167,7 +167,7 @@ Configure both **Staging settings** and **Production settings** tabs under `Conf
 - `GET /auth/sign-in`, `POST /auth/email`, `POST /auth/verify`, `GET` and `POST /auth/magic`, `POST /auth/sign-out`: email sign-in for customers who already linked Ring (`src/routes/auth.ts`, on `main`)
 - `GET /settings/emails`, `POST /api/alerts/preferences`, `GET` and `POST /alerts/unsubscribe`: email alert choices and one-click unsubscribe (`src/routes/alerts.ts`, on `main`)
 - `GET /settings`: plan, destinations, cameras, delete-account link (`src/routes/ui.ts`, on `main`)
-- **Not served by the app:** `/privacy`, `/terms`, `/delete-data` and `/support` are static pages in `docs/public-pages/site/` that still need hosting.
+- **Public pages:** `GET /privacy`, `/terms`, `/delete-data` and `/support` (`src/routes/publicPages.ts`, texts in `src/publicPages.ts`). They answer 404 until the six company settings are filled in (`.env.example`), and the live server does not start without them.
 - `POST /api/companion/*` — Disabled (`404` / not mounted) whenever `COMPANION_ENABLED !== 'true'` (`src/config.ts`, `DEC-005`)
 
 ---
@@ -205,7 +205,7 @@ Every answer below reflects what is **actually built in `src/`** (and explicitly
 - **Data Minimization Practices:** Only `Cameras and Doorbells` scope is requested (no Two-Way Talk, no Sensors, no Chimes). Audio is omitted from backed-up clips by default. Google Drive uses the narrowest `https://www.googleapis.com/auth/drive.file` scope so Everkeep cannot see or access any other file in the user's Drive.
 - **Used for AI Training?** **No.** Neither video frames, metadata, nor user notes are ever used to train AI or machine-learning models.
 - **Secondary Uses (Ads, Profiling, Data Sales, Cross-Property Tracking)?** **None.** Zero advertising SDKs, zero third-party trackers in the authenticated app, zero data sales, zero cross-property tracking, zero biometrics.
-- **Transparency Disclosures:** Pages are written (`docs/public-pages/`). Before submitting, host them, enter the URLs in the portal, and add in-app links (the app does not link to them yet):
+- **Transparency Disclosures:** The app serves the pages and links to them from its start, linking, sign-in, Help and Settings screens. Before submitting, enter the URLs in the portal:
   - Privacy Policy: `https://[domain]/privacy` (includes verbatim Google API Services User Data Policy Limited Use statement)
   - Terms of Service: `https://[domain]/terms`
   - Data Deletion Instructions: `https://[domain]/delete-data`
@@ -226,20 +226,20 @@ Every answer below reflects what is **actually built in `src/`** (and explicitly
   - **Zero Server Video Storage:** Clips stream through memory straight to the customer's Google Drive; Everkeep stores no customer video archive.
 - **Automated checks (in place):** `npm audit --audit-level=high` plus ESLint, TypeScript strict typecheck and Vitest on every pull request.
 - **Production controls (PLANNED: confirm each one is live before submitting this answer):**
-  - Single-node AWS US VM with static outbound IP, TLS 1.2+/1.3 termination, encrypted EBS volume, AWS KMS key management for token encryption key rotation, short-retention encrypted snapshots (7–14 day roll-off) with tested restore drill.
+  - Single-node AWS US VM with static outbound IP, TLS 1.2+/1.3 termination, encrypted EBS volume, AWS KMS key management for token encryption key rotation, encrypted database backups in S3, deleted within 14 days, with a tested restore.
   - Amazon SES production sending. The code for sign-in emails, alerts and the monthly summary is on `main`, but it sends nothing until `SES_FROM_EMAIL` and `COMPANY_POSTAL_ADDRESS` are set. It was tested with a simulator, not yet with real SES.
-- **Access Controls, Monitoring & Audit:** In code today: structured logs carry internal identifiers (such as account ID), never tokens, secrets, email addresses or request bodies (`src/log.ts`), and deletion leaves a de-identified audit record. **Planned, confirm before submitting:** least-privilege AWS IAM, MFA on all developer, AWS and GitHub accounts, and a written rule that staff do not open customer data without consent.
+- **Access Controls, Monitoring & Audit:** In code today: structured logs carry internal identifiers (such as account ID), never tokens, secrets, email addresses or request bodies (`src/log.ts`), and an account deletion leaves one log line that does not say whose account it was. **Planned, confirm before submitting:** least-privilege AWS IAM, MFA on all developer, AWS and GitHub accounts, and a written rule that staff do not open customer data without consent.
 - **Rights Management (Consent, Retention, DSARs, Deletion):**
-  - Self-service in-app deletion (`Settings → Delete account` / `POST /api/account/delete`) immediately erases user profile, encrypted Ring & Google tokens, device/clip index, incident folders/notes, revokes active sessions, and clearly instructs the customer to cancel billing in Ring `My Apps` (because one-way apps receive `403` on `DELETE app-integrations`).
+  - Self-service in-app deletion (`Settings → Delete my account` / `POST /api/account/delete`) immediately erases user profile, encrypted Ring & Google tokens, device/clip index, incident folders/notes, revokes active sessions, and clearly instructs the customer to cancel billing in Ring `My Apps` (because one-way apps receive `403` on `DELETE app-integrations`).
   - Automatic erasure on Ring `app_integration_removed` webhook (`src/webhooks/processor.ts`).
-  - Email DSAR / deletion fallback at `privacy@[domain]` handled within applicable US state privacy law deadlines; encrypted server snapshots roll off within `[7 to 14 days]`.
+  - Email DSAR / deletion fallback at `privacy@[domain]` handled within applicable US state privacy law deadlines; encrypted database backups are gone within 14 days.
 
 ### Tab 5 — Third-Parties
 - **Third-Party Sub-Processors Accessing Ring Data:**
 
 | Third Party | Data Accessed | Purpose | Contractual & Revocation Safeguards |
 |---|---|---|---|
-| **Amazon Web Services (AWS — US Regions)** | Encrypted SQLite DB, app compute memory during MP4 relay, emails via SES: sign-in codes, saving-stopped and camera-offline alerts, monthly summary (email address, camera names, times and clip counts; no video) | Infrastructure hosting, KMS encryption, SES delivery | AWS Customer Agreement & DPA; encrypted EBS/KMS; customer deletion erases DB records immediately and snapshots roll off within `[7 to 14 days]` |
+| **Amazon Web Services (AWS — US Regions)** | Encrypted SQLite DB, app compute memory during MP4 relay, emails via SES: sign-in codes, saving-stopped and camera-offline alerts, monthly summary (email address, camera names, times and clip counts; no video) | Infrastructure hosting, KMS encryption, SES delivery | AWS Customer Agreement & DPA; encrypted EBS/KMS; customer deletion erases DB records immediately and encrypted backups are gone within 14 days |
 | **Google LLC (Google Drive API)** | Customer's own MP4 clips & optional Case files uploaded strictly to the customer's own Google Drive (`Everkeep` folder) | User-directed backup destination | Narrow `drive.file` OAuth scope; strict compliance with Google API Services User Data Policy (Limited Use); user can revoke access in Google Account permissions anytime |
 | **Ring / Amazon** | OAuth tokens, device/event APIs, Native Ring Billing | Account linking, device/recording access, subscription billing | Ring Appstore Schedule & Program Requirements; user can disconnect or cancel anytime in Ring `My Apps` |
 
@@ -320,10 +320,10 @@ Complete every row before clicking **Start review process** in the Ring Develope
   - [ ] **Any clip picture:** comes from our own test camera and still has Ring's watermark.
 - [ ] **Email Sign-In Works For Real:** Amazon SES is out of its sandbox, and a test account received a code and signed in. If not, remove the "Coming back later" paragraph from Reviewer Field 1.
 - [ ] **Planned Controls Confirmed:** Every "PLANNED" answer in section 3 is true in production, or removed.
-- [ ] **Public Pages:** Hosted, linked from the app, and re-read against the shipped features.
+- [ ] **Public Pages:** Live on the real domain with the real company details, and re-read against the shipped features.
 - [ ] **Preflight Checklist Run:** Fetch `https://developer.amazon.com/docs/ring/certify.html#preflight-checklist` (`ring_appstore_check.md`), run against production `main`, and clear all blockers/criticals.
 - [ ] **Founder External Setup (`docs/CONNECTORS_AND_INFRA.md`):** Domain + TLS active, `support@`/`privacy@`/`abuse@` forwarding live, Google OAuth consent screen **In production** (`drive.file` only), AWS VM static IP live, Billing plan `Automatic backup` (`$2.99`, 0-day, Native Ring Billing) submitted, and Identity Verification (**IVV**) green.
-- [ ] **Placeholder Sweep:** Zero remaining `[Company legal name]`, `[Postal address]`, `[Year]`, `[domain]`, `[Effective date]` or `[7 to 14 days]` brackets in portal text or live `/privacy`, `/terms`, `/delete-data`, `/support` pages.
+- [ ] **Placeholder Sweep:** Zero remaining `[Company legal name]`, `[Postal address]`, `[Year]` or `[domain]` brackets in the portal text. (The server never shows brackets on the public pages.)
 - [ ] **Drive-Only Flag Verified:** `COMPANION_ENABLED` is unset / `false` in production unless Ring Support confirmed Question #1 in writing.
 - [ ] **Production Settings Validated:** Run `Test → Validate account linking → Validate production settings` and confirm green **Validated** checkmark on the **Certify** page.
 - [ ] **Real-Device End-to-End Smoke Test:** Verified on a live US Ring camera + real Google Drive account (including one-way linking, live MP4 save, incident ZIP/PDF export, and deletion).

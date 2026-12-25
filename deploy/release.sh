@@ -64,14 +64,16 @@ main() {
     return
   fi
 
-  docker compose logs --no-log-prefix --tail 20 app || true
-  [ -n "$previous" ] || fail "The first release did not start. The reason is above."
+  # Only a test machine keeps logs here. See the logging in compose.yaml.
+  docker compose logs --no-log-prefix --tail 20 app 2>/dev/null || true
+  local reason="The reason is above, or in the CloudWatch log group everkeep."
+  [ -n "$previous" ] || fail "The first release did not start. $reason"
   say "Going back to $previous"
   git checkout --quiet --detach "$previous"
   mv "$etc/settings.env.previous" "$etc/settings.env"
   write_env "$previous"
   start || fail "The release before does not start either. See 'Restore' in deploy/README.md."
-  fail "$commit did not start, the reason is above. $previous is live again."
+  fail "$commit did not start. $previous is live again. $reason"
 }
 
 main "$@"

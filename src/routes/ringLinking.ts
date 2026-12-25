@@ -50,6 +50,7 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
       200,
       'Finish linking Ring',
       `<p>Next, you connect your Google Drive. Then new clips save themselves.</p>
+<p class="sub">By linking, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
 <form method="post" action="/api/link">
 <input type="hidden" name="nonce" value="${escapeHtml(nonce)}">
 <input type="hidden" name="time" value="${escapeHtml(time)}">

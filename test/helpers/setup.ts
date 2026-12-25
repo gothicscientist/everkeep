@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { compose } from '../../src/compose.js';
 import {
+  type CompanyDetails,
   type Env,
   loadBillingConfig,
   loadConfig,
@@ -27,6 +28,7 @@ export interface SetupOptions {
   trustedProxies?: number;
   now?: () => number;
   notReady?: () => string | undefined;
+  company?: CompanyDetails;
   /** Pass the database, key and fakes of an earlier setup to play a restart. */
   stores?: SqliteStores;
   encryptionKey?: string;
