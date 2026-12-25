@@ -165,7 +165,7 @@ There is no free trial, so a new customer has already paid when they first open 
 | Plan ended | The count stays. Your plan ended, with the date | **How to restart** opens Your cameras: the end date and the steps in Ring My Apps |
 
 1. **One next step per state.** One gold button at most. When there is nothing to do, show no button.
-2. **Fix the first broken link first.** Check in this order: Ring, plan, cameras, Drive. Name one problem, not four. One exception: when no camera can be saved, say that before the plan.
+2. **Fix the first broken link first.** Check in this order: Ring, plan, cameras, Drive. Name one problem, not four. One exception: when no camera can be saved, say that before the plan. With several Ring accounts, a paid one whose clips cannot reach Google Drive leads, because waiting clips are given up after a day. Every other account that needs something gets a note with its name and its link.
 3. **Say "saving" only when all four work.** A live light over a broken link is the worst thing we can show. All four must work in the same Ring account, and a confirmed plan alone never promises saving.
 4. **Trouble never hides what they own.** The count stays on the card.
 5. **Words before a zero.** "Ready for your first clip" beats "0 clips kept". Hide numbers that are still zero.

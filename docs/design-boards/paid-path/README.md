@@ -62,6 +62,10 @@ Not changed, because they already had one clear next step: connecting Drive, wai
 
 ![Your cameras, Clips, Settings and Setup, each naming the Ring account whose plan is not confirmed, and Settings for two accounts with the same camera names](png/9-one-of-two.png)
 
+## Google Drive breaks for the paid one
+
+![Clips leads with the Google Drive problem and keeps Check again for the other Ring account, and Setup names both, for a full Google Drive and a signed-out one](png/10-drive-and-silent.png)
+
 `test/planScreens.test.ts` opens all of these pages in every mix of plan (active, not confirmed, none, ended), Google Drive and encryption, with one Ring account and with two.
 
 ## Two Ring accounts, and the monthly email

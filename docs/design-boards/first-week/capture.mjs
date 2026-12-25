@@ -144,6 +144,16 @@ async function twoAccounts(path, names = ['Barn', 'Gate']) {
   await request(house.ctx.app).get('/ring/linked?checked=1').set('Cookie', house.cookie).expect(200);
   return { ...house, path };
 }
+/** 44 characters without a space, and a normal name. */
+const LONG = ['Frontdoorcameraoverthegarageandthedriveway12', 'Gate'];
+async function brokenDrive(path, how) {
+  const house = await twoAccounts(path);
+  if (how === 'full') house.ctx.google.setStorageFull(true);
+  else house.ctx.google.withdrawAccess();
+  await house.event('front', now - 5 * MINUTE, 30);
+  await house.work();
+  return house;
+}
 /** The plan is active, and video encryption is on for every camera. */
 async function paidEncrypted(path) {
   const house = await linked();
@@ -339,6 +349,15 @@ const scenes = {
   '54-one-of-two-setup': () => twoAccounts('/onboarding'),
   '55-one-of-two-cameras': () => twoAccounts('/ring/linked'),
   '56-same-names': () => twoAccounts('/settings', CAMERAS.map(({ name }) => name)),
+  '60-long-name-two-settings': () => twoAccounts('/settings', LONG),
+  '60-long-name-two-clips': () => twoAccounts('/clips', LONG),
+  '60-long-name-two-setup': () => twoAccounts('/onboarding', LONG),
+  '60-long-name-two-cameras': () => twoAccounts('/ring/linked', LONG),
+  // Google Drive breaks for the paid account, with a clip waiting. Ring is silent about the other plan.
+  '61-full-and-silent-clips': () => brokenDrive('/clips', 'full'),
+  '62-full-and-silent-setup': () => brokenDrive('/onboarding', 'full'),
+  '63-drive-out-and-silent-clips': () => brokenDrive('/clips'),
+  '64-drive-out-and-silent-setup': () => brokenDrive('/onboarding'),
   // Paid, but every camera is encrypted.
   '57-paid-encrypted-setup': () => paidEncrypted('/onboarding'),
   '58-paid-encrypted-cameras': () => paidEncrypted('/ring/linked?checked=1'),
@@ -386,11 +405,11 @@ const call = (method, params = {}) => new Promise((done) => {
 });
 const evaluate = async (expression) => (await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
 
-/** Runs in the page: width, contrast and finger size. */
-const measure = `(async () => {
+/** Runs in the page: width, contrast and finger size. `innerWidth` grows with a page that is too wide, so the set width counts. */
+const measure = (width) => `(async () => {
   await document.fonts.ready;
   const faults = [];
-  if (document.documentElement.scrollWidth > innerWidth) faults.push('wider than the screen');
+  if (document.documentElement.scrollWidth > ${width}) faults.push('wider than the screen');
   const numbers = (c) => { const n = (c.match(/[\\d.]+/g) ?? []).map(Number); return [n[0], n[1], n[2], n[3] ?? 1]; };
   const light = ([r, g, b]) => [r, g, b].map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
   const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -402,7 +421,7 @@ const measure = `(async () => {
     range.selectNodeContents(words.currentNode);
     const box = range.getBoundingClientRect();
     if (box.width < 1 || box.height < 1) continue;
-    if (box.right > innerWidth + 0.5 || box.left < -0.5) faults.push('"' + text.slice(0, 40) + '" leaves the screen');
+    if (box.right > ${width} + 0.5 || box.left < -0.5) faults.push('"' + text.slice(0, 40) + '" leaves the screen');
     // Words that stick out of their own cell run into the next one.
     const cell = el.closest('td');
     if (cell && box.right > cell.getBoundingClientRect().right + 0.5) faults.push('"' + text.slice(0, 40) + '" leaves its column');
@@ -449,7 +468,7 @@ try {
       await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       await call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}${path}` });
       await sleep(500);
-      for (const fault of await evaluate(measure)) problems.push(`${name}-${size}: ${fault}`);
+      for (const fault of await evaluate(measure(width))) problems.push(`${name}-${size}: ${fault}`);
       const { data } = await call('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(out, `${name}-${size}.png`), data, 'base64');
     }

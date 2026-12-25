@@ -217,6 +217,141 @@ describe('plans of two Ring accounts', () => {
   });
 });
 
+describe('something else broke, next to a second Ring account', () => {
+  const paid: House = { plan: 'active', drive: true, encrypted: false };
+  const first = 'Ring account with Front Door and Garage';
+  const second = 'Ring account with Barn and Gate';
+  type Broken = 'Drive full' | 'Drive signed out' | 'Ring signed out';
+  const DRIVE = {
+    'Drive full': {
+      status: 'Google Drive is full',
+      detail: '1 clip is waiting. Free up space today. Everkeep tries again every hour.',
+      href: 'https://one.google.com/storage',
+      clips: 'See what fills it',
+      setup: 'It is full. Free up space today to save waiting clips.',
+      setupLink: 'See what fills it',
+    },
+    'Drive signed out': {
+      status: 'Google Drive signed out',
+      detail: '1 clip is waiting. Reconnect today to keep saving.',
+      href: '/ring/linked',
+      clips: 'Reconnect Drive',
+      setup: 'Google signed Everkeep out.',
+      setupLink: 'Reconnect',
+    },
+  } as const;
+
+  /** Breaks one account, while one of its clips waits. */
+  async function breaks({ stores }: Awaited<ReturnType<typeof open>>, broken: Broken, index = 0) {
+    const accountId = idOf(index);
+    await stores.clips.add({
+      id: `waiting-${index}`,
+      accountId,
+      deviceId: `c${index}0`,
+      kind: 'motion',
+      // A clip from before the link is never stored.
+      eventTime: Date.now() + 1000,
+      createdAt: Date.now(),
+      status: 'waiting',
+      attempts: 0,
+      ...(broken === 'Drive full' ? { reason: 'storage_full' as const } : {}),
+    });
+    if (broken === 'Drive signed out') {
+      await stores.drive.put({ ...(await stores.drive.get(accountId))!, status: 'needs_reconnect' });
+    }
+    if (broken === 'Ring signed out') {
+      const connection = (await stores.connections.get(accountId))!;
+      await stores.connections.replace(
+        { ...connection, status: 'needs_relink', version: connection.version + 1 },
+        connection.version,
+      );
+    }
+  }
+  const others = (['active', 'unknown', 'none', 'ended'] as const).flatMap((plan) =>
+    [true, false].map((drive) => ({ plan, drive, encrypted: false })),
+  );
+  const mixes = (['Drive full', 'Drive signed out'] as const).flatMap((broken) =>
+    others.map((other) => [broken, said(other), other] as const),
+  );
+
+  it.each(mixes)('%s, next to: %s', async (broken, _, other) => {
+    const now = DRIVE[broken];
+    const context = await open([paid, other]);
+    await breaks(context, broken);
+    const works = other.plan === 'active' && other.drive;
+    const link = (label: string) => `href="${now.href}"><span>${label}</span>`;
+
+    const clips = await context.read('/clips');
+    expect(count(clips, 'btn gold')).toBeLessThanOrEqual(1);
+    if (works) {
+      expect(clips).toContain('Saving new clips');
+      expect(clips).toContain(
+        `<strong>${now.status}: ${first}</strong><p>${now.detail}</p><p><a href="${now.href}">${now.clips}</a></p>`,
+      );
+    } else {
+      // Clips are given up after a day, so this leads.
+      expect(clips).toContain(`<span>${now.status}</span>`);
+      expect(clips).toContain(`For the ${first}. ${now.detail}`);
+      expect(clips).toContain(`btn gold" ${link(now.clips)}`);
+      expect(clips).not.toContain('is-live');
+    }
+    // The other one keeps its own next step.
+    const notice = `<strong>Plan not confirmed: ${second}</strong><p>Ring did not answer. ${DO_NOT_PAY}</p><p><a href="/ring/linked?checked=1">Check again</a></p>`;
+    if (other.plan === 'unknown') expect(clips).toContain(notice);
+    else expect(clips).not.toContain('Check again');
+
+    const page = await context.read('/onboarding');
+    expect(count(page, 'btn gold')).toBeLessThanOrEqual(1);
+    expect(page).toContain(`<div class="sub">For the ${first}. ${now.setup}</div>`);
+    if (other.plan === 'unknown') {
+      expect(page).toContain('btn gold sm" href="/settings?checked=1"><span>Check again');
+      expect(page).toContain(`<p><a href="${now.href}">${now.setupLink}</a></p>`);
+    } else {
+      expect(page).toContain(`btn gold sm" ${link(now.setupLink)}`);
+    }
+  });
+
+  it('shows both when Google Drive is full for one and signed out for the other', async () => {
+    const context = await open([paid, paid]);
+    await breaks(context, 'Drive full');
+    await breaks(context, 'Drive signed out', 1);
+    const clips = await context.read('/clips');
+    expect(clips).toContain(`For the ${first}. ${DRIVE['Drive full'].detail}`);
+    expect(clips).toContain(`<strong>Google Drive signed out: ${second}</strong>`);
+    expect(count(clips, 'btn gold')).toBe(1);
+  });
+
+  it.each(others.map((other) => [said(other), other] as const))('Ring signed out, next to: %s', async (_, other) => {
+    const context = await open([paid, other]);
+    await breaks(context, 'Ring signed out');
+    const clips = await context.read('/clips');
+    expect(clips).toContain('<span>Ring is signed out</span>');
+    expect(clips).toContain(`For the ${first}. 1 clip is waiting. Open Everkeep from the Ring app`);
+    expect(count(clips, 'btn gold')).toBe(0);
+    // Ring signed out has no button here, so it must not hide the one that can be used.
+    if (other.plan === 'unknown') {
+      expect(clips).toContain(`<strong>Plan not confirmed: ${second}</strong>`);
+      expect(clips).toContain('href="/ring/linked?checked=1">Check again');
+    }
+    if (other.plan === 'active' && !other.drive) {
+      expect(clips).toContain(`<strong>Not saving yet: ${second}</strong>`);
+      expect(clips).toContain('href="/ring/linked">Connect Google Drive');
+    }
+    const page = await context.read('/onboarding');
+    expect(page).toContain('Open Everkeep from the Ring app.');
+    if (!other.drive) {
+      expect(page).toContain(`For the ${second}. Clips go to a folder called Everkeep.`);
+    }
+  });
+
+  it('says which cameras are encrypted when another account has one that is not', async () => {
+    const { read } = await open([{ ...paid, encrypted: true }, { ...paid, plan: 'none' }]);
+    const page = await read('/onboarding');
+    expect(page).toContain(`For the ${first}. Everkeep cannot save these cameras while video encryption is on.`);
+    expect(page).not.toContain('any of your cameras');
+  });
+});
+
 describe('no camera to save', () => {
   it.each([true, false])('leads Setup before the plan and Google Drive (connected: %s)', async (drive) => {
     for (const plan of ['active', 'none', 'ended'] as const) {
