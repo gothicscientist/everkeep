@@ -1,6 +1,6 @@
 # Design Board: Everkeep MVP and Pricing (v1)
 
-- **Status:** Ready to merge. Product and billing locked by the Founder. Price set at $2.99 per camera, inside the Founder's $3.99 ceiling
+- **Status:** Ready to merge. Product and billing locked by the Founder. Price locked by the Founder at $2.99 per camera per month. Screens are in [Board 002](002-visual-design-board-v2.md)
 - **Owner:** Product, Pricing & Design Lead
 - **Target Milestone:** Certification as soon as the build passes preflight. Ring's own deadlines: submission recommended by February 15, certified and live by March 1, 2027
 - **Last Updated:** 2026-12-25
@@ -109,7 +109,7 @@ At equal account numbers the higher price always wins. The real question is how 
 - **Rivals cap us.** The four closest apps charge $1.99 or $2.99, and all offer 7 days free. We ask for payment on day one, so also being the most expensive would be hard to defend.
 - **It need not be lower.** Vault at $1.99 and Footage Forever at $2.99 have almost the same link rate (7.29% and 7.22%).
 
-*What would change this:* proof before we submit the plan that buyers accept $3.99 as readily as $2.99. We have none today.
+**The Founder has locked $2.99.** The comparison above stays as the record of why.
 
 **Path to the prize**
 
@@ -121,13 +121,16 @@ At equal account numbers the higher price always wins. The real question is how 
 
 **Where these numbers come from**
 
-- **Market signal (Measured):** Ring-published 30-day figures as of December 1, 2026, via [Pubstoop](https://pubstoop.com/), for apps with 50 or more clicks, excluding one outlier (Video Wall Live).
+- **Market signal (Measured):** Ring-published 30-day figures as of December 1, 2026, via [Pubstoop](https://pubstoop.com/index.md) (our standard source for Ring Appstore prices and rivals; catalog dated December 24, 2026), for apps with 50 or more clicks, excluding one outlier (Video Wall Live).
 
-  | Price per camera | Apps | Clicks | Accounts linked | Pooled link rate | Median app |
-  |---|---|---|---|---|---|
-  | **$2.99** | 13 | 3,824 | 233 | **6.09%** | **4.40%** |
-  | $3.49 | 0 | - | - | - | - |
-  | $3.99 | 4 | 1,401 | 35 | 2.50% | 3.24% |
+  | Price per camera | Apps | Clicks | Accounts linked | Pooled link rate | Median app | Price × links per 1,000 clicks |
+  |---|---|---|---|---|---|---|
+  | $1.99 | 8 | 4,710 | 292 | 6.20% | 6.30% | $123.37 |
+  | **$2.99** | 13 | 3,824 | 233 | **6.09%** | **4.40%** | **$182.18** |
+  | $3.49 | 0 | - | - | - | - | - |
+  | $3.99 | 4 | 1,401 | 35 | 2.50% | 3.24% | $99.68 |
+
+  The last column compares prices. It is not revenue: it assumes one camera per account and that every linked account pays.
 
   A hint, not proof: $3.99 rests on only four apps, none of them a backup app, and a link is not a paid subscription. **Nothing here tests a 0-day paywall.**
 - **Camera mix (assumption):** average 2.54 per account (35% have 1, 27% have 2, 16% have 3, 10% have 4, 5% have 5, 3% have 6, 3% have 8, 1% have 10). The nearest benchmark is 2.21 devices per owning household ([Parks Associates](https://www.parksassociates.com/blogs/press-releases/parks-associates-30-of-internet-households-own-either-a-smart-camera-or-a-smart-video-doorbell), read in a search summary only).
@@ -292,9 +295,18 @@ None of these holds up engineering. The full Official Rules text was not found o
 |---|---|
 | Automatic PC/NAS and Google Drive backup first, incidents as a light layer | **Locked** |
 | Ring bills customers, monthly per camera or doorbell, no free trial | **Locked** |
-| Price, up to $3.99 | **Set at $2.99** within the Founder's ceiling |
+| Price: $2.99 per camera per month | **Locked** |
 
-**Only the Founder can do this:** complete the Ring developer portal, tax form and Ring's payout setup, because they need the Founder's identity, a US bank account and tax details. Then submit the plan as **$2.99, monthly, no free trial**. A paid app cannot be published until this is complete.
+**Only the Founder can do this** (request goes through the Chief of Staff). A paid app cannot be published until it is complete. It needs a US legal entity (a person in the US may use their full legal name) and a US bank account.
+
+| Step | Open | Do this | Send back |
+|---|---|---|---|
+| 1. Register | [Ring developer console](https://developer.amazon.com/ring/console) | Sign in with the Amazon account that will own the app and finish registration | The registered developer name |
+| 2. Billing | [App list](https://developer.amazon.com/ring/console/apps), then the app, then **Pricing and billing** | Under **4.1 Billing option**, choose **Ring bills customers** and confirm | "Done" |
+| 3. Tax and payout | The "Set up payments in Amazon Developer" banner on that page | **Go to Tax Identity** (ends in a signed Form W-9), then **Go to Stripe Connect** (business details, bank account) | That the step shows **Complete**. Never send bank or tax details |
+| 4. Plan | **4.2 Plans**, then **Add plan** | Plan name: up to 40 characters, without "Ring" or "Amazon". **No free trial**. Monthly price **2.99**. Submit. It cannot be edited afterwards | The plan ID under **Offer**, once it shows **Live** |
+
+Steps come from [Ring's billing guide](https://developer.amazon.com/docs/ring/billing.html). The console pages need a sign-in, so we have not seen them ourselves. The Client ID, Client Secret and HMAC key are shown only once: put them straight into the secrets manager, never in chat or the repo. Problems go to [Ring developer support](https://developer.amazon.com/support/cases/new).
 
 **Ready-to-send request to Ring Developer Support** (not sent; goes through the Chief of Staff)
 
