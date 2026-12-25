@@ -32,6 +32,15 @@ import type {
 
 /** Ring retries for about an hour, then keeps failed webhooks 72 hours for replay. */
 const INBOX_MEMORY_MS = 96 * 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+/** A login that was never finished is dead after 15 minutes. This leaves room for one under way. */
+const PENDING_LINK_MEMORY_MS = 60 * 60_000;
+/** Sign-in codes are counted for up to this long, to limit how many are sent. */
+const CHALLENGE_MEMORY_MS = 2 * 60 * 60_000;
+/** Which emails went out. Nothing looks back further than a month, except as below. */
+const DELIVERY_MEMORY_MS = 400 * DAY_MS;
+const BUSY_TIMEOUT_MS = 5_000;
+const CHECKPOINT_RETRY_MS = 5_000;
 
 /** Add a new entry to change the schema. Never edit one that has been released. */
 const MIGRATIONS = [
@@ -162,6 +171,8 @@ const MIGRATIONS = [
   `
   ALTER TABLE users ADD COLUMN tour_seen INTEGER NOT NULL DEFAULT 0;
   `,
+  // Deleting a clip looks for the incidents it is in. The primary key starts with the incident.
+  'CREATE INDEX incident_clips_clip ON incident_clips (clip_id)',
 ];
 
 /** Condition for writes that must not outlive the Ring account. Takes its id. */
@@ -271,8 +282,13 @@ export interface SqliteStores extends Stores {
   repeatDeletions(records: DeletionRecord[], unsent?: DeletionRecord[]): number;
   /** Throws if the stored tokens were encrypted with a different key. */
   checkKey(cipher: TokenCipher): void;
-  /** Clears the write log, so deleted data does not linger on disk. */
+  /**
+   * Clears the write log, so deleted data does not linger on disk. Never waits: while
+   * a backup is reading the database, it tries again by itself until the log is clear.
+   */
   checkpoint(): void;
+  /** Deletes what has served its purpose. The customer's archive is not touched. */
+  prune(now: number): void;
   /** Throws if the database cannot be read. */
   ping(): void;
   close(): void;
@@ -299,7 +315,7 @@ export function openSqliteStores(
   const db = new DatabaseSync(path);
   if (path !== ':memory:') chmodSync(path, 0o600); // the -wal and -shm files copy this
   db.exec(`
-    PRAGMA busy_timeout = 5000;
+    PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = FULL; -- Ring rotates refresh tokens: a lost write unlinks a customer
     PRAGMA secure_delete = ON; -- overwrite deleted customer data
@@ -497,7 +513,39 @@ export function openSqliteStores(
     return { rows, drive: driveKept ? undefined : drive };
   }
 
-  const checkpoint = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  let checkpointRetry: NodeJS.Timeout | undefined;
+
+  function checkpoint(): void {
+    clearTimeout(checkpointRetry);
+    checkpointRetry = undefined;
+    // Waiting for a reader blocks this whole process, for longer than Ring waits for a
+    // webhook answer.
+    db.exec('PRAGMA busy_timeout = 0');
+    let busy: boolean;
+    try {
+      busy = Number(db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()?.busy) !== 0;
+    } finally {
+      db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+    }
+    if (!busy) return;
+    checkpointRetry = setTimeout(() => {
+      try {
+        checkpoint();
+      } catch {
+        // The next regular one reports it.
+      }
+    }, CHECKPOINT_RETRY_MS).unref();
+  }
+
+  const forgetChallenges = (now: number) =>
+    run(
+      'DELETE FROM auth_challenges WHERE expires_at <= ? AND created_at < ?',
+      now,
+      now - CHALLENGE_MEMORY_MS,
+    );
+  const forgetPairings = (now: number) => run('DELETE FROM pairings WHERE expires_at <= ?', now);
+  const forgetWebhooks = (now: number) =>
+    run('DELETE FROM inbox WHERE due_at IS NULL AND received_at < ?', now - INBOX_MEMORY_MS);
 
   function user(where: 'id' | 'email', value: string): User | undefined {
     const row = db.prepare(`SELECT * FROM users WHERE ${where} = ?`).get(value);
@@ -676,7 +724,7 @@ export function openSqliteStores(
         const normalized = challenge.email.trim().toLowerCase();
         return atomically(() => {
           // Keep recent rate-limit history for 2 hours, purge older expired rows.
-          run('DELETE FROM auth_challenges WHERE expires_at <= ? AND created_at < ?', now, now - 2 * 60 * 60_000);
+          forgetChallenges(now);
           const linked =
             db
               .prepare(
@@ -986,19 +1034,61 @@ export function openSqliteStores(
         );
       },
       async delete(id) {
-        run('DELETE FROM incident_clips WHERE clip_id = ?', id);
-        run('DELETE FROM clips WHERE id = ?', id);
-        run('DELETE FROM local_copies WHERE clip_id = ?', id);
+        atomically(() => {
+          run('DELETE FROM incident_clips WHERE clip_id = ?', id);
+          run('DELETE FROM clips WHERE id = ?', id);
+          run('DELETE FROM local_copies WHERE clip_id = ?', id);
+        });
       },
-      async listDue(now) {
-        return many<ClipRecord>(
-          'SELECT data FROM clips WHERE next_attempt_at <= ? ORDER BY event_time',
-          now,
+      async cancel(id, reason) {
+        // In one step: the worker can save the clip between a read and a write here.
+        return (
+          run(
+            `UPDATE clips SET next_attempt_at = NULL, data = json_remove(
+               iif(status = 'saved', data,
+                 json_set(data, '$.status', 'not_saved', '$.reason', ?2)),
+               '$.nextAttemptAt')
+             WHERE id = ?1 AND next_attempt_at IS NOT NULL`,
+            id,
+            reason,
+          ) === 1
         );
       },
-      async listByAccount(accountId) {
+      // Both name the small index of scheduled clips. Left to choose, SQLite can go through
+      // the whole archive for the account order, which takes seconds.
+      async listDue(now, limit = 100) {
         return many<ClipRecord>(
-          'SELECT data FROM clips WHERE account_id = ? ORDER BY event_time DESC',
+          `SELECT c.data FROM (
+             SELECT id, event_time,
+               row_number() OVER (PARTITION BY account_id ORDER BY event_time) AS turn
+             FROM clips INDEXED BY clips_due WHERE next_attempt_at <= ?
+             ORDER BY turn, event_time LIMIT ?) due
+           JOIN clips c ON c.id = due.id ORDER BY due.turn, due.event_time`,
+          now,
+          limit,
+        );
+      },
+      async listScheduled(accountId) {
+        return many<ClipRecord>(
+          `SELECT data FROM clips INDEXED BY clips_due
+           WHERE account_id = ? AND next_attempt_at IS NOT NULL`,
+          accountId,
+        );
+      },
+      async listByAccount(accountId, { from, before, limit = -1 } = {}) {
+        return many<ClipRecord>(
+          `SELECT data FROM clips WHERE account_id = ? AND event_time >= ? AND event_time < ?
+           ORDER BY event_time DESC LIMIT ?`,
+          accountId,
+          from ?? 0,
+          before ?? Number.MAX_SAFE_INTEGER,
+          limit,
+        );
+      },
+      async firstSaved(accountId) {
+        return one<ClipRecord>(
+          `SELECT data FROM clips WHERE account_id = ? AND status = 'saved'
+           ORDER BY event_time LIMIT 1`,
           accountId,
         );
       },
@@ -1353,7 +1443,7 @@ export function openSqliteStores(
 
     companions: {
       async addPairing(pairing, now, limit) {
-        run('DELETE FROM pairings WHERE expires_at <= ?', now);
+        forgetPairings(now);
         const waiting = Number(db.prepare('SELECT count(*) AS total FROM pairings').get()?.total);
         if (waiting >= limit) return false;
         return (
@@ -1478,7 +1568,7 @@ export function openSqliteStores(
 
     inbox: {
       async add(requestId, job, now) {
-        run('DELETE FROM inbox WHERE due_at IS NULL AND received_at < ?', now - INBOX_MEMORY_MS);
+        forgetWebhooks(now);
         return (
           run(
             `INSERT INTO inbox (request_id, received_at, due_at, job) VALUES (?, ?, ?, ?)
@@ -1532,6 +1622,32 @@ export function openSqliteStores(
 
     checkpoint,
 
+    prune(now) {
+      atomically(() => {
+        forgetChallenges(now);
+        forgetPairings(now);
+        forgetWebhooks(now);
+        run(
+          "DELETE FROM pending_links WHERE json_extract(data, '$.createdAt') < ?",
+          now - PENDING_LINK_MEMORY_MS,
+        );
+        // Kept for good: emails sent once for each link, and once ever.
+        run(
+          `DELETE FROM alert_deliveries AS d WHERE sent_at < ?1 AND (
+             kind IN ('offline_alert', 'back_online', 'monthly_digest')
+             OR (kind = 'saving_stopped' AND dedupe_key GLOB 'storage_full:*')
+             -- A camera can be offline for longer than this, and must not be reported twice.
+             OR (kind = 'offline_gap' AND NOT EXISTS (
+               SELECT 1 FROM offline_gaps g
+               WHERE g.account_id = d.account_id
+                 AND g.device_id = json_extract(d.data, '$.deviceId')
+                 AND g.started_at = json_extract(d.data, '$.startedAt')
+                 AND (g.ended_at IS NULL OR g.ended_at >= ?1))))`,
+          now - DELIVERY_MEMORY_MS,
+        );
+      });
+    },
+
     unsentDeletions: () => unsentDeletions(db),
 
     deletionSent({ mark, at }) {
@@ -1560,6 +1676,7 @@ export function openSqliteStores(
     },
 
     close() {
+      clearTimeout(checkpointRetry);
       db.close();
     },
   };

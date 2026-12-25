@@ -61,6 +61,8 @@ export function parseRetryAfterMs(header: string | null, now = Date.now()): numb
 }
 
 export function createRingHttp(options: RingHttpOptions) {
+  /** Ring counts requests for all accounts together, so one 429 is about every request. */
+  let limitedUntil = 0;
   const doFetch = options.fetch ?? fetch;
   const sleep = options.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms)));
   const now = options.now ?? Date.now;
@@ -80,6 +82,17 @@ export function createRingHttp(options: RingHttpOptions) {
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify(request.json);
     }
+
+    // More requests while Ring refuses them only make the wait longer. Requests for tokens
+    // are not held: they go to another server, and a customer may be waiting for one.
+    const heldMs = request.accessToken ? limitedUntil - now() : 0;
+    if (heldMs > MAX_WAIT_MS) {
+      return new Response(null, {
+        status: 429,
+        headers: { 'Retry-After': String(Math.ceil(heldMs / 1000)) },
+      });
+    }
+    if (heldMs > 0) await sleep(heldMs);
 
     for (let attempt = 1; ; attempt++) {
       let response: Response;
@@ -112,9 +125,12 @@ export function createRingHttp(options: RingHttpOptions) {
       // retried for reads: a repeated write could spend a one-time code or nonce.
       const retryable =
         response.status === 429 || (response.status >= 500 && request.method === 'GET');
+      const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), now());
+      if (response.status === 429 && request.accessToken && retryAfterMs !== undefined) {
+        limitedUntil = Math.max(limitedUntil, now() + retryAfterMs);
+      }
       if (!retryable || attempt === MAX_ATTEMPTS) return response;
 
-      const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), now());
       const waitMs = retryAfterMs ?? 1000 * 2 ** (attempt - 1);
       if (waitMs > MAX_WAIT_MS) return response;
       await response.body?.cancel();

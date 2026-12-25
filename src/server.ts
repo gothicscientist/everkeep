@@ -100,8 +100,12 @@ async function start() {
     });
 
   const maintain = async () => {
-    await services.maintain();
-    database.checkpoint();
+    try {
+      await services.maintain();
+    } finally {
+      database.prune(Date.now());
+      database.checkpoint();
+    }
   };
   const backUpDatabase = async () => {
     try {

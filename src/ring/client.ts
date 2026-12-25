@@ -143,6 +143,8 @@ export interface RingClientOptions {
 }
 
 const DEFAULT_MAX_CLIP_BYTES = 512 * 1024 * 1024;
+/** Every page counts towards Ring's request limit. */
+const MAX_HISTORY_PAGES = 10;
 const DEFAULT_MAX_PICTURE_BYTES = 5 * 1024 * 1024;
 
 /** Blocks loopback, link-local (including AWS IMDS), private, and single-label internal redirect targets. */
@@ -337,6 +339,46 @@ export function createRingClient(options: RingClientOptions) {
     return response;
   }
 
+  async function eventPage(
+    auth: RingAuth,
+    deviceId: string,
+    eventType: 'motion' | 'ding',
+    key?: string,
+  ): Promise<{ events: RingHistoryEvent[]; next?: string }> {
+    // Ring's link to the next page holds only its key, so the filter is sent again.
+    const query = new URLSearchParams({ event_types: eventType, ...(key && { 'page[key]': key }) });
+    const body = (await call({
+      operation: 'event history read',
+      method: 'GET',
+      url: `${options.apiBaseUrl}/v1/history/devices/${encodeURIComponent(deviceId)}/events?${query}`,
+      ...auth,
+    })) as {
+      data?: {
+        id?: unknown;
+        attributes?: { start?: unknown; end?: unknown; preroll_offset?: unknown };
+      }[];
+      links?: { next?: unknown } | null;
+    };
+
+    if (!Array.isArray(body.data)) {
+      throw new Error('Ring event history read returned an unexpected body');
+    }
+    const events = body.data.flatMap(({ id, attributes }) => {
+      const { start, end, preroll_offset } = attributes ?? {};
+      if (typeof id !== 'string' || typeof start !== 'number' || typeof end !== 'number') {
+        return [];
+      }
+      const prerollOffset = typeof preroll_offset === 'number' ? preroll_offset : null;
+      return [{ id, start, end, prerollOffset }];
+    });
+    // Only the key is used, so the link cannot send our token anywhere else.
+    const link = typeof body.links?.next === 'string' ? body.links.next : '';
+    // The key is a time, so a bare + in it is a time zone and not a space.
+    const nextQuery = link.slice(link.indexOf('?') + 1).replaceAll('+', '%2B');
+    const next = new URLSearchParams(nextQuery).get('page[key]');
+    return { events, next: next ?? undefined };
+  }
+
   const module = (componentId?: string) =>
     componentId && { components: [{ component_id: componentId }] };
 
@@ -456,39 +498,26 @@ export function createRingClient(options: RingClientOptions) {
       return typeof enabled === 'boolean' ? enabled : undefined;
     },
 
-    /** Newest first. The first page is enough for events that just happened. */
+    /**
+     * Newest first. Reads further pages for as long as `more` says so about the last one.
+     * Without it, only the first page: enough for events that just happened.
+     */
     async listEvents(
       auth: RingAuth,
       deviceId: string,
       eventType: 'motion' | 'ding',
+      more: (page: RingHistoryEvent[]) => boolean = () => false,
     ): Promise<RingHistoryEvent[]> {
-      const body = (await call({
-        operation: 'event history read',
-        method: 'GET',
-        url: `${options.apiBaseUrl}/v1/history/devices/${encodeURIComponent(deviceId)}/events?event_types=${eventType}`,
-        ...auth,
-      })) as {
-        data?: {
-          id?: unknown;
-          attributes?: {
-            start?: unknown;
-            end?: unknown;
-            preroll_offset?: unknown;
-          };
-        }[];
-      };
-
-      if (!Array.isArray(body.data)) {
-        throw new Error('Ring event history read returned an unexpected body');
+      const events: RingHistoryEvent[] = [];
+      let key: string | undefined;
+      for (let pages = 1; ; pages++) {
+        const page = await eventPage(auth, deviceId, eventType, key);
+        events.push(...page.events);
+        // Ring can name a next page after an empty one, forever.
+        if (page.events.length === 0 || !page.next || page.next === key) return events;
+        if (pages === MAX_HISTORY_PAGES || !more(page.events)) return events;
+        key = page.next;
       }
-      return body.data.flatMap(({ id, attributes }) => {
-        const { start, end, preroll_offset } = attributes ?? {};
-        if (typeof id !== 'string' || typeof start !== 'number' || typeof end !== 'number') {
-          return [];
-        }
-        const prerollOffset = typeof preroll_offset === 'number' ? preroll_offset : null;
-        return [{ id, start, end, prerollOffset }];
-      });
     },
 
     async downloadClip(auth: RingAuth, deviceId: string, clip: ClipRequest): Promise<RingClip> {

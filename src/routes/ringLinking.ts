@@ -1,6 +1,7 @@
 import express, { type Request, type Response, Router } from 'express';
 import { escapeHtml, page } from '../html.js';
 import type { Logger } from '../log.js';
+import { createRateLimit } from '../rateLimit.js';
 import { RingApiError } from '../ring/http.js';
 import { minutesLeft } from '../email/templates.js';
 import type { LinkResult, RingLinking } from '../ring/linking.js';
@@ -19,7 +20,6 @@ export interface RingLinkingRouterDeps {
 
 const FAIL_WINDOW_MS = 15 * 60_000;
 const MAX_FAILED_EXCHANGES_PER_IP = 20;
-const MAX_TRACKED_IPS = 5_000;
 
 const RESTART =
   '<p>Open Everkeep again from the Ring app to get a new link.</p><p class="sub">Already linked? <a href="/auth/sign-in">Sign in</a></p>';
@@ -68,24 +68,8 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
   const router = Router();
   const now = deps.now ?? Date.now;
   const form = express.urlencoded({ extended: false, limit: '4kb' });
-  const failedExchanges = new Map<string, number[]>();
-
-  function recentFailures(ip: string, at: number): number[] {
-    if (failedExchanges.size > MAX_TRACKED_IPS) {
-      for (const [key, times] of failedExchanges) {
-        const fresh = times.filter((t) => at - t < FAIL_WINDOW_MS);
-        if (fresh.length === 0) failedExchanges.delete(key);
-        else failedExchanges.set(key, fresh);
-      }
-    }
-    return (failedExchanges.get(ip) ?? []).filter((t) => at - t < FAIL_WINDOW_MS);
-  }
-
-  function recordFailure(ip: string, at: number): void {
-    const recent = recentFailures(ip, at);
-    recent.push(at);
-    failedExchanges.set(ip, recent);
-  }
+  /** Counts failures only. */
+  const countFailure = createRateLimit(MAX_FAILED_EXCHANGES_PER_IP, FAIL_WINDOW_MS);
 
   /** Only for the customer signed in here: anyone else learns nothing about an account. */
   async function showAlreadyLinked(
@@ -109,7 +93,7 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
   router.post('/ring/token', form, async (req, res) => {
     const ip = req.ip ?? 'unknown';
     const at = now();
-    if (recentFailures(ip, at).length >= MAX_FAILED_EXCHANGES_PER_IP) {
+    if (countFailure.reached(ip, at)) {
       res.status(429).json({ error: 'too_many_requests' });
       return;
     }
@@ -120,7 +104,7 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
       clientId !== undefined &&
       (typeof clientId !== 'string' || clientId !== deps.clientId)
     ) {
-      recordFailure(ip, at);
+      countFailure(ip, at);
       res.status(400).json({ error: 'invalid_client' });
       return;
     }
@@ -135,7 +119,7 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
     } catch (error) {
       if (error instanceof RingApiError) {
         if (error.httpStatus === 400) {
-          recordFailure(ip, at);
+          countFailure(ip, at);
           res.status(400).json({ error: 'invalid_code' });
           return;
         }

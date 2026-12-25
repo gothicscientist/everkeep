@@ -21,6 +21,7 @@ import {
 } from '../companion/protocol.js';
 import { escapeHtml } from '../html.js';
 import type { Logger } from '../log.js';
+import { createRateLimit } from '../rateLimit.js';
 import type { RingClient } from '../ring/client.js';
 import { NeedsRelinkError, type RingConnections } from '../ring/connections.js';
 import { RingApiError } from '../ring/http.js';
@@ -88,38 +89,14 @@ export function companionRouter(deps: CompanionDeps) {
   const json = express.json({ limit: '16kb' });
   const back = '<p><a href="/ring/linked">Back to your cameras</a></p>';
   const wrongCodes = new Map<string, { count: number; since: number }>();
-  const pairStartHits = new Map<string, number[]>();
-  const pairPollHits = new Map<string, number[]>();
-
-  function allowRate(
-    bucket: Map<string, number[]>,
-    ip: string,
-    at: number,
-    windowMs: number,
-    limit: number,
-  ): boolean {
-    if (bucket.size > MAX_TRACKED_KEYS) {
-      for (const [key, times] of bucket) {
-        const fresh = times.filter((t) => at - t < windowMs);
-        if (fresh.length === 0) bucket.delete(key);
-        else bucket.set(key, fresh);
-      }
-    }
-    const recent = (bucket.get(ip) ?? []).filter((t) => at - t < windowMs);
-    if (recent.length >= limit) {
-      bucket.set(ip, recent);
-      return false;
-    }
-    recent.push(at);
-    bucket.set(ip, recent);
-    return true;
-  }
+  const allowPairStart = createRateLimit(MAX_PAIR_STARTS_PER_IP, PAIRING_LIFETIME_MS);
+  const allowPairPoll = createRateLimit(MAX_PAIR_POLLS_PER_IP, POLL_WINDOW_MS);
 
   // ---- pairing
 
   router.post('/api/companion/pair/start', json, async (req, res) => {
     const at = now();
-    if (!allowRate(pairStartHits, req.ip ?? 'unknown', at, PAIRING_LIFETIME_MS, MAX_PAIR_STARTS_PER_IP)) {
+    if (!allowPairStart(req.ip ?? 'unknown', at)) {
       res.status(429).json({ error: 'too_many_requests' });
       return;
     }
@@ -150,7 +127,7 @@ export function companionRouter(deps: CompanionDeps) {
 
   router.post('/api/companion/pair/poll', json, async (req, res) => {
     const at = now();
-    if (!allowRate(pairPollHits, req.ip ?? 'unknown', at, POLL_WINDOW_MS, MAX_PAIR_POLLS_PER_IP)) {
+    if (!allowPairPoll(req.ip ?? 'unknown', at)) {
       res.status(429).json({ error: 'too_many_requests' });
       return;
     }
