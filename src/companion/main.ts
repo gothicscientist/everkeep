@@ -40,9 +40,20 @@ interface Values {
 /** Opens the page to type the code on, if it really is Everkeep's. */
 function openPage(url: string, server: string): void {
   try {
-    if (process.platform !== 'win32' || serverUrl(url) !== serverUrl(server)) return;
-    const program = join(env.SystemRoot ?? 'C:\\Windows', 'System32\\rundll32.exe');
-    const child = spawn(program, ['url.dll,FileProtocolHandler', new URL(url).href], {
+    if (serverUrl(url) !== serverUrl(server)) return;
+    const href = new URL(url).href;
+    const launch =
+      process.platform === 'win32'
+        ? [
+            join(env.SystemRoot ?? 'C:\\Windows', 'System32\\rundll32.exe'),
+            ['url.dll,FileProtocolHandler', href],
+          ]
+        : process.platform === 'darwin'
+          ? ['/usr/bin/open', [href]]
+          : undefined;
+    if (!launch) return;
+    const [program, args] = launch as [string, string[]];
+    const child = spawn(program, args, {
       stdio: 'ignore',
       detached: true,
     });

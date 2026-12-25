@@ -101,3 +101,19 @@ jobs:
       - name: Install, update and remove the Windows package
         shell: powershell # the one customers have
         run: companion\test\windows.test.ps1
+  companion-macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Check companion tests on macOS
+        run: npx vitest run test/companion.test.ts test/companionHardening.test.ts
+      - name: Build, install, update and remove the macOS package
+        shell: bash
+        run: bash companion/test/macos.test.sh

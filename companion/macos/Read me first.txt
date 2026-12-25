@@ -1,0 +1,15 @@
+Everkeep for Mac
+================
+
+1. Double-click the zip to unpack it, then open "Set up Everkeep.command".
+   (If macOS blocks an unsigned download, right-click it and choose Open.)
+2. Choose where to save your clips.
+3. Your Everkeep page opens. Type the code shown in Terminal.
+
+Everkeep runs quietly in the background and starts when you sign in.
+You can delete the downloaded folder after setup.
+
+In your home Applications folder, under Everkeep:
+  Everkeep status.command     Check if clips are saving
+  Set up Everkeep.command     Change folder or reconnect
+  Remove Everkeep.command     Uninstall (your saved clips stay)

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { type ClientRequest, get as httpGet, type IncomingMessage, request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { crc32 } from 'node:zlib';
+import { crc32, inflateRawSync } from 'node:zlib';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDriveApi } from '../src/drive/api.js';
@@ -507,5 +507,46 @@ describe('ZIP writer', () => {
     expect(end.readUInt32LE(list + 76 + 16)).toBe(0xffffffff);
     expect(totalBytes).toBe(offset + end.length);
     expect(() => layOut([file('a', 4 * GB)])).toThrow('smaller than 4 GiB');
+  });
+
+  it('stores Unix executable permissions and supports DEFLATE compression in createZip', () => {
+    const script = Buffer.from('#!/usr/bin/env bash\n' + 'echo hello\n'.repeat(100));
+    const tiny = Buffer.from('ab');
+    const zip = createZip([
+      { name: 'Everkeep/', data: Buffer.alloc(0), mode: 0o755 },
+      { name: 'Everkeep/run.command', data: script, mode: 0o755, compress: true },
+      { name: 'Everkeep/note.txt', data: tiny, mode: 0o644, compress: true },
+    ]);
+
+    const eocd = zip.length - 22;
+    expect(zip.readUInt32LE(eocd)).toBe(0x06054b50);
+    let at = zip.readUInt32LE(eocd + 16);
+    const seen = new Map<string, { method: number; mode: number; content: Buffer }>();
+    for (let n = zip.readUInt16LE(eocd + 10); n > 0; n--) {
+      expect(zip.readUInt32LE(at)).toBe(0x02014b50);
+      const method = zip.readUInt16LE(at + 10);
+      const compressedSize = zip.readUInt32LE(at + 20);
+      const uncompressedSize = zip.readUInt32LE(at + 24);
+      const nameLen = zip.readUInt16LE(at + 28);
+      const extraLen = zip.readUInt16LE(at + 30);
+      const externalAttrs = zip.readUInt32LE(at + 38);
+      const local = zip.readUInt32LE(at + 42);
+      const name = zip.toString('utf8', at + 46, at + 46 + nameLen);
+      const dataStart = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+      const raw = zip.subarray(dataStart, dataStart + compressedSize);
+      const content = method === 8 ? inflateRawSync(raw) : raw;
+      expect(content.length).toBe(uncompressedSize);
+      expect(crc32(content)).toBe(zip.readUInt32LE(at + 16));
+      seen.set(name, { method, mode: (externalAttrs >>> 16) & 0o777, content });
+      at += 46 + nameLen + extraLen;
+    }
+
+    expect(seen.get('Everkeep/')?.mode).toBe(0o755);
+    expect(seen.get('Everkeep/run.command')?.mode).toBe(0o755);
+    expect(seen.get('Everkeep/run.command')?.method).toBe(8);
+    expect(seen.get('Everkeep/run.command')?.content.equals(script)).toBe(true);
+    expect(seen.get('Everkeep/note.txt')?.mode).toBe(0o644);
+    expect(seen.get('Everkeep/note.txt')?.method).toBe(0); // falls back to STORE when smaller
+    expect(seen.get('Everkeep/note.txt')?.content.equals(tiny)).toBe(true);
   });
 });
