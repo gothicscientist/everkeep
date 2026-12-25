@@ -193,6 +193,7 @@ describe('typed email', () => {
       expect(res.text).toContain('can no longer be used. You can send a new one in 1 second.');
       expect(res.text).toContain('Send a new code');
       expect(res.text).not.toContain('name="code"');
+      expect(res.text).not.toMatch(/class="btn[^"]* sm/); // too small to tap on a phone
     }
     expect(w.sent).toHaveLength(1);
 

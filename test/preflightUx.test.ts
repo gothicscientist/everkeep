@@ -241,6 +241,43 @@ describe('after a restart', () => {
     expect(text).toContain('<strong>Garage</strong>');
     expect(text).not.toMatch(/Online|Offline now/);
   });
+
+  it.each(['/clips', '/activity'])('asks Ring once before %s says a camera is offline', async (path) => {
+    const before = await customer([DOOR, { ...GARAGE, offline: true }]);
+    const restart = () => {
+      const { app } = setup(before);
+      return async () =>
+        (await request(app).get(path).set('Cookie', before.cookie).expect(200)).text;
+    };
+    const stillOffline = path === '/clips' ? 'Garage is offline since' : />since \d/;
+    const asked = () => before.fake.calls('GET', '/v1/devices').length;
+    expect(await before.read(path)).toMatch(stillOffline);
+
+    // Ring does not answer: what it said before is told as the past, and polls do not ask again.
+    const unsure = restart();
+    before.fake.failNext('GET /v1/devices', 400);
+    let calls = asked();
+    for (let i = 0; i < 2; i++) {
+      const text = await unsure();
+      expect(text).toContain('Garage');
+      expect(text).not.toMatch(stillOffline);
+    }
+    expect(asked()).toBe(calls + 1);
+
+    // Back online while Everkeep was restarting, and Ring's message about it was missed.
+    before.fake.setDevices(alice.accountId, [DOOR, GARAGE]);
+    const read = restart();
+    calls = asked();
+    for (let i = 0; i < 2; i++) expect(await read()).not.toMatch(stillOffline);
+    expect(asked()).toBe(calls + 1);
+
+    // Signed out: Ring would refuse, so it is not asked.
+    await before.signOut();
+    const signedOut = restart();
+    calls = asked();
+    expect(await signedOut()).not.toMatch(stillOffline);
+    expect(asked()).toBe(calls);
+  });
 });
 
 describe('Ring settings that stop clips', () => {

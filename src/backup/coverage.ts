@@ -50,6 +50,8 @@ export function createCoverage(options: CoverageOptions) {
 
   /** Whether Ring answered the latest camera check of an account. Empty after a restart. */
   const answered = new Map<string, boolean>();
+  /** First checks under way, so that pages opened together ask Ring once. */
+  const firstChecks = new Map<string, Promise<void>>();
 
   /** Asks Ring for the cameras and notes what changed. */
   async function sync(accountId: string): Promise<void> {
@@ -57,6 +59,19 @@ export function createCoverage(options: CoverageOptions) {
       await readCameras(accountId);
       answered.set(accountId, true);
     } catch (error) {
+      answered.set(accountId, false);
+      throw error;
+    }
+  }
+
+  /** Asks Ring for the plan and the cameras. */
+  async function ask(accountId: string): Promise<void> {
+    try {
+      // The customer has often just paid: do not rely on the webhook having arrived.
+      await billing.reconcile(accountId);
+      await sync(accountId);
+    } catch (error) {
+      // Without the plan, the cameras were not asked for either.
       answered.set(accountId, false);
       throw error;
     }
@@ -150,17 +165,31 @@ export function createCoverage(options: CoverageOptions) {
     /** False after a restart, until the first check: what is stored can be from long ago. */
     wasChecked: (accountId: string) => answered.has(accountId),
 
+    /** Asks Ring once about accounts not checked since a restart, before a page shows them. */
+    async checkFirst(accountIds: string[]): Promise<void> {
+      const unchecked = accountIds.filter((id) => !answered.has(id));
+      await Promise.all(
+        unchecked.map((id) => {
+          let check = firstChecks.get(id);
+          if (!check) {
+            // Without an answer, isCurrent is false: the page says that it does not know.
+            check = ask(id)
+              .catch(() => undefined)
+              .finally(() => firstChecks.delete(id));
+            firstChecks.set(id, check);
+          }
+          return check;
+        }),
+      );
+    },
+
     /** `asOf` is set when Ring did not answer and this is what it said before. */
     async list(accountId: string): Promise<{ cameras: Camera[]; asOf?: number }> {
       let failure: unknown;
       try {
-        // The customer has often just paid: do not rely on the webhook having arrived.
-        await billing.reconcile(accountId);
-        await sync(accountId);
+        await ask(accountId);
       } catch (error) {
         failure = error;
-        // Without the plan, the cameras were not asked for either.
-        answered.set(accountId, false);
       }
       const known = (await stores.cameras.list([accountId])).filter((camera) => !camera.removedAt);
       if (failure) {

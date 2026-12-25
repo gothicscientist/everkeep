@@ -1,6 +1,7 @@
 /** The searchable archive: every clip, and every time a camera was offline. */
 import { createHash } from 'node:crypto';
 import { Router } from 'express';
+import type { Coverage } from '../backup/coverage.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml } from '../html.js';
 import type { Logger } from '../log.js';
@@ -34,8 +35,7 @@ export interface ArchiveRouterDeps {
   drive?: DriveDestination;
   /** The PC and NAS program is switched on. */
   pc: boolean;
-  /** False when Ring did not answer the latest camera check of this account. */
-  isCurrent: (accountId: string) => boolean;
+  coverage: Pick<Coverage, 'isCurrent' | 'checkFirst'>;
   now?: () => number;
 }
 
@@ -429,6 +429,11 @@ ${active}
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
     const connections = await stores.connections.listByUser(user.id);
     const accountIds = connections.map(({ accountId }) => accountId);
+    // While Ring is signed out, nothing is known about its cameras: the top of the page says why.
+    const signedOut = new Set(
+      connections.filter(({ status }) => status === 'needs_relink').map((c) => c.accountId),
+    );
+    await deps.coverage.checkFirst(accountIds.filter((id) => !signedOut.has(id)));
     const cameras = await stores.cameras.list(accountIds);
     const params = Object.fromEntries(
       Object.entries(req.query).filter((entry): entry is [string, string] => {
@@ -459,16 +464,12 @@ ${active}
     const present = cameras.filter((camera) => !camera.removedAt);
     const paid = (camera: CameraRecord) => isPaid(camera, billing.get(camera.accountId), now());
     const savable = present.filter((camera) => camera.encrypted !== true && paid(camera));
-    // While Ring is signed out, nothing is known about its cameras: the top of the page says why.
-    const signedOut = new Set(
-      connections.filter(({ status }) => status === 'needs_relink').map((c) => c.accountId),
-    );
-    const current = (accountId: string) => deps.isCurrent(accountId) && !signedOut.has(accountId);
+    const current = (accountId: string) => deps.coverage.isCurrent(accountId) && !signedOut.has(accountId);
     const offline = savable.filter(
       (camera) => camera.online === false && !signedOut.has(camera.accountId),
     );
-    const offlineNow = offline.filter((camera) => deps.isCurrent(camera.accountId));
-    const offlineBefore = offline.filter((camera) => !deps.isCurrent(camera.accountId));
+    const offlineNow = offline.filter((camera) => deps.coverage.isCurrent(camera.accountId));
+    const offlineBefore = offline.filter((camera) => !deps.coverage.isCurrent(camera.accountId));
 
     // One more than a page, to know whether there is another one.
     const found = await stores.archive.search({

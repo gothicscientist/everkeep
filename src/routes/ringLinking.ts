@@ -42,7 +42,7 @@ function linkForm(
   return `<form class="stack-sm" method="post" action="${action}">
 ${hidden}
 ${options.fields ?? ''}
-<button class="btn${options.soft ? ' soft sm' : ''}" type="submit"><span>${button}</span></button>
+<button class="btn${options.soft ? ' soft' : ''}" type="submit"><span>${button}</span></button>
 </form>`;
 }
 
