@@ -161,6 +161,8 @@ export interface BillingRecord {
   /** What each active Ring subscription covers. */
   coverage: { deviceIds: string[]; locationIds: string[]; expiresAt: number }[];
   updatedAt: number;
+  /** Staging only: Ring said that this test account's plan ended, and none has started since. */
+  testPlanEnded?: boolean;
 }
 
 export interface BillingStore {

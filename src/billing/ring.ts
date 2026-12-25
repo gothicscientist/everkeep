@@ -35,6 +35,8 @@ export interface RingBillingOptions {
   /**
    * Staging only. Ring lists no subscriptions for staging users, so these named
    * test accounts are let through without paying, and get a made-up plan of 30 days.
+   * Ring's cancel event ends that plan for the whole account until the next start event,
+   * because those events are all that the Ring Emulator sends.
    */
   testAccountIds?: string[];
   /** Called after deactivation reconciliation so pending jobs for revoked devices can be stopped. */
@@ -100,13 +102,16 @@ export function createRingBilling(options: RingBillingOptions): Billing {
         expiresAt: Math.min(entry.expiresAt, now()),
       }));
     const isTest = testAccountIds.includes(accountId);
+    const testPlanEnded = isTest && (await store.get(accountId))?.testPlanEnded === true;
+    const madeUpPlan = isTest && !testPlanEnded;
     const record: BillingRecord = {
       accountId,
       // A test account's made-up plan is replaced below, so its old ones must not pile up.
-      coverage: active.length > 0 || isTest ? active : await ended(),
+      coverage: active.length > 0 || madeUpPlan ? active : await ended(),
       updatedAt: now(),
+      ...(testPlanEnded && { testPlanEnded }),
     };
-    if (isTest) {
+    if (madeUpPlan) {
       // In the record too, so pages and emails say what saving does.
       const devices = await connections.withAuth(accountId, (auth) => client.listDevices(auth));
       record.coverage.push({
@@ -120,8 +125,9 @@ export function createRingBilling(options: RingBillingOptions): Billing {
 
   return {
     async isEntitled(accountId, { deviceId, locationId }) {
-      if (testAccountIds.includes(accountId)) return true;
-      const record = (await store.get(accountId)) ?? (await reconcile(accountId));
+      const stored = await store.get(accountId);
+      if (testAccountIds.includes(accountId) && !stored?.testPlanEnded) return true;
+      const record = stored ?? (await reconcile(accountId));
       return record.coverage.some(
         (entry) =>
           entry.expiresAt > now() &&
@@ -140,10 +146,17 @@ export function createRingBilling(options: RingBillingOptions): Billing {
       // Revoke first so a failed read cannot leave access open; the read then
       // restores anything another subscription still covers.
       const account = asking.get(accountId);
-      if (account && type === 'subscription_deactivated') account.latest = ++order;
-      const record = await store.get(accountId);
+      const isTest = testAccountIds.includes(accountId);
+      if (account && (isTest || type === 'subscription_deactivated')) account.latest = ++order;
+      const record =
+        (await store.get(accountId)) ??
+        (isTest ? { accountId, coverage: [], updatedAt: now() } : undefined);
+      if (isTest && record) {
+        record.testPlanEnded = type === 'subscription_deactivated';
+        if (type === 'subscription_activated') await store.put(record);
+      }
       if (type === 'subscription_deactivated' && record) {
-        if (deviceIds.length === 0) {
+        if (isTest || deviceIds.length === 0) {
           // Location-wide or unscoped deactivation: expire active coverage immediately until reconciled.
           record.coverage = record.coverage.map((entry) => ({
             ...entry,

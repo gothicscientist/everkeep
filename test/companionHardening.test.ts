@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -8,11 +10,12 @@ import {
 } from 'node:fs';
 import http, { type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGoogleOAuth } from '../src/drive/oauth.js';
+import { removeUnfinished } from '../src/companion/folder.js';
 import { pair, safeSegment, type State, syncOnce } from '../src/companion/sync.js';
 import { companionRouter } from '../src/routes/companion.js';
 import { createApp } from '../src/app.js';
@@ -65,6 +68,43 @@ function spyResponse(status: number, bodyText = '', headers?: Record<string, str
     wasCancelled: () => cancelled,
   };
 }
+
+describe('cleaning up after a power cut', () => {
+  /** Like "System Volume Information" on every Windows drive. Returns how to undo it. */
+  function protect(folder: string): () => void {
+    if (process.platform !== 'win32') {
+      chmodSync(folder, 0o000);
+      return () => chmodSync(folder, 0o700);
+    }
+    const { username } = userInfo();
+    const icacls = (...args: string[]) => execFileSync('icacls', [folder, ...args], { stdio: 'ignore' });
+    icacls('/deny', `${username}:(RD)`);
+    return () => icacls('/remove:d', username);
+  }
+
+  it('skips a folder it may not open, and still cleans the others', async () => {
+    const folder = tempDir();
+    const closed = join(folder, 'A closed folder');
+    const day = join(folder, 'Front Door', '2026-12-25');
+    mkdirSync(closed);
+    mkdirSync(day, { recursive: true });
+    const half = join(day, '.0123456789ab.part');
+    writeFileSync(half, 'half a clip');
+    writeFileSync(join(day, 'mine.part'), 'keep');
+    const undo = protect(closed);
+    try {
+      expect(await removeUnfinished(folder)).toBe(1);
+    } finally {
+      undo();
+    }
+    expect(existsSync(half)).toBe(false);
+    expect(existsSync(join(day, 'mine.part'))).toBe(true);
+  });
+
+  it('still says so when the chosen folder itself cannot be read', async () => {
+    await expect(removeUnfinished(join(tempDir(), 'gone'))).rejects.toThrow(/ENOENT/);
+  });
+});
 
 describe('companion sync hardening', () => {
   it('prefixes leading-dot segments so camera names never collide with .everkeep or .part files', () => {

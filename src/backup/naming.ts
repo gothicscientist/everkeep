@@ -1,16 +1,28 @@
 /** Readable folders and file names, such as "Front Door / 2027-03-12 / 14-14-05 Motion.mp4". */
 import type { ClipRecord } from '../store/types.js';
 
+/** The most a name can hold, in UTF-16 units, which is how Windows counts. */
+const MAX_NAME = 60;
+
+/** Cuts between characters as people see them, so an emoji is kept whole or left out. */
+function shorten(value: string): string {
+  if (value.length <= MAX_NAME) return value;
+  let kept = '';
+  for (const { segment } of new Intl.Segmenter().segment(value)) {
+    if (kept.length + segment.length > MAX_NAME) break;
+    kept += segment;
+  }
+  return kept;
+}
+
 /** Safe on Windows, on a NAS and in Drive. */
 export function safeName(value: string, fallback: string): string {
-  const cleaned = value
+  const oneLine = value
     // eslint-disable-next-line no-control-regex
     .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 60)
-    .replace(/[. ]+$/, '');
-  return cleaned || fallback;
+    .trim();
+  return shorten(oneLine).replace(/[. ]+$/, '') || fallback;
 }
 
 export function localDateTime(time: number, timeZone = 'UTC'): { date: string; time: string } {
