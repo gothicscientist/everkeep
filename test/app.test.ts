@@ -61,6 +61,31 @@ describe('app', () => {
       expect(text).toContain('<h1>We could not find that page</h1>');
     });
 
+    it('says that there is no such page after a form was sent to it', async () => {
+      const text = words(await request(pages).post('/nope').set('Accept', BROWSER).expect(404));
+      expect(text).toContain('<h1>We could not find that page</h1>');
+      expect(text).toContain('Nothing was changed.');
+      expect(text).not.toContain('could not read');
+    });
+
+    it('keeps the tabs of the app for a signed-in customer, also when the database fails', async () => {
+      const get = async (signedIn: () => boolean) =>
+        words(
+          await request(createApp({ logger: silentLogger, signedIn }))
+            .get('/nope')
+            .set('Accept', BROWSER)
+            .expect(404),
+        );
+      const tabs = await get(() => true);
+      expect(tabs).toContain('<nav class="tabs"');
+      expect(tabs).not.toContain('aria-current');
+      expect(await get(() => false)).not.toContain('<nav');
+      const broken = await get(() => {
+        throw new Error('database');
+      });
+      expect(broken).not.toContain('<nav');
+    });
+
     it('says what to do after a mistake of ours, without its details', async () => {
       const read = words(await request(pages).get('/broken').set('Accept', BROWSER).expect(500));
       expect(read).toContain('<h1>Something went wrong</h1>');

@@ -12,8 +12,11 @@ export function escapeHtml(value: string): string {
 export type NavSection = 'clips' | 'incidents' | 'activity' | 'settings' | 'help';
 
 export interface PageOptions {
-  /** Active navigation tab. Omit for standalone / public / error screens. */
-  nav?: NavSection;
+  /**
+   * Active navigation tab. 'none' shows the tabs with none of them active. Omit for
+   * standalone / public screens.
+   */
+  nav?: NavSection | 'none';
   /** True for public / linking / error screens without the app sidebar. */
   standalone?: boolean;
   /** Leaves out the links to the public pages, for when they are not published. */

@@ -52,6 +52,16 @@ describe('email config and SES v2 transport', () => {
     }
   });
 
+  it('does not start with a sender that is not one email address', () => {
+    for (const SES_FROM_EMAIL of ['nonsense', 'a@b', 'Everkeep <hello@example.com>', 'a@example.com, b@example.com']) {
+      for (const NODE_ENV of ['development', 'production']) {
+        expect(() => loadEmailConfig({ NODE_ENV, SES_FROM_EMAIL })).toThrow(
+          'SES_FROM_EMAIL must be one email address',
+        );
+      }
+    }
+  });
+
   it('signs AWS SES v2 requests with deterministic Signature Version 4 headers', async () => {
     const fixedDate = new Date('2026-12-25T12:00:00.000Z');
     const sig1 = signAwsV4({
