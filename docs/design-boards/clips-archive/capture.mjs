@@ -443,6 +443,54 @@ const scenes = {
     // What a customer sees after opening the search and the first incident menu.
     act: `document.querySelectorAll('.search, .clip-add').forEach((el, i) => { if (i < 2) el.open = true; })`,
     // A real click must work under the real security rules, and land in the incident.
+    // The page refreshes itself while the menu is open and the keyboard is on an incident.
+    refresh: async ({ ctx }, size) => {
+      await evaluate(`document.querySelector('.clip-add[open] button').focus()`);
+      const old = await evaluate(`(window.oldList = document.querySelector('[data-live-list]'), document.activeElement.closest('[data-clip]').dataset.clip)`);
+      await ctx.stores.clips.add({
+        id: `new-${size}`, accountId: customer.accountId, deviceId: 'front', kind: 'motion',
+        eventTime: at('18', '14:56:00'), createdAt: now, status: 'waiting', attempts: 0,
+      });
+      await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
+      await sleep(600);
+      if (!(await evaluate(`document.querySelector('[data-live-list]') !== window.oldList
+        && document.activeElement.matches('.clip-add[open] button')
+        && document.activeElement.closest('[data-clip]').dataset.clip === '${old}'`))) {
+        return 'a refresh closed the open menu or lost the keyboard focus';
+      }
+
+      // The keyboard is on the lowest clip and the customer scrolled back to the top.
+      // A new clip must not pull the page down again, with the menu open or closed.
+      const { width, height } = SIZES[size];
+      await call('Emulation.setDeviceMetricsOverride', {
+        width, height, deviceScaleFactor: 1.5, mobile: width < 700,
+      });
+      for (const [i, open] of [true, false].entries()) {
+        const below = await evaluate(`(() => {
+          window.oldList = document.querySelector('[data-live-list]');
+          const menu = [...document.querySelectorAll('.clip-add')].at(-1);
+          menu.open = ${open};
+          menu.querySelector('${open ? 'button' : 'summary'}').focus();
+          window.scrollTo(0, 0);
+          return document.activeElement.getBoundingClientRect().top > innerHeight;
+        })()`);
+        if (!below) return 'the lowest clip is on the first screen, so the scroll check proves nothing';
+        await ctx.stores.clips.add({
+          id: `scroll-${size}-${i}`, accountId: customer.accountId, deviceId: 'front', kind: 'motion',
+          eventTime: at('18', `14:57:0${i}`), createdAt: now, status: 'waiting', attempts: 0,
+        });
+        await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
+        await sleep(600);
+        const { changed, y, kept } = await evaluate(`({
+          changed: document.querySelector('[data-live-list]') !== window.oldList,
+          y: Math.round(scrollY),
+          kept: document.activeElement === [...document.querySelectorAll('.clip-add')].at(-1).querySelector('${open ? 'button' : 'summary'}'),
+        })`);
+        if (!changed || !kept) return `menu ${open ? 'open' : 'closed'}: the list did not refresh or the focus was lost`;
+        if (y !== 0) return `menu ${open ? 'open' : 'closed'}: a new clip moved the page from 0 to ${y} px`;
+      }
+      return '';
+    },
     finish: {
       click: '.clip-add button',
       expect: `location.pathname.startsWith('/incidents/') && document.body.innerText.includes('2:44 PM')`,
@@ -464,7 +512,7 @@ const SIZES = {
 const problems = [];
 
 try {
-  for (const [name, { expectLive, prepare, act, finish }] of Object.entries(scenes)) {
+  for (const [name, { expectLive, prepare, act, refresh, finish }] of Object.entries(scenes)) {
     if (sceneFilter && !new RegExp(sceneFilter).test(name)) continue;
     const { ctx, cookie, path } = await prepare();
     const server = createServer((req, res) => {
@@ -505,7 +553,7 @@ try {
         const hasPcNas = /\\bPC\\b|\\bNAS\\b/i.test(text);
         const isLive = Boolean(document.querySelector('.vault.is-live'));
         const runningAnimations = document.getAnimations ? document.getAnimations().filter((a) => a.playState === 'running').length : 0;
-        const smallTargets = [...document.querySelectorAll('.main a:not(.pill), .main button, .main summary, .main select, .main .search input:not([type=hidden])')]
+        const smallTargets = [...document.querySelectorAll('.main a, .tabs a, .side-nav a, .main button, .main summary, .main select, .main .search input:not([type=hidden])')]
           .map((el) => {
             const r = el.getBoundingClientRect();
             return { label: el.textContent.trim().slice(0, 40), h: Math.round(r.height), w: Math.round(r.width) };
@@ -558,6 +606,8 @@ try {
       await sleep(120);
       const { data } = await call('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(out, `${name}-${size}.png`), data, 'base64');
+      const refreshProblem = refresh && (await refresh({ ctx }, size));
+      if (refreshProblem) problems.push(`${name}-${size}: ${refreshProblem}`);
     }
 
     if (finish) {
