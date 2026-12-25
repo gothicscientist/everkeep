@@ -64,10 +64,14 @@ Nothing here has been tested on Ring's store yet. Treat every number as a reason
 |---|---|
 | Encryption (TAKE and end-to-end) | Listing text. In the app, only when an encrypted camera is found |
 | Starts with new clips, saved without sound | Listing text |
-| Price, no free trial, cancel in Ring My Apps | Listing text. Price and "Cancel any time" on frame 5. Settings, Plan |
+| Price, no free trial, cancel any time | Listing text. Price and "Cancel any time" on frame 5 |
+| How to cancel (Ring My Apps), and saving goes on through the paid-through date | In the app: Settings, Plan. Never in the listing text |
+| Skipping an encrypted camera does not stop its charge | In the app, one line, only when an encrypted camera is found |
 | A clip that was not saved | On that clip, in ember |
 
 We move these facts. We never drop them: a surprised customer is a refund, and refunded revenue does not count for us.
+
+**The word "Ring" never appears in our name, short description or detailed description** ([Ring Program Requirements, section 3](https://developer.amazon.com/docs/ring/program-requirements.html)). The short description is one sentence.
 
 **Banned claims:** "24/7", "guaranteed", "never lose a clip", "tamper-proof", "court-ready", "forever". **Banned filler:** "seamless", "powerful", "effortless", "AI-powered".
 
@@ -106,7 +110,8 @@ The code to copy is [`motion.css`](design-boards/pine-v4/motion.css). See it in 
 - **Fast in, soft landing.** Touch answers in under 0.3 s with only a little bounce. ([Emil Kowalski](https://emilkowal.ski/ui/7-practical-animation-tips), C)
 - **Move the button's face, not its shadow.** It stays smooth. ([Josh Comeau](https://www.joshwcomeau.com/animation/3d-button/), C)
 - **The reward is the result.** Show the clip, the check, the file. No points, no confetti, no "+1".
-- **Never block, never nag.** Only the live glow may keep moving. Respect the device's "reduce motion" setting.
+- **Never block, never nag.** Only the live glow may keep moving. With the device's "reduce motion" setting on, nothing moves at all, buttons and cards included.
+- **Never claim early.** "Saved" and "Downloaded" play only after the real event, never on a timer.
 
 **We never use** growing or dying trees, badges, medals, streaks, levels, points, guilt, fake countdowns, invented discounts, pre-ticked extras or random prizes. Good tools bring people back. Tricks bring refunds.
 

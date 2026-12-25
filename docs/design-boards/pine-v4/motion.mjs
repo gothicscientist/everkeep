@@ -7,7 +7,10 @@ import { icon, pineFlat } from './pine.mjs';
 
 const read = (path, encoding = 'utf8') => readFileSync(new URL(path, import.meta.url), encoding);
 const STILLS = ['parcel', 'porch', 'car', 'patio', 'lawn'];
-const css = `${read('./html/font.css')}${read('./app.css')}${read('./motion.css')}
+const motion = read('./motion.css').replaceAll('\r\n', '\n');
+// The preview's "Less motion" switch reuses the real reduced-motion rules, so the two cannot drift apart.
+const calm = motion.match(/@media \(prefers-reduced-motion: reduce\) \{\n([\s\S]*?)\n\}/)[1].replace(/^ {2}([^{]+) \{/gm, (_, list) => `${list.split(', ').map((one) => `.calm ${one}`).join(', ')} {`);
+const css = `${read('./html/font.css')}${read('./app.css')}${motion}
 ${STILLS.map((name) => `.s-${name} { background: url("data:image/jpeg;base64,${read(`./assets/small/${name}.jpg`, 'base64')}") center / cover; }`).join('\n')}`;
 
 const still = (name) => `<div class="scene s-${name}" role="img" aria-label="Sample camera view"></div>`;
@@ -16,19 +19,19 @@ const button = (label, cls = '', attrs = '') => `<button type="button" class="bt
 const status = (label, kind = '') => `<span class="pill">${tick(kind)}${label}</span>`;
 
 // ---- The moments ----
-const first = () => `<div class="ph stage m-first" data-moment="first">${land({ w: 390, h: 760, moon: [262, 196, 64], horizon: 376, grovesize: 48, tree: { x: 195, y: 416, scale: 1.2 }, glow: [195, 330] })}
+const first = () => `<div class="ph stage m-first is-live" data-moment="first">${land({ w: 390, h: 760, moon: [262, 196, 64], horizon: 376, grovesize: 48, tree: { x: 195, y: 416, scale: 1.2 }, glow: [195, 330] })}
 <h1 class="big">First clip saved</h1><div class="at" style="left:40px;right:40px;top:432px">${card('parcel', 'Front Door', '2:14 PM', 'new')}</div>
 <div class="at" style="left:20px;right:20px;bottom:24px">${button('Watch it', 'gold', 'data-play style="width:100%"')}</div></div>`;
 
 // Only the digits that change get a rolling column.
 const digits = (value, was = value) => { const old = was.toLocaleString('en-US'); return [...value.toLocaleString('en-US')].map((d, i) => (d === old[i] ? d : `<span class="digit"><i style="--was:${old[i]};--now:${d}">${'0123456789'.split('').map((n) => `<b>${n}</b>`).join('')}</i></span>`)).join(''); };
 const CARDS = [['car', 'Driveway', '2:16'], ['parcel', 'Front Door', '2:14'], ['patio', 'Backyard', '12:38'], ['lawn', 'Side Yard', '11:52'], ['porch', 'Front Door', '10:07'], ['patio', 'Backyard', '9:40']];
-const save = () => `<div class="ph stage m-save" data-moment="save"><div class="top" style="height:324px">${land({ w: 390, h: 324, moon: [336, 124, 40], horizon: 262, grovesize: 38, tree: { x: 286, y: 300, scale: 0.88 } })}
+const save = () => `<div class="ph stage m-save is-live" data-moment="save"><div class="top" style="height:324px">${land({ w: 390, h: 324, moon: [336, 124, 40], horizon: 262, grovesize: 38, tree: { x: 286, y: 300, scale: 0.88 } })}
 <div class="at" style="left:20px;top:24px;color:#fff"><div class="brand">${icon('width:36px')}<span class="word" style="font-size:20px">Everkeep</span></div><p class="num count" style="margin-top:44px" data-count="11418">${digits(11418, 11417)}</p><p class="num" style="font-size:19px;font-weight:700;margin-top:4px">clips kept</p></div><div class="at" style="left:20px;bottom:22px">${live()}</div></div>
 <div class="cards">${CARDS.map((c) => card(...c)).join('')}</div>
 <div class="end over-end">${button('Save a clip', '', 'data-play')}</div></div>`;
 
-const living = () => `<div class="vault stage m-live" data-moment="live">${land({ w: 514, h: 486, moon: [338, 176, 64], horizon: 404, grovesize: 50, tree: { x: 257, y: 466, scale: 1.42 }, glow: [257, 390] })}
+const living = () => `<div class="vault stage m-live is-live" data-moment="live">${land({ w: 514, h: 486, moon: [338, 176, 64], horizon: 404, grovesize: 50, tree: { x: 257, y: 466, scale: 1.42 }, glow: [257, 390] })}
 <div class="states at">${live()}${status('Copying Front Door', 'busy')}${status('Front Door saved')}</div><div class="pills at" style="left:24px;bottom:22px">${status('This PC')}${status('Google Drive')}</div></div>`;
 
 const FOLDER = `<svg viewBox="0 0 150 116" width="150" aria-hidden="true"><path d="M8 22a10 10 0 0 1 10-10h34l12 14h68a10 10 0 0 1 10 10v66H8Z" fill="#b9640f"/><rect x="22" y="22" width="104" height="60" rx="6" fill="#fffdf7"/><rect x="30" y="16" width="90" height="60" rx="6" fill="#f2e9d4"/><path d="M4 48a10 10 0 0 1 10-10h122a10 10 0 0 1 10 10l-4 54a10 10 0 0 1-10 9H18a10 10 0 0 1-10-9Z" fill="#8a4a0c"/><path d="M4 44a10 10 0 0 1 10-10h122a10 10 0 0 1 10 10l-4 54a10 10 0 0 1-10 9H18a10 10 0 0 1-10-9Z" fill="#ffc24b"/><path d="M6 44a9 9 0 0 1 8-8h122a9 9 0 0 1 8 8" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="2"/><svg x="55" y="46" width="40" height="50" viewBox="0 0 200 230" style="color:#8a4a0c">${pineFlat()}</svg></svg>`;
@@ -71,14 +74,29 @@ main { display: flex; flex-wrap: wrap; justify-content: center; gap: 44px 42px; 
 .surface { padding: 28px; border-radius: 32px; background: var(--ivory); box-shadow: 0 20px 40px -16px rgb(5 42 28 / .35); } .touch { width: 412px; height: 704px; }
 @media (max-width: 820px) { .fit { zoom: .47; } .surface { padding: 16px; } .touch { width: 326px; height: auto; } }
 /* The "Less motion" switch does what the system setting does. */
-.calm .glow, .calm .rays, .calm .beat::after { animation: none !important; } .calm .go, .calm .go * { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; } .calm .btn > span, .calm .tap, .calm .tap .play { transition: none; }`;
+${calm}`;
 
 const SCRIPT = String.raw`
+// DEMO ONLY. Do not copy this script into the app. Timers here stand in for real events:
+// in the app, "saved" waits for a confirmed save and "done" for the last byte of the download.
 const digits = ${digits};
 const root = document.documentElement;
+const timers = new Map();
+// Pretend events: [milliseconds, what the app would do then].
+const DEMO = {
+  live: (stage) => [[0, () => { stage.dataset.state = 'idle'; }], [900, () => { stage.dataset.state = 'copying'; }], [2800, () => { stage.dataset.state = 'saved'; }], [4700, () => { stage.dataset.state = 'idle'; }]],
+  case: (stage) => [[0, () => { stage.dataset.state = 'idle'; stage.style.setProperty('--progress', 0); void stage.offsetWidth; stage.dataset.state = 'packing'; }],
+    ...[.12, .3, .46, .68, .85, 1].map((part, i) => [300 + i * 270, () => stage.style.setProperty('--progress', part)]), [1950, () => { stage.dataset.state = 'done'; }]],
+};
 function run(stage) {
   const kind = stage.dataset.moment;
   if (kind === 'press') return;
+  if (DEMO[kind]) {
+    const slow = Number(getComputedStyle(root).getPropertyValue('--t')) || 1;
+    (timers.get(stage) ?? []).forEach(clearTimeout);
+    timers.set(stage, DEMO[kind](stage).map(([ms, act]) => setTimeout(act, ms * slow)));
+    return;
+  }
   stage.classList.remove('go');
   if (kind === 'save') {
     const grid = stage.querySelector('.cards'); grid.prepend(grid.lastElementChild);
@@ -103,7 +121,12 @@ const doc = (title, style, body, script) => `<!doctype html>
 writeFileSync(new URL('./motion-preview.html', import.meta.url), doc('Everkeep in motion', PAGE, `<header><div class="brand">${icon('width:52px')}<span class="word" style="font-size:30px;line-height:36px">Everkeep in motion</span></div><label>Slow motion<input type="checkbox" id="slow"></label><label>Less motion<input type="checkbox" id="calm"></label></header>
 <main>${figure('First clip', first())}${figure('Every save', save())}${figure('Touch', `<div class="surface">${press()}</div>`, false)}${figure('Download a case', `<div class="surface"><div class="fit">${pack()}</div></div>`)}${figure('Live status', living())}</main>`, SCRIPT));
 
-// ---- Stills: the same moments, paused at a time in milliseconds ----
-const STRIPS = [['First clip', first, [250, 600, 800, 1050, 1450, 2300], 0.74], ['Every save', save, [120, 380, 560, 750, 1000, 1900], 0.74], ['Live status', living, [500, 1500, 3300, 5000], 0.86], ['Download a case', pack, [350, 1080, 1500, 2600], 0.62]];
-const FREEZE = String.raw`document.querySelectorAll('[data-t]').forEach((box) => { const stage = box.querySelector('.stage'); stage.classList.add('go'); stage.getAnimations({ subtree: true }).forEach((a) => { a.pause(); a.currentTime = Number(box.dataset.t); }); });`;
-writeFileSync(new URL('./html/motion-sheet.html', import.meta.url), doc('Motion stills', `body { width: max-content; padding: 40px; background: linear-gradient(#cfeed8, #fbf0d2); } .strip { display: flex; gap: 34px; margin: 18px 0 40px; } .strip > div > p { margin-top: 14px; text-align: center; font: 700 17px/22px var(--display); }`, STRIPS.map(([title, make, times, zoom]) => `<h2 style="font-size:30px;line-height:36px">${title}</h2><div class="strip">${times.map((t) => `<div data-t="${t}"><div style="zoom:${zoom};padding:8px">${make()}</div><p>${(t / 1000).toFixed(2)} s</p></div>`).join('')}</div>`).join(''), FREEZE));
+// ---- Stills: the same moments, paused. Each is [state the app has set, milliseconds since then, label] ----
+const go = (times) => times.map((t) => ['go', t, `${(t / 1000).toFixed(2)} s`]);
+const STRIPS = [['First clip', first, go([250, 600, 800, 1050, 1450, 2300]), 0.74], ['Every save', save, go([120, 380, 560, 750, 1000, 1900]), 0.74],
+  ['Live status', living, [['idle', 500, 'Resting'], ['copying', 600, 'While it copies'], ['saved', 550, 'Save confirmed'], ['idle', 2500, 'Resting']], 0.86],
+  ['Download a case', pack, [['packing', 350, 'Started', 0.1], ['packing', 1080, 'Packing', 0.45], ['packing', 1500, 'Packing', 0.8], ['done', 800, 'Last byte arrived', 1]], 0.62]];
+const FREEZE = String.raw`document.querySelectorAll('[data-t]').forEach((box) => { const stage = box.querySelector('.stage'); const { state, t, progress } = box.dataset;
+  stage.style.setProperty('--progress', progress); void stage.offsetWidth; if (state === 'go') stage.classList.add('go'); else stage.dataset.state = state;
+  stage.getAnimations({ subtree: true }).forEach((a) => { a.pause(); a.currentTime = a instanceof CSSTransition ? 1e4 : Number(t); }); });`;
+writeFileSync(new URL('./html/motion-sheet.html', import.meta.url), doc('Motion stills', `body { width: max-content; padding: 40px; background: linear-gradient(#cfeed8, #fbf0d2); } .strip { display: flex; gap: 34px; margin: 18px 0 40px; } .strip > div > p { margin-top: 14px; text-align: center; font: 700 17px/22px var(--display); }`, STRIPS.map(([title, make, shots, zoom]) => `<h2 style="font-size:30px;line-height:36px">${title}</h2><div class="strip">${shots.map(([state, t, label, progress = 0]) => `<div data-t="${t}" data-state="${state}" data-progress="${progress}"><div style="zoom:${zoom};padding:8px">${make()}</div><p>${label}</p></div>`).join('')}</div>`).join(''), FREEZE));

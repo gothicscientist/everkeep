@@ -171,7 +171,7 @@ Payment happens inside Ring, before we can check a camera's encryption. The list
 - **Windows PC or NAS:** normal MP4s in readable folders, such as `Front Door / 2027-03-12 / 14-14-05 Motion.mp4`. Nothing to open on the router.
 - **Google Drive:** access only to files Everkeep creates or the customer picks.
 - One destination is required. Both are encouraged.
-- **Storage warning:** at our traffic estimate, an average home adds about 11 GB a month, so a free 15 GB Google account could fill in about six weeks. Show the estimate at setup and warn before it is full. Never delete old clips without being told to.
+- **Storage warning:** no storage maths at setup. Warn once, plainly, when a drive is nearly full, and say what to do. Never delete old clips without being told to. (For planning only: an average home adds about 11 GB a month by our estimate.)
 
 ### 4.3 The archive (home screen)
 - Newest clips first, filtered by camera, date, time and event type. Play, download one, or select many.
@@ -225,7 +225,7 @@ Confirmed through the `ring-appstore-knowledge` MCP and consistent with the Core
 | Only clips recorded **after linking**, up to 180 days old, and only while Ring still holds them | Say "starts saving from today". Never "recover" or "save your history". |
 | Only motion and doorbell recordings | Never "24/7", "continuous" or "every moment". |
 | Permanent overlay with Ring logo, device ID, app name and time | Never "original", "unaltered" or "court-ready". **Final app name before certification.** |
-| Encrypted cameras (E2EE or TAKE) are unsupported | Say so on the listing, which people see before paying, and on the first screen in the app. |
+| Encrypted cameras (E2EE or TAKE) are unsupported | Say so on the listing, which people see before paying. In the app, show it only when an encrypted camera is found, on that camera. |
 | Audio is off by default | MVP saves without audio and says so. Changing this needs a new board. |
 | Live view stops at 30 s (battery) or 60 s (wired) | Not used. |
 | Up to 1080p and 15 minutes per request | Do not promise 4K copies. |

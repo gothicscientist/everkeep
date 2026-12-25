@@ -66,19 +66,21 @@ Each file is 1024 × 1024 and under Ring's 2 MB limit.
 
 **The limits live in the listing text, not in the pictures.** A buyer still sees them on the same page before paying, which protects us from refunds.
 
-Short description (125 characters allowed):
+Ring does not allow its own name in an app's description ([Program Requirements, section 3](https://developer.amazon.com/docs/ring/program-requirements.html)), so neither text uses it. The steps for cancelling live in the app.
 
-> Keep Ring clips past 180 days. Plain MP4 files, saved to your own PC and Google Drive.
+Short description, one sentence (125 characters allowed):
+
+> Keep camera clips past 180 days as plain MP4 files on your own PC and in Google Drive.
 
 Detailed description (500 characters allowed):
 
-> Everkeep copies new motion and doorbell clips from your Ring cameras to your own PC or NAS and Google Drive. Plain MP4 files. Yours, even if you cancel.
+> Everkeep copies new motion and doorbell clips to your own PC or NAS and Google Drive. Plain MP4 files. Yours, even if you cancel.
 >
 > Something happened? Download the whole case in one tap.
 >
-> $2.99 per camera, per month. No free trial. Cancel any time in Ring My Apps.
+> $2.99 per camera, per month. No free trial. Cancel any time.
 >
-> Good to know: Everkeep starts with new clips and saves them without sound. It can't save cameras using TAKE or end-to-end encryption.
+> Good to know: Everkeep starts with new clips and saves them without sound. It can't save cameras that use end-to-end or TAKE encryption.
 
 ## 4. Clips
 
@@ -103,8 +105,8 @@ One hour, three cameras, one gap, one golden button. The download is plain MP4 f
 ![First run and plan](pine-v4/png/first-run-sheet.png)
 
 - **Three steps to a first clip.** The last one is their own clip, glowing, ready to watch.
-- **Encryption appears only when an encrypted camera is found.** Keeping it on comes first and costs less.
-- **The plan says "Paid through",** because Ring tells us when access ends, not whether it will renew.
+- **Encryption appears only when an encrypted camera is found.** Keeping it on comes first. One line says that skipping the camera here does not stop its charge, and where to remove it.
+- **The plan has a name, Automatic backup, and says "Paid through",** because Ring tells us when access ends, not whether it will renew. After a cancellation, saving goes on through that date.
 
 Full size: [linked](pine-v4/png/first-run-1-linked.png), [encrypted camera](pine-v4/png/first-run-2-encryption.png), [pick a home](pine-v4/png/first-run-3-destination.png), [first clip](pine-v4/png/first-run-4-first-clip.png), [plan](pine-v4/png/plan.png).
 
@@ -116,24 +118,26 @@ Full size: [linked](pine-v4/png/first-run-1-linked.png), [encrypted camera](pine
 |---|---|---|---|
 | **First clip** | The clip rises in, its check draws, light leaves the card, the aurora lights up behind the pine | 2.3 s | Once per customer |
 | **Every save** | The card drops in, its check draws, its edge glows, the aurora lifts, the number rolls | 1.9 s | Only while Clips is open. Several clips at once play it once |
-| **Live status** | The dot and aurora breathe. The label moves from "Saving new clips" to "Copying Front Door" to "Front Door saved" and back | 5 s | While saving works |
-| **Download a case** | A light sweeps the timeline, clips hop into the folder, the button fills | 2.7 s | Every case. The bar follows the real download |
+| **Live status** | The dot and aurora breathe. The label moves to "Copying Front Door", then "Front Door saved", then back | As long as the copy takes | Glow: while saving works. "Saved": only after a confirmed save |
+| **Download a case** | A light sweeps the timeline, clips hop into the folder, the button fills | As long as the download takes | Every case. The bar follows the bytes. The check waits for the last one |
 | **Touch** | Buttons sink onto their edge, cards lift | Under 0.3 s | Always |
 
 **Rules that keep it a pleasure**
 
 - Nothing waits for an animation. Every button works while one plays.
 - The number counts only clips really saved. It is never rounded up or invented.
+- **Success waits for the real event.** "Saved" and "Downloaded" never appear because a timer ran out.
 - If saving stops, the glow stops. The light must never say "live" when it is not.
-- Customers who ask their device for less motion get the finished picture at once.
+- Customers who ask their device for less motion get the finished picture at once. Nothing moves, fades or loops, and that includes buttons and cards under a finger.
 
 ## 8. For engineering
 
-- Copy [`pine-v4/motion.css`](pine-v4/motion.css). Add the class `go` to the container to play a moment; remove it and add it again to replay. `--t` stretches every duration (4 is slow motion).
+- Copy [`pine-v4/motion.css`](pine-v4/motion.css). Its first lines list every hook and the event that may set it: `is-live`, `go`, `data-state` and `--progress`. Nothing in the file claims success by itself. `--t` stretches every duration (4 is slow motion).
 - Movement uses `transform` and `opacity`. In headless Chrome on one Windows PC the four moments averaged 52 to 53 frames a second, with a slowest frame of 54 ms. The soft aurora is the costly part: in the real app, ship it as a ready-made image layer instead of a live blur. Not yet tested on a real phone.
 - [`app.css`](pine-v4/app.css) holds colours, buttons and cards. [`pine.mjs`](pine-v4/pine.mjs) draws the pine and icon as SVG; [`land.mjs`](pine-v4/land.mjs) draws the landscape.
-- Redraw everything (about 15 seconds, needs Chrome): `cd docs/design-boards/pine-v4 && node build.mjs && node render.mjs scene && node motion.mjs && node render.mjs`. It reports any cut-off text.
+- Redraw everything (about 15 seconds, needs Chrome): `cd docs/design-boards/pine-v4 && node build.mjs && node render.mjs scene && node motion.mjs && node render.mjs`. It reports any cut-off text. `node check-motion.mjs` (about 30 seconds) then proves that nothing moves with "reduce motion" on, and that "saved" and "Downloaded" stay hidden until the app says so.
 - Keyboard order, focus states and screen-reader labels still need building in the real app. "Save a clip" in the preview is a demo control, not an app button.
+- The script inside `motion-preview.html` is **demo only**. Its timers stand in for real events, so do not copy it. If the browser hands the case download to its own download manager, we cannot see the last byte: the button then says "Download started" and shows no check.
 
 ## 9. Before these go live
 
@@ -141,6 +145,7 @@ Full size: [linked](pine-v4/png/first-run-1-linked.png), [encrypted camera](pine
 |---|---|
 | **PC and NAS** | Ring has not confirmed the companion program is allowed. If the answer is no, "PC" and "NAS" come off frame 2, the listing text and the app |
 | **Listing pictures** | Rebuild them from the working app. Ring requires accurate images, so the pine, counter and live status must ship before they appear in the store |
+| **"Ring" in pictures** | Frames 1 and 3 use the name to describe whose clips they are. If Ring's reviewer objects, they become "Own your footage." and "180-day limit" |
 | **Glow** | The Founder picks A, B, C or D |
 | **Name** | "Everkeep" is still a working name |
 | **Next screens** | Settings, activity, alerts, empty states, cover image and video storyboard get the same look (PR #18) |
