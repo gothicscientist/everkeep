@@ -82,7 +82,9 @@ export function createEmailProof(options: EmailProofOptions) {
       const expiresAt = Number(time) + LINK_VALID_MS;
       const minutes = Math.max(1, Math.floor((expiresAt - at) / 60_000));
       const last = link.emailProof;
-      if (last && at - last.sentAt < RESEND_COOLDOWN_MS && emailOf(link) === email) {
+      // A code with no tries left is no use, so its replacement need not wait.
+      const usable = last !== undefined && last.attempts < MAX_VERIFY_ATTEMPTS;
+      if (usable && at - last.sentAt < RESEND_COOLDOWN_MS && emailOf(link) === email) {
         return { result: { status: 'code_sent', email, minutes, again: true } };
       }
       const sends = (last?.sends ?? 0) + 1;

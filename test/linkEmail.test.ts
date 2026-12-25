@@ -177,6 +177,19 @@ describe('typed email', () => {
     await w.enter(w.code()).expect(303);
   });
 
+  it('sends a new code at once when the last one can no longer be used', async () => {
+    const w = world();
+    await link(w, quiet);
+    await w.ask('quinn@example.com');
+    const spent = w.code();
+    for (let i = 0; i < 5; i++) await w.enter(wrong(spent)).expect(400);
+
+    const res = await w.ask('quinn@example.com').expect(200);
+    expect(res.text).not.toContain('less than a minute ago');
+    expect(w.sent).toHaveLength(2);
+    await w.enter(w.code()).expect(303);
+  });
+
   it('counts every try when codes arrive together', async () => {
     const w = world();
     await link(w, quiet);
