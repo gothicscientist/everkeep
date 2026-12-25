@@ -6,3 +6,4 @@
 !tsconfig.build.json
 !src
 !assets
+!companion/Dockerfile

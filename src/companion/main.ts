@@ -2,41 +2,63 @@
 /**
  * Command line for the PC and NAS program.
  *
- *   pair --server https://... --folder <where to save> [--name "Home PC"]
- *   run [--once]
+ *   start --server https://... --folder <where to save> [--name "Home PC"] [--new-folder]
+ *   status
+ *
+ * In a container the same settings come from EVERKEEP_SERVER, EVERKEEP_FOLDER,
+ * EVERKEEP_NAME and EVERKEEP_NEW_FOLDER=1.
  */
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { NotPairedError, pair, serverUrl, type State, syncOnce } from './sync.js';
+import { isMounted } from './folder.js';
+import { askStatus, claimInstance } from './instance.js';
+import { run, type Status } from './run.js';
+import { SettingsStore } from './settings.js';
 
-const POLL_MS = 30_000;
+const { env } = process;
+const home = env.EVERKEEP_COMPANION_DIR || join(homedir(), '.everkeep');
 
-interface Settings {
-  server: string;
-  folder: string;
-  token: string;
-}
+async function start(values: {
+  server?: string;
+  folder?: string;
+  name?: string;
+  'new-folder'?: boolean;
+}): Promise<void> {
+  const server = values.server || env.EVERKEEP_SERVER;
+  const chosen = values.folder || env.EVERKEEP_FOLDER;
+  if (!server || !chosen) throw new Error('start needs --server and --folder');
+  const folder = resolve(chosen);
 
-const home = process.env.EVERKEEP_COMPANION_DIR ?? join(homedir(), '.everkeep');
-const settingsFile = join(home, 'companion.json');
-const stateFile = join(home, 'companion-state.json');
-
-async function read<T>(path: string): Promise<T | undefined> {
-  try {
-    return JSON.parse(await readFile(path, 'utf8')) as T;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw error;
+  if (env.EVERKEEP_CONTAINER === '1') {
+    // Without these, clips or the pairing would vanish with the container.
+    for (const needed of [folder, home]) {
+      if (!(await isMounted(needed))) throw new Error(`Connect a folder of your NAS to ${needed}`);
+    }
   }
-}
 
-/** The settings hold the sign-in token, so only this user may read them. */
-async function write(path: string, value: unknown): Promise<void> {
-  await mkdir(home, { recursive: true, mode: 0o700 });
-  await writeFile(`${path}.tmp`, JSON.stringify(value), { mode: 0o600 });
-  await rename(`${path}.tmp`, path);
+  let status: Status = { phase: 'starting', message: 'Starting', folder, saved: 0 };
+  const release = await claimInstance(home, () => status);
+  if (!release) throw new Error('Everkeep is already running on this computer.');
+
+  const stop = new AbortController();
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.once(name, () => stop.abort());
+  }
+  try {
+    await run({
+      store: new SettingsStore(home),
+      server,
+      folder,
+      name: values.name || env.EVERKEEP_NAME || hostname(),
+      newFolder: values['new-folder'] || env.EVERKEEP_NEW_FOLDER === '1',
+      signal: stop.signal,
+      log: (message) => console.log(`${new Date().toISOString()} ${message}`),
+      onStatus: (next) => (status = next),
+    });
+  } finally {
+    release();
+  }
 }
 
 async function main(): Promise<void> {
@@ -46,49 +68,25 @@ async function main(): Promise<void> {
       server: { type: 'string' },
       folder: { type: 'string' },
       name: { type: 'string' },
-      once: { type: 'boolean' },
+      'new-folder': { type: 'boolean' },
+      json: { type: 'boolean' },
     },
   });
   const [command] = positionals;
-
-  if (command === 'pair') {
-    if (!values.server || !values.folder) throw new Error('pair needs --server and --folder');
-    const server = serverUrl(values.server);
-    const folder = resolve(values.folder);
-    await mkdir(folder, { recursive: true });
-    const token = await pair({
-      server,
-      name: values.name ?? hostname(),
-      show: ({ code, approveUrl }) =>
-        console.log(`Open Everkeep (${approveUrl}) and type this code: ${code}`),
-    });
-    await write(settingsFile, { server, folder, token } satisfies Settings);
-    console.log(`Connected. Clips will be saved in ${folder}`);
+  if (command === 'start') return start(values);
+  if (command === 'status') {
+    const status = await askStatus(home);
+    if (values.json) {
+      console.log(
+        JSON.stringify(status ?? { phase: 'stopped', message: 'Everkeep is not running.' }),
+      );
+    } else {
+      console.log(status?.message ?? 'Everkeep is not running.');
+    }
+    if (status?.phase !== 'saving') process.exitCode = 1;
     return;
   }
-
-  if (command === 'run') {
-    const settings = await read<Settings>(settingsFile);
-    if (!settings) throw new Error('This computer is not paired yet. Run "pair" first.');
-    const state = (await read<State>(stateFile)) ?? { clips: {} };
-    for (;;) {
-      try {
-        await syncOnce({
-          ...settings,
-          state,
-          saveState: (next) => write(stateFile, next),
-          log: (message) => console.log(message),
-        });
-      } catch (error) {
-        if (error instanceof NotPairedError || values.once) throw error;
-        console.error(error instanceof Error ? error.message : 'Something went wrong');
-      }
-      if (values.once) return;
-      await new Promise((done) => setTimeout(done, POLL_MS));
-    }
-  }
-
-  throw new Error('Use: pair --server <address> --folder <folder>, or: run [--once]');
+  throw new Error('Use: start --server <address> --folder <folder>, or: status');
 }
 
 main().catch((error: unknown) => {
