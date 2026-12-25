@@ -629,8 +629,14 @@ ${active}
     }));
     // Saving works if it works for one Ring account. Otherwise the first thing to do leads.
     const order: PlanState[] = ['signed_out', 'unknown', 'active', 'ended', 'new', 'blocked'];
+    // Clips that wait are given up after a day, so a paid plan with a broken Google Drive leads
+    // before a plan that Ring has not confirmed.
+    const losing = ({ accountId, plan, place }: AccountState) =>
+      plan === 'active' &&
+      !place.ready &&
+      (place.driveStatus === 'needs_reconnect' || waiting.get(accountId)! > 0);
     const rank = ({ account, step }: (typeof each)[number]) =>
-      order.indexOf(account.plan) * 2 + (step.action ? 0 : 1);
+      losing(account) ? -1 : order.indexOf(account.plan) * 2 + (step.action ? 0 : 1);
     const leader =
       each.find(({ account }) => account.plan === 'signed_out') ??
       each.find(({ step }) => step.live) ??
@@ -659,19 +665,20 @@ ${active}
       const whose = `For the ${about.map(({ label }) => label).join(' and the ')}.`;
       step.detail = step.detail ? `${whose} ${step.detail}` : whose;
     }
-    // "Saving new clips" is about one Ring account. Never let it hide what stops another one.
-    const othersHtml = step.live
-      ? each
-          .filter(
-            ({ account, step: other }) =>
-              !other.live && other.action && ['unknown', 'active'].includes(account.plan),
-          )
-          .map(
-            ({ account, step: other }) =>
-              `<aside class="notice warn"><strong>${escapeHtml(`${other.status}: ${account.label}`)}</strong><p>${escapeHtml(other.detail ?? '')}</p><p><a href="${escapeHtml(other.action!.href)}">${escapeHtml(other.action!.label)}</a></p></aside>`,
-          )
-          .join('')
-      : '';
+    // The card is about one Ring account. Never let it hide what stops another one.
+    const othersHtml = each
+      .filter(
+        ({ account, step: other }) =>
+          !about.includes(account) &&
+          !other.live &&
+          other.action &&
+          ['unknown', 'active'].includes(account.plan),
+      )
+      .map(
+        ({ account, step: other }) =>
+          `<aside class="notice warn"><strong>${escapeHtml(`${other.status}: ${account.label}`)}</strong><p>${escapeHtml(other.detail ?? '')}</p><p><a href="${escapeHtml(other.action!.href)}">${escapeHtml(other.action!.label)}</a></p></aside>`,
+      )
+      .join('');
     const statusPill = `<span class="pill ${step.live ? 'live' : 'warn'}"><span class="beat" aria-hidden="true"></span><span>${escapeHtml(step.status)}</span></span>`;
 
     const places = about.map(({ place }) => place);

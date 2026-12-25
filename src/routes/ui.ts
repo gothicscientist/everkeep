@@ -715,7 +715,6 @@ ${tour({ pc })}`;
       await askRing(unpaid.map(({ accountId }) => accountId));
       accounts = await read();
     }
-    const several = accounts.length > 1;
     const { kept } = await stores.archive.counts(accountIds, now() - 180 * DAY_MS);
     const linked = accounts.length > 0 && accounts.every(({ plan }) => plan !== 'signed_out');
     // A plan is not done while Ring is silent about another one: that may be paid too.
@@ -734,16 +733,25 @@ ${tour({ pc })}`;
       group.length === 1 && group[0]!.until !== undefined
         ? dateAndTime(group[0]!.until, timeZone).date
         : undefined;
-    const whose =
-      several && group.length < accounts.length
-        ? `For the ${group.map(({ label }) => escapeHtml(label)).join(' and the ')}. `
-        : '';
     // Clips of an account need a place of their own, so one that is connected does not do for two.
     const paying = accounts.filter(({ plan }) => plan === 'active');
     const saving = paying.length > 0 ? paying : accounts;
     const placeDone = saving.length > 0 && saving.every(({ place }) => place.ready);
-    const waiting = saving.find(({ place }) => !place.ready) ?? saving[0];
+    // One that broke comes before one that was never connected: its clips may be waiting.
+    const unplaced = saving.filter(({ place }) => !place.ready);
+    const broken = ({ place }: AccountState) => place.driveFull || place.driveStatus === 'needs_reconnect';
+    const waiting = unplaced.find(broken) ?? unplaced[0] ?? saving[0];
     const { driveStatus, driveFull } = waiting?.place ?? { driveStatus: 'none', driveFull: false };
+    const alike = unplaced.filter(
+      ({ place }) => place.driveStatus === driveStatus && place.driveFull === driveFull,
+    );
+    const nameOf = (some: AccountState[]) =>
+      some.length > 0 && some.length < accounts.length
+        ? `For the ${some.map(({ label }) => escapeHtml(label)).join(' and the ')}. `
+        : '';
+    // An active plan must not lose clips because another step comes first.
+    const fixDrive = alike.some((account) => account.plan === 'active' && broken(account));
+    const whose = nameOf(group);
     const present = saving.flatMap(({ cameras }) => cameras);
     // Said before the plan and before Google Drive: neither would save anything.
     const noCamera =
@@ -752,13 +760,22 @@ ${tour({ pc })}`;
       present.length === 0
         ? 'Everkeep has no camera from Ring right now.'
         : saving.every(({ encrypted }) => encrypted)
-          ? ALL_ENCRYPTED
+          ? saving.length < accounts.length
+            ? `${nameOf(saving)}${THESE_ENCRYPTED}`
+            : ALL_ENCRYPTED
           : 'None of your cameras can be saved right now.';
 
     // Ring said this before it went silent. The plan may still be paid, so that stays the next step.
     const encryptedBefore = need === 'unknown' && group.every(({ encrypted }) => encrypted);
 
-    const steps: { title: string; done: boolean; words: string; action?: [string, string] }[] = [
+    const steps: {
+      title: string;
+      done: boolean;
+      words: string;
+      action?: [string, string];
+      /** Its link shows even while an earlier step is next. */
+      urgent?: boolean;
+    }[] = [
       {
         title: 'Ring linked',
         done: linked,
@@ -785,7 +802,7 @@ ${tour({ pc })}`;
       {
         title: pc ? 'Google Drive or your PC connected' : 'Google Drive connected',
         done: placeDone,
-        words: `${several && !placeDone && saving.some(({ place }) => place.ready) ? `For the ${escapeHtml(waiting!.label)}. ` : ''}${
+        words: `${nameOf(alike)}${
           driveFull
             ? 'It is full. Free up space today to save waiting clips.'
             : driveStatus === 'needs_reconnect'
@@ -795,6 +812,7 @@ ${tour({ pc })}`;
         action: driveFull
           ? ['See what fills it', GOOGLE_STORAGE]
           : [driveStatus === 'needs_reconnect' ? 'Reconnect' : 'Connect', '/ring/linked'],
+        urgent: fixDrive,
       },
       {
         title: 'First clip saved',
@@ -824,12 +842,14 @@ ${tour({ pc })}`;
       : `<h2>${left === 0 ? 'Everkeep is set up' : `${['One step', 'Two steps', 'Three steps', 'Four steps'][left - 1]} left`}</h2>`
   }
   <ol class="rows bare">${steps
-    .map(({ title, done, words, action }, index) => {
+    .map(({ title, done, words, action, urgent }, index) => {
       const look = done ? '' : index === next ? ' busy' : ' muted';
       const button =
         index === next && action
           ? `<div class="act"><a class="btn gold sm" href="${action[1]}"><span>${action[0]}</span></a></div>`
-          : '';
+          : urgent && action
+            ? `<p><a href="${action[1]}">${action[0]}</a></p>`
+            : '';
       return `<li><span class="tick${look}" aria-hidden="true">${done ? '✓' : index + 1}</span><div class="grow"><strong>${title}</strong><span class="sr-only">${done ? ', done' : ', not done yet'}</span>${words ? `<div class="sub">${words}</div>` : ''}${button}</div></li>`;
     })
     .join('')}</ol>
