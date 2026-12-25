@@ -277,12 +277,13 @@ const DRIVE_ONLY = {
   'drive-only-video-2-saves': shotTwo(false),
   'drive-only-listing-2-saves-itself': savesItself(false),
 };
-for (const [name, body] of Object.entries(DRIVE_ONLY)) {
-  const left = body.replace(/<svg.*?<\/svg>/gs, '').match(/\bPC\b|\bNAS\b|D:\\/);
+const noPc = (name, text) => {
+  const left = text.replace(/<svg.*?<\/svg>/gs, '').match(/\bPC\b|\bNAS\b|D:\\/);
   if (left) throw new Error(`${name} still says ${left[0]}`);
-  page(name, 'Google Drive alone', body);
-}
+  return text;
+};
+for (const [name, body] of Object.entries(DRIVE_ONLY)) page(name, 'Google Drive alone', noPc(name, body));
 const DRIVE_WORDS = { [VIDEO[1][3]]: 'Everkeep saves new clips by itself, straight to your own Google Drive.', 'Pick a home for your clips.': 'Connect Google Drive.' };
-const driveSrt = (list) => srt(list.map(([text, from, to]) => [DRIVE_WORDS[text] ?? text, from, to]));
-writeFileSync(new URL('everkeep-video-drive-only.srt', import.meta.url), driveSrt(timed(VIDEO, 1).map(([shot, from, to]) => [shot[3], from, to])));
-writeFileSync(new URL('everkeep-video-30s-drive-only.srt', import.meta.url), driveSrt(timed(LISTING, 1).map(([shot, from, to]) => [shot[0], from, to])));
+const driveSrt = (name, list) => noPc(name, srt(list.map(([text, from, to]) => [DRIVE_WORDS[text] ?? text, from, to])));
+writeFileSync(new URL('everkeep-video-drive-only.srt', import.meta.url), driveSrt('everkeep-video-drive-only.srt', timed(VIDEO, 1).map(([shot, from, to]) => [shot[3], from, to])));
+writeFileSync(new URL('everkeep-video-30s-drive-only.srt', import.meta.url), driveSrt('everkeep-video-30s-drive-only.srt', timed(LISTING, 1).map(([shot, from, to]) => [shot[0], from, to])));

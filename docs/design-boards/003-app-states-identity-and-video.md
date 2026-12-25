@@ -162,7 +162,7 @@ Ring's limit is 30 seconds, MP4, at least 720p, 5 MB maximum. That is about 1.2 
 
 ## 9. Google Drive only
 
-**This is the version to build and submit until Ring confirms the PC and NAS program in writing.** No screen, caption or description in this section mentions a PC or NAS, and the build stops with an error if one does.
+**This is the version to build and submit until Ring confirms the PC and NAS program in writing.** No screen, caption or description in this section mentions a PC or NAS, and the build stops with an error if any generated Drive-only screen or caption does.
 
 ![Clips, settings, activity, help and tour with Google Drive only](pine-v4-full/png/drive-only-sheet-everyday.png)
 
