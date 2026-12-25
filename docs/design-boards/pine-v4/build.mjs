@@ -16,41 +16,43 @@ const page = (name, title, body) => writeFileSync(new URL(`${name}.html`, out), 
 <title>${title}</title><link rel="stylesheet" href="font.css"><link rel="stylesheet" href="../app.css"></head><body>${body}</body></html>
 `);
 
-const btn = (label, cls = '', style = '') => `<span class="btn ${cls}" style="${style}"><span>${label}</span></span>`;
-const parcel = (style = '') => scene('porch', { parcel: true, style });
-const pill = (label, kind = '') => `<span class="pill">${tick(kind)}${label}</span>`;
-const side = (on, tree = false) => `<nav class="side"><div class="brand">${icon('width:44px')}<span class="word">Everkeep</span></div>
+export const btn = (label, cls = '', style = '') => `<span class="btn ${cls}" style="${style}"><span>${label}</span></span>`;
+export const parcel = (style = '') => scene('porch', { parcel: true, style });
+export const pill = (label, kind = '') => `<span class="pill">${tick(kind)}${label}</span>`;
+export const side = (on, tree = false) => `<nav class="side"><div class="brand">${icon('width:44px')}<span class="word">Everkeep</span></div>
 <ul>${['Clips', 'Incidents', 'Settings'].map((item) => `<li${item === on ? ' class="on"' : ''}>${ico(item.toLowerCase())}${item}</li>`).join('')}</ul>
 ${land({ w: 216, h: 250, horizon: 206, grovesize: 40, ...(tree && { tree: { x: 108, y: 230, scale: 0.55 }, moon: [142, 128, 20] }) })}</nav>`;
-const tabs = (on) => `<div class="tabs">${['Clips', 'Incidents', 'Settings'].map((item) => `<span${item === on ? ' class="on"' : ''}>${ico(item.toLowerCase(), 'width:24px;height:24px')}${item}</span>`).join('')}</div>`;
+export const tabs = (on) => `<div class="tabs">${['Clips', 'Incidents', 'Settings'].map((item) => `<span${item === on ? ' class="on"' : ''}>${ico(item.toLowerCase(), 'width:24px;height:24px')}${item}</span>`).join('')}</div>`;
 
 // ---- Clips ----
-const GAP = '<div class="hatch">1:40 to 1:55</div>';
+export const GAP = '<div class="hatch">1:40 to 1:55</div>';
 const CLIPS = [
   clip(scene('driveCar'), 'Driveway', '2:16 PM', 'busy'), clip(parcel(), 'Front Door', '2:14 PM', '', 'on'), clip(GAP, 'Garage offline', '1:40 PM', 'gap'),
   clip(scene('patio'), 'Backyard', '12:38 PM'), clip(scene('driveCar'), 'Driveway', '11:52 AM'), clip(scene('lawn'), 'Backyard', '10:07 AM'),
 ];
-page('clips-desktop', 'Clips', `<div class="desk">${side('Clips')}<main class="main">
+// pc: false is the version for Google Drive alone. See Board 003, section 9.
+export const clipsDesktop = (extra = '', pc = true) => `<div class="desk">${side('Clips')}<main class="main">
 <section class="vault" style="height:252px;padding:32px 36px;display:flex;flex-direction:column;justify-content:space-between">
 ${land({ w: 1168, h: 252, moon: [700, 84, 50], horizon: 208, grovesize: 44, tree: { x: 640, y: 240, scale: 0.94 } })}
-<div><p class="num">11,418</p><p class="what" style="margin-top:6px">clips kept</p></div><div class="pills">${pill('This PC')}${pill('Google Drive, 1 copying', 'busy')}</div>
-<div style="position:absolute;right:36px;top:32px">${live()}</div><div style="position:absolute;right:36px;bottom:30px;text-align:right"><p class="num" style="font-size:40px;line-height:40px">3,026</p><p class="what" style="font-size:18px">past 180 days</p></div></section>
+<div><p class="num">11,418</p><p class="what" style="margin-top:6px">clips kept</p></div><div class="pills">${pc ? pill('This PC') : ''}${pill('Google Drive, 1 copying', 'busy')}</div>
+<div style="position:absolute;right:36px;top:32px">${live()}</div><div style="position:absolute;right:36px;bottom:30px;text-align:right"><p class="num" style="font-size:40px;line-height:40px">3,026</p><p class="what" style="font-size:18px">past 180 days</p></div></section>${extra}
 <div style="display:grid;grid-template-columns:1fr 520px;gap:28px;margin-top:22px"><section><div class="head" style="margin-bottom:14px"><h2>Today</h2><span class="sub">All cameras</span></div><div data-scroll style="display:grid;grid-template-columns:1fr 1fr;gap:16px">${CLIPS.join('')}</div></section>
 <aside class="panel" style="padding:14px 14px 20px;height:max-content"><div style="position:relative">${parcel('border-radius:12px')}<span class="play"></span></div>
-<div style="padding:18px 10px 0"><h2>Doorbell</h2><p class="sub" style="margin-top:4px;font-size:16px">Front Door, 2:14 PM</p><p style="display:flex;align-items:center;gap:8px;margin:16px 0 26px;font-weight:700">${tick()}Saved on PC and Drive</p>
-<div class="two">${btn(`${ico('down')}MP4`)}${btn(`${ico('plus')}Incident`, 'soft')}</div></div></aside></div></main></div>`);
+<div style="padding:18px 10px 0"><h2>Doorbell</h2><p class="sub" style="margin-top:4px;font-size:16px">Front Door, 2:14 PM</p><p style="display:flex;align-items:center;gap:8px;margin:16px 0 26px;font-weight:700">${tick()}${pc ? 'Saved on PC and Drive' : 'Saved in Google Drive'}</p>
+<div class="two">${btn(`${ico('down')}MP4`)}${btn(`${ico('plus')}Incident`, 'soft')}</div></div></aside></div></main></div>`;
+page('clips-desktop', 'Clips', clipsDesktop());
 
-const clipsPhone = (drive) => `<div class="ph"><div class="top" style="height:324px">${land({ w: 390, h: 324, moon: [336, 124, 40], horizon: 262, grovesize: 38, tree: { x: 286, y: 300, scale: 0.88 } })}
+export const clipsPhone = (drive, extra = '', pc = true) => `<div class="ph"><div class="top" style="height:324px">${land({ w: 390, h: 324, moon: [336, 124, 40], horizon: 262, grovesize: 38, tree: { x: 286, y: 300, scale: 0.88 } })}
 <div style="position:relative;padding:24px 20px;color:#fff"><div class="brand">${icon('width:36px')}<span class="word" style="font-size:20px">Everkeep</span></div><p class="num" style="font-size:58px;line-height:54px;font-weight:800;letter-spacing:-.03em;margin-top:44px">11,418</p><p class="num" style="font-size:19px;font-weight:700;margin-top:4px">clips kept</p></div>
-<div class="pills" style="position:absolute;left:20px;bottom:18px;display:grid;justify-items:start">${live('Saving')}<div class="pills">${pill('PC')}${pill('Drive', drive)}</div></div></div>
-<div class="pad" data-scroll style="padding-top:20px;flex:1;min-height:0;overflow:hidden"><h2 style="margin-bottom:14px">Today</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:14px">${[clip(scene('driveCar'), 'Driveway', '2:16', drive), clip(parcel(), 'Front Door', '2:14'), clip(GAP, 'Garage', '1:40', 'gap'), clip(scene('patio'), 'Backyard', '12:38'), clip(scene('driveCar'), 'Driveway', '11:52'), clip(scene('lawn'), 'Backyard', '10:07')].join('')}</div></div>${tabs('Clips')}</div>`;
+<div class="pills" style="position:absolute;left:20px;bottom:18px;display:grid;justify-items:start">${live('Saving')}<div class="pills">${pc ? pill('PC') : ''}${pill(pc ? 'Drive' : 'Google Drive', drive)}</div></div></div>
+${extra}<div class="pad" data-scroll style="padding-top:20px;flex:1;min-height:0;overflow:hidden"><h2 style="margin-bottom:14px">Today</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:14px">${[clip(scene('driveCar'), 'Driveway', '2:16', drive), clip(parcel(), 'Front Door', '2:14'), clip(GAP, 'Garage', '1:40', 'gap'), clip(scene('patio'), 'Backyard', '12:38'), clip(scene('driveCar'), 'Driveway', '11:52'), clip(scene('lawn'), 'Backyard', '10:07')].join('')}</div></div>${tabs('Clips')}</div>`;
 page('clips-phone', 'Clips', clipsPhone('busy'));
 
 // ---- Incident. Timeline runs 1:30 to 2:30 PM. ----
 const at = (min) => `${((min - 90) / 60) * 100}%`;
-const lane = (cam, clips, gap) => `<div class="lane"><span>${cam}</span>${clips.map(([m, img]) => `<i style="left:${at(m)}">${img}</i>`).join('')}${gap ? `<i class="no" style="left:${at(gap[0])};width:calc(${at(gap[1])} - ${at(gap[0])})">Offline</i>` : ''}</div>`;
+export const lane = (cam, clips, gap) => `<div class="lane"><span>${cam}</span>${clips.map(([m, img, cls = '']) => `<i class="${cls}" style="left:${at(m)}">${img}</i>`).join('')}${gap ? `<i class="no" style="left:${at(gap[0])};width:calc(${at(gap[1])} - ${at(gap[0])})">Offline</i>` : ''}</div>`;
 const timeline = `<div class="time">${lane('Front Door', [[112, parcel()], [126, parcel()], [141, scene('porch')]])}${lane('Driveway', [[138, scene('driveCar')]])}${lane('Garage', [], [100, 115])}<div class="axis">${[['1:30 PM', 90], ['1:45', 105], ['2:00', 120], ['2:15', 135], ['2:30', 150]].map(([t, m]) => `<span style="left:${at(m)}">${t}</span>`).join('')}</div></div>`;
-const STORY = [
+export const STORY = [
   ['1:52 PM', 'Parcel arrives', parcel()], ['2:06 PM', 'Still there', parcel()],
   ['2:18 PM', 'White car', scene('driveCar')], ['2:21 PM', 'Parcel gone', scene('porch')],
 ];
@@ -67,8 +69,12 @@ ${[['1:40 PM', 'Garage offline', '<div class="hatch" style="height:100%"></div>'
 <div class="end"><p class="sub" style="text-align:center;font-weight:600;font-size:15px">4 clips + 1 summary, 31 MB</p>${btn(`${ico('down')}Download case`, 'gold')}</div></div>`);
 
 // ---- First run ----
-const steps = (count) => `<div class="steps">${[1, 2, 3].map((i) => `<i${i <= count ? ' class="on"' : ''}></i>`).join('')}</div>`;
-const cam = (name, kind = '') => `<li class="item"><b>${name}</b>${kind === 'lock' ? `<span style="color:var(--cedar)">${ico('lock')}</span>` : tick(kind)}</li>`;
+export const steps = (count) => `<div class="steps">${[1, 2, 3].map((i) => `<i${i <= count ? ' class="on"' : ''}></i>`).join('')}</div>`;
+export const cam = (name, kind = '') => `<li class="item"><b>${name}</b>${kind === 'lock' ? `<span style="color:var(--cedar)">${ico('lock')}</span>` : tick(kind)}</li>`;
+export const pickHome = (pc = true) => `${steps(2)}<div class="pad" style="padding-top:40px"><h1>${pc ? 'Pick a home' : 'Connect Google Drive'}</h1>${pc ? '' : '<p class="sub" style="margin-top:8px">Your clips are saved there, as plain video files.</p>'}<div class="list" style="margin-top:30px;gap:16px">
+<div class="opt on"><div class="art">${ico('cloud', 'width:46px;height:46px;color:#14694a')}</div><div><h2>Google Drive</h2><p class="sub">Ready in a minute</p></div>${tick()}</div>
+${pc ? `<div class="opt"><div class="art" style="background:linear-gradient(#ffe9b0,#ffd170)">${ico('pc', 'width:46px;height:46px;color:#7a4110')}</div><div><h2>PC or NAS</h2><p class="sub">We’ll email a link</p></div></div>` : ''}</div></div>
+<div class="top" style="flex:1;margin-top:24px">${land({ w: 390, h: 300, sky: 'day', horizon: 170, grovesize: 44, tree: { x: 195, y: 212, scale: 0.72 } }).replace('class="land', 'style="-webkit-mask:linear-gradient(transparent,#000 24%)" class="land')}<div class="end" style="position:absolute;left:0;right:0;bottom:0">${btn('Connect Google Drive')}</div></div>`;
 const RUN = {
   'first-run-1-linked': ['1. Linked', `${steps(1)}<div class="top" style="height:236px;margin:18px 20px 0;border-radius:24px">${land({ w: 350, h: 236, sky: 'day', moon: [222, 78, 32], horizon: 186, grovesize: 34, tree: { x: 175, y: 220, scale: 0.82 } })}</div>
 <div class="pad" style="padding-top:24px"><h1>5 cameras linked</h1><ul class="list" style="margin-top:18px">${cam('Front Door')}${cam('Driveway')}${cam('Backyard')}${cam('Garage')}${cam('Side Gate', 'lock')}</ul></div><div class="end">${btn('Continue')}</div>`],
@@ -76,10 +82,7 @@ const RUN = {
 <h1 style="margin-top:30px">Side Gate is encrypted</h1><p class="sub" style="margin-top:8px">Everkeep can’t read its video.</p>
 <div class="list" style="margin-top:28px;gap:14px"><div class="panel"><h2>Keep encryption</h2><p class="sub" style="margin-top:4px">Skipping it here won’t stop its $2.99. Remove it in Ring My Apps.</p></div><div class="panel"><h2>Save this camera</h2><p class="sub" style="margin-top:4px">Change encryption in the Ring app. It’s less private.</p></div></div></div>
 <div class="end">${btn('Continue with 4 cameras')}<span class="txt">Open Ring My Apps</span></div>`],
-  'first-run-3-destination': ['2. Pick a home', `${steps(2)}<div class="pad" style="padding-top:40px"><h1>Pick a home</h1><div class="list" style="margin-top:30px;gap:16px">
-<div class="opt on"><div class="art">${ico('cloud', 'width:46px;height:46px;color:#14694a')}</div><div><h2>Google Drive</h2><p class="sub">Ready in a minute</p></div>${tick()}</div>
-<div class="opt"><div class="art" style="background:linear-gradient(#ffe9b0,#ffd170)">${ico('pc', 'width:46px;height:46px;color:#7a4110')}</div><div><h2>PC or NAS</h2><p class="sub">We’ll email a link</p></div></div></div></div>
-<div class="top" style="flex:1;margin-top:24px">${land({ w: 390, h: 300, sky: 'day', horizon: 170, grovesize: 44, tree: { x: 195, y: 212, scale: 0.72 } }).replace('class="land', 'style="-webkit-mask:linear-gradient(transparent,#000 24%)" class="land')}<div class="end" style="position:absolute;left:0;right:0;bottom:0">${btn('Connect Google Drive')}</div></div>`],
+  'first-run-3-destination': ['2. Pick a home', pickHome()],
   'first-run-4-first-clip': ['3. First clip', `<div class="top" style="height:844px;color:#fff">${land({ w: 390, h: 844, moon: [262, 232, 72], horizon: 436, grovesize: 50, tree: { x: 195, y: 482, scale: 1.34 }, glow: [195, 330] })}
 <div style="position:absolute;left:20px;right:20px;top:44px;text-align:center"><h1 style="font-size:42px;line-height:44px">First clip saved</h1></div>
 <div style="position:absolute;left:36px;right:36px;top:508px">${clip(parcel(), 'Front Door', '2:14 PM', '', 'new')}</div>
@@ -95,12 +98,13 @@ page('first-run-sheet', 'First run', `<div class="sheet">${Object.values(RUN).ma
 const F = (i, options) => land({ w: 1024, h: 1024, from: i * 1024, horizon: 850, grovesize: 110, ...options });
 const big = (label, kind = '') => `<span style="display:inline-flex;align-items:center;gap:18px;height:88px;padding:0 34px 0 18px;border-radius:44px;background:var(--card);color:var(--ink);font:700 42px/50px var(--display);letter-spacing:-.02em;box-shadow:0 20px 40px -10px rgb(3 27 18 / .5)">${tick(kind, 'width:54px;height:54px')}${label}</span>`;
 const clipBig = (img, name, when, w, style) => `<div style="position:absolute;width:${w}px;${style}"><div style="zoom:${(w / 300).toFixed(3)}">${clip(img, name, when)}</div></div>`;
-const phone = (name, zoom, style) => `<div class="device" data-scroll style="zoom:${zoom};${style}">${name}</div>`;
+export const phone = (name, zoom, style) => `<div class="device" data-scroll style="zoom:${zoom};${style}">${name}</div>`;
 const old = (img, label, style, lit = false) => `<div style="position:absolute;${style};border-radius:26px;overflow:hidden;background:var(--card);color:var(--ink);box-shadow:${lit ? '0 0 0 8px #a9ffd8,0 0 90px 10px rgb(95 239 174 / .6)' : '0 24px 44px -10px rgb(3 27 18 / .6)'}">${img}<p style="padding:${lit ? '14px 26px 18px' : '8px 18px 12px'};font:700 ${lit ? 50 : 38}px/1.1 var(--display);letter-spacing:-.02em">${label}</p></div>`;
+export const savesItself = (pc = true) => `<div class="fr ink">${F(1, { sky: 'day', horizon: 900, trees: [{ x: 112, y: 1000, scale: 1.3 }, { x: 912, y: 1000, scale: 1.3 }] })}<h1 style="right:60px;text-align:center">Saves itself.</h1>${phone(clipsPhone('', '', pc), 1.42, 'left:166px;top:172px')}
+${pc ? `<div style="position:absolute;left:44px;top:560px">${big('PC')}</div><div style="position:absolute;right:32px;top:700px">${big('Drive')}</div>` : `<div style="position:absolute;right:32px;top:640px">${big('Google Drive')}</div>`}</div>`;
 const FRAMES = {
   'listing-1-own-your-footage': `<div class="fr">${F(0, { moon: [862, 524, 142], tree: { x: 722, y: 984, scale: 2.6 } })}<h1>Own your<br>Ring footage.</h1>${clipBig(parcel(), 'Front Door', '2:14 PM', 500, 'left:56px;top:500px;transform:rotate(-4deg)')}</div>`,
-  'listing-2-saves-itself': `<div class="fr ink">${F(1, { sky: 'day', horizon: 900, trees: [{ x: 112, y: 1000, scale: 1.3 }, { x: 912, y: 1000, scale: 1.3 }] })}<h1 style="right:60px;text-align:center">Saves itself.</h1>${phone(clipsPhone(''), 1.42, 'left:166px;top:172px')}
-<div style="position:absolute;left:44px;top:560px">${big('PC')}</div><div style="position:absolute;right:32px;top:700px">${big('Drive')}</div></div>`,
+  'listing-2-saves-itself': savesItself(),
   // A rail of time: two real clips, Ring's limit between them, and the pine at the end.
   'listing-3-outlives-180-days': `<div class="fr">${F(2, { moon: [858, 186, 116], horizon: 930, glow: [700, 560] })}<h1 style="font-size:136px;line-height:130px">Outlives<br>180 days.</h1>
 ${old(scene('driveCar'), '30 days old', 'left:60px;top:470px;width:306px')}${old(parcel(), '245 days old', 'left:466px;top:384px;width:498px', true)}
@@ -122,7 +126,7 @@ for (const [name, img] of [['parcel', parcel()], ['porch', scene('porch')], ['ca
 // ---- Icon and brand ----
 page('app-icon', 'App icon', icon('width:1024px;border-radius:0'));
 const swatch = (name, hex, dark = true) => `<div style="flex:1;height:150px;border-radius:20px;background:${hex};color:${dark ? '#fff' : 'var(--ink)'};padding:16px 18px;display:flex;flex-direction:column;justify-content:flex-end;box-shadow:inset 0 0 0 1px rgb(0 0 0 / .06)"><b style="font-size:18px">${name}</b><span style="font-size:15px">${hex}</span></div>`;
-const card = (dark, glow = DEFAULT_GLOW) => `<div style="display:flex;gap:14px;align-items:center;width:330px;padding:16px;border-radius:16px;background:${dark ? '#1b1d1c' : '#fff'};color:${dark ? '#fff' : '#111'};box-shadow:0 0 0 1px rgb(128 128 128 / .25)">${icon('width:54px;flex:none', glow)}<div><b style="font-size:16px">Everkeep</b><p style="font-size:14px;line-height:18px;opacity:.75">Keep camera clips past 180 days.</p></div></div>`;
+export const card = (dark, glow = DEFAULT_GLOW) => `<div style="display:flex;gap:14px;align-items:center;width:330px;padding:16px;border-radius:16px;background:${dark ? '#1b1d1c' : '#fff'};color:${dark ? '#fff' : '#111'};box-shadow:0 0 0 1px rgb(128 128 128 / .25)">${icon('width:54px;flex:none', glow)}<div><b style="font-size:16px">Everkeep</b><p style="font-size:14px;line-height:18px;opacity:.75">Keep camera clips past 180 days.</p></div></div>`;
 const mark = (dark, style = '') => `<div style="display:flex;align-items:center;gap:18px;color:${dark ? '#fff' : 'var(--pine-900)'};${style}">${pineFlat('width:62px')}<span class="word" style="font-size:60px;line-height:64px">Everkeep</span></div>`;
 page('brand-sheet', 'Brand', `<div style="width:1920px;height:1360px;padding:56px;display:grid;grid-template-columns:620px 1fr;grid-template-rows:620px 1fr;gap:40px;background:var(--ivory)">
 ${icon('width:620px;filter:drop-shadow(0 30px 40px rgb(5 42 28 / .35))')}
