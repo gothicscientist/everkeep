@@ -96,11 +96,10 @@ export function createBackup(options: BackupOptions) {
 
   /** Several webhooks can point at one recording. */
   async function isDuplicate(record: ClipRecord, eventId: string): Promise<boolean> {
-    const others = await stores.clips.listByAccount(record.accountId);
+    const others = await stores.clips.listByEvent(record.accountId, eventId);
     return others.some(
       (other) =>
         other.id !== record.id &&
-        other.eventId === eventId &&
         other.deviceId === record.deviceId &&
         other.componentId === record.componentId,
     );
@@ -338,6 +337,11 @@ export function createBackup(options: BackupOptions) {
     runDue(): Promise<void> {
       running ??= pass().finally(() => (running = undefined));
       return running;
+    },
+
+    /** Resolves when the pass in progress, if any, is over. */
+    async idle(): Promise<void> {
+      await running;
     },
 
     async removeAccount(accountId: string): Promise<void> {

@@ -11,7 +11,7 @@ import {
 import type { DeviceEventHandler } from '../../src/webhooks/processor.js';
 import { silentLogger } from '../../src/log.js';
 import { computeNonce } from '../../src/ring/nonce.js';
-import { createMemoryStores } from '../../src/store/memory.js';
+import { openSqliteStores, type SqliteStores } from '../../src/store/sqlite.js';
 import { createFakeGoogle } from './fakeGoogle.js';
 import { createFakeRing, type FakeAccount } from './fakeRing.js';
 
@@ -21,24 +21,33 @@ export const HMAC_KEY = 'test-hmac-key';
 export interface SetupOptions {
   env?: Env;
   onDeviceEvent?: DeviceEventHandler;
+  /** Pass the database, key and fakes of an earlier setup to play a restart. */
+  stores?: SqliteStores;
+  encryptionKey?: string;
+  fake?: ReturnType<typeof createFakeRing>;
+  google?: ReturnType<typeof createFakeGoogle>;
 }
 
-export function setup({ env = {}, ...overrides }: SetupOptions = {}) {
-  const fake = createFakeRing();
-  const google = createFakeGoogle();
+export function setup({
+  env = {},
+  stores = openSqliteStores(':memory:'),
+  encryptionKey = randomBytes(32).toString('base64'),
+  fake = createFakeRing(),
+  google = createFakeGoogle(),
+  ...overrides
+}: SetupOptions = {}) {
   const fakeFetch: typeof fetch = (input, init) => {
     const { hostname } = new URL(input instanceof Request ? input.url : input);
     return hostname.endsWith('googleapis.com')
       ? google.fetch(input, init)
       : fake.fetch(input, init);
   };
-  const stores = createMemoryStores();
   const config = loadConfig({ NODE_ENV: 'test', PUBLIC_BASE_URL: ORIGIN });
   const ring = loadRingConfig({
     RING_CLIENT_ID: 'client',
     RING_CLIENT_SECRET: 'client-secret',
     RING_HMAC_KEY: HMAC_KEY,
-    TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+    TOKEN_ENCRYPTION_KEY: encryptionKey,
     SESSION_SECRET: 'session-secret-for-tests-only-0123456789',
   })!;
   const services = compose({
@@ -51,7 +60,7 @@ export function setup({ env = {}, ...overrides }: SetupOptions = {}) {
     fetch: fakeFetch,
     ...overrides,
   });
-  return { ...services, fake, google, stores, ring };
+  return { ...services, fake, google, stores, ring, encryptionKey };
 }
 
 export function linkParams(account: FakeAccount, time = Date.now()) {

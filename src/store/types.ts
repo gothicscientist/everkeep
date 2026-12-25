@@ -1,6 +1,5 @@
 /**
- * Storage contracts. Only in-memory versions exist so far (see memory.ts);
- * the server refuses to start in production until durable ones are written.
+ * Storage contracts. sqlite.ts implements them.
  */
 export interface User {
   id: string;
@@ -75,11 +74,27 @@ export interface BillingStore {
   delete(accountId: string): Promise<void>;
 }
 
-/** Remembers webhook request ids so a redelivery is not processed twice. */
-export interface ReceiptStore {
-  /** False if this id was already claimed. */
-  claim(requestId: string, now: number): Promise<boolean>;
-  release(requestId: string): Promise<void>;
+/** A webhook whose work is not done yet. */
+export interface InboxJob {
+  requestId: string;
+  job: string;
+  receivedAt: number;
+  /** Failed tries so far. */
+  attempts: number;
+}
+
+/**
+ * Webhooks Ring has delivered. One write both remembers the request id, so a
+ * redelivery is ignored, and keeps the work still to do.
+ */
+export interface InboxStore {
+  /** False if this id was already taken. Finished ids are forgotten after a few days. */
+  add(requestId: string, job: string, now: number): Promise<boolean>;
+  /** Unfinished jobs that are due, oldest first. */
+  due(now: number, limit: number): Promise<InboxJob[]>;
+  retry(requestId: string, at: number): Promise<void>;
+  /** Erases the job and keeps only the id. */
+  finish(requestId: string): Promise<void>;
 }
 
 /** A customer's Google Drive, as a place to save one Ring account's clips. */
@@ -152,6 +167,8 @@ export interface ClipStore {
   listDue(now: number): Promise<ClipRecord[]>;
   /** Newest first. */
   listByAccount(accountId: string): Promise<ClipRecord[]>;
+  /** Records already matched to this Ring event. */
+  listByEvent(accountId: string, eventId: string): Promise<ClipRecord[]>;
   deleteByAccount(accountId: string): Promise<void>;
 }
 
@@ -159,7 +176,7 @@ export interface Stores {
   clips: ClipStore;
   drive: DriveStore;
   billing: BillingStore;
-  receipts: ReceiptStore;
+  inbox: InboxStore;
   users: UserStore;
   pendingLinks: PendingLinkStore;
   connections: ConnectionStore;

@@ -14,7 +14,7 @@ Privacy-first Ring video documentation, automated backup, and incident managemen
 - [docs/DESIGN_BOARD_TEMPLATE.md](./docs/DESIGN_BOARD_TEMPLATE.md) — Founder approval template required before major builds
 
 ## Development
-Needs Node.js 22 or later.
+Needs Node.js 22.13 or later.
 
 ```bash
 npm ci

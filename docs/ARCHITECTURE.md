@@ -6,7 +6,7 @@
 ## 1. Recommendation in short
 
 - **Backup first** ("own your Ring footage"): automatic copies the customer keeps, plus a searchable archive. Incident folders, gap notes and case export are a light layer on top.
-- One **TypeScript server** (API, account linking, webhooks, scheduled jobs, web dashboard) on a single AWS virtual machine with a **fixed outbound IP address**, with DynamoDB, SQS, KMS and SES.
+- One **TypeScript server** (API, account linking, webhooks, scheduled jobs, web dashboard) on a single AWS virtual machine with a **fixed outbound IP address**, with a SQLite database file, KMS and SES.
 - Two backup destinations, both owned by the customer: **Google Drive**, and a **folder on a Windows PC or NAS** through a small companion program.
 - Local files are **normal MP4s by default**, so they open without Everkeep. Extra encryption is a later option.
 - Everkeep's servers keep **no video library**. Drive uploads pass through server memory and are not saved.
@@ -117,8 +117,7 @@ flowchart LR
   R[Ring API and webhooks]
   subgraph AWS[AWS us-east-1, fixed IP]
     S[Caddy + Node/TypeScript server]
-    Q[SQS queue]
-    D[(DynamoDB)]
+    D[(SQLite file: data and webhook queue)]
     K[KMS and SES]
   end
   B[Web dashboard]
@@ -127,7 +126,6 @@ flowchart LR
   F[(MP4 files on customer disk)]
   R -- link + signed webhooks --> S
   S -- tokens, API calls, clips --> R
-  S <--> Q
   S <--> D
   S --> K
   B <--> S
@@ -140,8 +138,8 @@ flowchart LR
 | Layer | Choice | Why |
 |---|---|---|
 | Server | Node.js 22 or later + TypeScript + Express, one codebase, Docker on one EC2 `t4g.small` with an Elastic IP and Caddy for TLS | Ring's Watchtower sample is Express and MIT-0. Fixed IP for Ring support. |
-| Database | DynamoDB, encrypted, point-in-time recovery on | Managed, cheap at this size, Watchtower already shows the conditional writes for token rotation and dedupe. |
-| Queue | SQS with a dead-letter queue | Webhooks answer fast and no job is lost on restart. |
+| Database | SQLite (built into Node) in one file, on an encrypted disk with daily snapshots | No extra service, cost or credentials, and every write is tested locally. The code reaches it through a small interface, so DynamoDB can replace it if we ever need a second server. |
+| Queue | A table in the same database | A webhook is saved before Ring gets its answer, so no job is lost on restart. Failures are retried. |
 | Secrets and tokens | SSM Parameter Store for app secrets; Ring and Google tokens encrypted with a KMS key before storage; machine IAM role, no stored AWS keys | Preflight TOK-01, AUTH-10. |
 | Dashboard | Vite + React + TypeScript, served by the same server | Same origin, so no cross-origin (CORS) risk. |
 | Google Drive backup | Narrow `drive.file` permission, resumable uploads | Ships first. Works from a phone and is the fallback if Ring rejects a companion program. |
@@ -159,7 +157,7 @@ flowchart LR
 | Store video in our cloud | Storage and transfer cost, larger deletion and breach duties. |
 | Go for the companion | Smaller program, but packet and naming code would be written twice. |
 
-**Known trade-off:** one machine is a single point of failure. Ring retries webhooks for over an hour and dead-letters for 72 h, DynamoDB and SQS are managed, and automatic instance recovery plus an uptime alarm are enough for launch.
+**Known trade-off:** one machine is a single point of failure, and we own the backups. Ring retries webhooks for over an hour and dead-letters for 72 h; automatic instance recovery, disk snapshots and an uptime alarm are enough for launch. A restore brings back older Ring tokens, so customers whose token has rotated since would have to link again. Deleted customers must also age out of snapshots: keep them a short, stated time.
 
 ### 4.1 Cost
 
@@ -167,7 +165,7 @@ flowchart LR
 |---|---|---|
 | EC2 `t4g.small` | about 12.26 | Third-party price trackers; confirm in the AWS calculator |
 | Public IPv4 address | about 3.65 | AWS rate of 0.005 per hour |
-| Disk, DynamoDB, SQS, KMS, SES | about 3 to 8 | Our estimate at beta scale |
+| Disk, snapshots, KMS, SES | about 3 to 8 | Our estimate at beta scale |
 | Windows code signing | about 10 | Microsoft Q&A answer, not checked on the price page |
 | Domain | about 1 to 2 | Growth plan estimate |
 
@@ -189,7 +187,7 @@ Base cost is about **30 to 36 USD a month**. A macOS build would add Apple's yea
 
 **Webhook to backup**
 1. Verify signature over raw bytes. Invalid: 401.
-2. Record `request_id`, put the event on SQS, return 200. If queuing fails, release the ID and return 500 so Ring retries. Unknown event types get 200.
+2. Save `request_id` and the job in one write, return 200. If saving fails, return 500 so Ring retries. Unknown event types get 200.
 3. Worker waits for the recording, reads event history for exact bounds, creates a backup job.
 4. **Google Drive job:** the server downloads the clip and uploads it to the customer's Drive, holding it only in memory, then records size and SHA-256.
 5. **PC/NAS job:** the paired companion polls for jobs. The server asks Ring for the download and hands over the pre-signed URL. The companion downloads, writes a normal MP4 in a dated folder, and reports a SHA-256.
