@@ -200,10 +200,10 @@ const call = (method, params = {}) => new Promise((done) => {
 const evaluate = async (expression) => (await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
 
 /** Runs in the page: width, contrast and finger size. */
-const measure = `(async () => {
+const measure = (width) => `(async () => {
   await document.fonts.ready;
   const faults = [];
-  if (document.documentElement.scrollWidth > innerWidth) faults.push('wider than the screen');
+  if (document.documentElement.scrollWidth > ${width}) faults.push('wider than the screen');
   const numbers = (c) => { const n = (c.match(/[\\d.]+/g) ?? []).map(Number); return [n[0], n[1], n[2], n[3] ?? 1]; };
   const light = ([r, g, b]) => [r, g, b].map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
   const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -215,7 +215,7 @@ const measure = `(async () => {
     range.selectNodeContents(words.currentNode);
     const box = range.getBoundingClientRect();
     if (box.width < 1 || box.height < 1) continue;
-    if (box.right > innerWidth + 0.5 || box.left < -0.5) faults.push('"' + text.slice(0, 40) + '" leaves the screen');
+    if (box.right > ${width} + 0.5 || box.left < -0.5) faults.push('"' + text.slice(0, 40) + '" leaves the screen');
     // Words that stick out of their own cell run into the next one.
     const cell = el.closest('td');
     if (cell && box.right > cell.getBoundingClientRect().right + 0.5) faults.push('"' + text.slice(0, 40) + '" leaves its column');
@@ -261,7 +261,7 @@ try {
       await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       await call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}${path}` });
       await sleep(500);
-      for (const fault of await evaluate(measure)) problems.push(`${name}-${size}: ${fault}`);
+      for (const fault of await evaluate(measure(width))) problems.push(`${name}-${size}: ${fault}`);
       const tall = Math.min(await evaluate('document.documentElement.scrollHeight'), 2600);
       const { data } = await call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: tall, scale: 1 } });
       writeFileSync(join(out, `${name}-${size}.png`), Buffer.from(data, 'base64'));
