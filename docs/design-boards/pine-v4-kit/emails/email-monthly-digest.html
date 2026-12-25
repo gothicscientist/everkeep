@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- Monthly summary. Subject = the title. Fill with fill.mjs; the values are listed in samples.mjs. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><meta name="format-detection" content="telephone=no, date=no, address=no"><title>{{count}} {{count_label}}</title></head>
+<body style="margin:0;padding:0;background:#fbf6ea;-webkit-text-size-adjust:100%">
+<div style="display:none;max-height:0;overflow:hidden;font-size:1px;color:#fbf6ea">{{preview}}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fbf6ea"><tr><td align="center" style="padding:24px 12px 32px">
+<!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#12291e;text-align:left">
+
+<tr><td style="padding:0 4px 16px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td><img src="{{assets_url}}/icon.png" width="36" height="36" alt="" style="display:block;border:0;border-radius:9px"></td>
+<td style="padding-left:12px;font-size:20px;line-height:24px;font-weight:800;color:#12291e">Everkeep</td></tr></table></td></tr>
+
+<tr><td bgcolor="#042117" style="border-radius:24px 24px 0 0;background:#042117"><img src="{{assets_url}}/banner-live.jpg" width="600" alt="" style="display:block;border:0;width:100%;height:auto;border-radius:24px 24px 0 0"></td></tr>
+<tr><td bgcolor="#042117" style="padding:4px 28px 28px;background:#042117;color:#ffffff">
+<h1 style="margin:0;font-size:24px;line-height:30px;font-weight:700;color:#ffffff"><span style="font-size:76px;line-height:76px;font-weight:800;letter-spacing:-3px">{{count}}</span><br>{{count_label}}</h1>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px"><tr>
+<!-- each:stats --><td width="{{width}}" valign="top" style="border-top:1px solid #2f5a49;padding:14px 8px 0 0;font-size:15px;line-height:20px;color:#cfe6d7"><b style="font-size:28px;line-height:34px;font-weight:800;color:#ffffff">{{number}}</b><br>{{label}}</td><!-- end:stats -->
+</tr></table></td></tr>
+
+<tr><td bgcolor="#fffdf7" style="padding:28px 28px 32px;background:#fffdf7;border-radius:0 0 24px 24px">
+<!-- if:failed_note --><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:24px"><tr><td bgcolor="#fde4d5" style="padding:14px 18px;border-radius:14px;background:#fde4d5;font-size:16px;line-height:23px;color:#12291e"><b style="color:#b43c14">{{failed_title}}</b><br>{{failed_note}} <a href="{{failed_url}}" style="color:#147a4c;font-weight:700">See which</a></td></tr></table><!-- end:failed_note -->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><!-- each:cameras --><tr><td style="padding:0 0 6px;font-size:17px;line-height:24px;font-weight:700;color:#12291e">{{camera}}</td><td align="right" style="padding:0 0 6px;font-size:17px;line-height:24px;color:#54685b">{{clips}}</td></tr>
+<tr><td colspan="2" style="padding:0 0 18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f2e9d4" style="background:#f2e9d4;border-radius:5px"><tr><td width="{{bar}}" height="10" bgcolor="#1f9a62" style="height:10px;font-size:0;line-height:0;background:#1f9a62;border-radius:5px">&nbsp;</td><td height="10" style="height:10px;font-size:0;line-height:0">&nbsp;</td></tr></table></td></tr><!-- end:cameras --></table>
+<!-- if:notes --><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><!-- each:notes --><tr><td style="padding:8px 0 0;font-size:16px;line-height:23px;color:#54685b">{{note}}</td></tr><!-- end:notes --></table><!-- end:notes -->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding-top:28px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" bgcolor="#147a4c" style="border-radius:16px;background:#147a4c;border-bottom:5px solid #073d29"><a href="{{open_url}}" style="display:block;padding:15px 34px 13px;font-size:18px;line-height:24px;font-weight:700;color:#ffffff;text-decoration:none">Open Everkeep</a></td></tr></table></td></tr></table>
+</td></tr>
+
+<tr><td align="center" style="padding:24px 16px 0;font-size:14px;line-height:22px;color:#54685b">
+<a href="{{emails_url}}" style="color:#147a4c;font-weight:700">Change emails</a> &nbsp;&nbsp; <a href="{{stop_url}}" style="color:#147a4c;font-weight:700">Stop monthly emails</a><br>
+{{company}}, {{address}}</td></tr>
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr></table>
+</body></html>

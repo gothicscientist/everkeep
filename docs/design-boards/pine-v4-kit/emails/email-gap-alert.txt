@@ -1,0 +1,19 @@
+EVERKEEP
+
+{{title}}
+{{since}} {{effect}}
+
+<!-- each:steps -->
+{{step}}. {{text}}
+<!-- end:steps -->
+
+<!-- if:others -->
+{{others}}
+<!-- end:others -->
+Clips already saved are safe in your Drive.
+
+Open Everkeep: {{open_url}}
+
+Change emails: {{emails_url}}
+Stop offline alerts: {{stop_url}}
+{{company}}, {{address}}

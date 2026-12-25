@@ -1,0 +1,26 @@
+EVERKEEP
+
+{{count}} {{count_label}}
+
+<!-- each:stats -->
+{{number}} {{label}}
+<!-- end:stats -->
+<!-- if:failed_note -->
+
+{{failed_title}} {{failed_note}}
+See which: {{failed_url}}
+<!-- end:failed_note -->
+
+<!-- each:cameras -->
+{{camera}}: {{clips}}
+<!-- end:cameras -->
+<!-- each:notes -->
+
+{{note}}
+<!-- end:notes -->
+
+Open Everkeep: {{open_url}}
+
+Change emails: {{emails_url}}
+Stop monthly emails: {{stop_url}}
+{{company}}, {{address}}

@@ -1,0 +1,71 @@
+/* Public compliance and support pages (/privacy, /terms, /delete-data, /support).
+   Loads after tokens.css and components.css. Works under default-src 'none'; style-src 'self'. */
+.pub-head { background: var(--face-pine); color: var(--on-pine); border-bottom: 1px solid rgb(255 255 255 / .1); }
+.pub-head-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-5); max-width: 820px; margin: 0 auto; padding: var(--s-4) var(--s-5); }
+.pub-nav { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.pub-nav a { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0 var(--s-3); border-radius: var(--r-item); color: var(--on-pine-2); font: var(--type-label); }
+.pub-nav a:hover { background: rgb(255 255 255 / .08); color: #fff; }
+.pub-nav a[aria-current=page] { background: var(--pine-700); color: #fff; }
+.pub-head :focus-visible { outline-color: #fff; }
+
+.pub-main { display: grid; gap: var(--s-5); max-width: 820px; margin: 0 auto; padding: var(--s-8) var(--s-5) var(--s-12); }
+.pub-title { display: grid; gap: var(--s-2); }
+.pub-title .sub { font: var(--type-lead); }
+.pub-draft { display: inline-flex; align-items: center; width: fit-content; min-height: 28px; padding: 4px var(--s-3); border-radius: var(--r-tag); background: var(--mint-soft); color: var(--pine-700); font: var(--type-small); line-height: 18px; }
+
+.glance { display: grid; gap: var(--s-3); padding: var(--s-5) var(--s-6); border-radius: var(--r-panel); background: var(--face-pine); color: var(--on-pine); box-shadow: var(--lift-pine); }
+.glance h2 { color: var(--aurora-soft); font-size: 19px; line-height: 24px; }
+.glance ul { display: grid; gap: var(--s-2); }
+.glance li { display: flex; align-items: flex-start; gap: var(--s-3); font: var(--type-lead); color: var(--on-pine-2); }
+.glance li strong { color: #fff; }
+.glance li::before { content: ""; width: 8px; height: 8px; margin-top: 9px; border-radius: 50%; background: var(--aurora); flex: none; }
+.glance code { padding: 1px 6px; border-radius: 6px; background: rgb(255 255 255 / .12); color: #fff; font: 600 14px/20px Consolas, ui-monospace, monospace; overflow-wrap: anywhere; }
+
+.doc { display: grid; gap: var(--s-5); padding: var(--s-6) var(--s-8); border-radius: var(--r-panel); background: var(--card); box-shadow: var(--lift); }
+.doc section { display: grid; gap: var(--s-3); }
+.doc section + section { padding-top: var(--s-5); border-top: 1px solid var(--line); }
+.doc h2 { font: var(--type-h2); color: var(--pine-950); }
+.doc h3 { font: var(--type-action); color: var(--ink); margin-top: var(--s-1); }
+.doc p, .doc li { font: var(--type-lead); color: var(--ink); max-width: 66ch; overflow-wrap: anywhere; }
+.doc ul.bullets { display: grid; gap: var(--s-2); padding-left: 20px; list-style: disc; }
+.doc ol.steps { display: grid; gap: var(--s-3); counter-reset: step; }
+.doc ol.steps li { display: flex; align-items: flex-start; gap: var(--s-3); counter-increment: step; }
+.doc ol.steps li::before { content: counter(step); display: grid; place-items: center; width: 30px; height: 30px; margin-top: 1px; border-radius: 50%; background: var(--mint); color: var(--pine-700); font: var(--type-label); flex: none; }
+.doc a { color: var(--green-text); font-weight: 700; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+.doc code { padding: 1px 6px; border-radius: 6px; background: var(--sand); font: 600 14px/20px Consolas, ui-monospace, monospace; overflow-wrap: anywhere; }
+
+.callout { display: grid; gap: var(--s-2); padding: var(--s-4) var(--s-5); border-radius: var(--r-card); background: var(--mint-soft); border-left: 4px solid var(--pine-700); }
+.callout.warn { background: var(--ember-bg); border-left-color: var(--ember); }
+.callout p { max-width: none; }
+
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
+.contact { display: grid; align-content: start; gap: var(--s-2); padding: var(--s-5); border-radius: var(--r-card); background: var(--card); box-shadow: var(--lift); }
+.contact h2 { font-size: 19px; line-height: 24px; }
+.contact p { font: var(--type-body); color: var(--ink-2); overflow-wrap: anywhere; }
+.contact a, .contact .addr { color: var(--green-text); font: var(--type-label); overflow-wrap: anywhere; }
+.contact a { text-decoration: underline; text-underline-offset: 3px; }
+.doc .addr { color: var(--green-text); font-weight: 700; overflow-wrap: anywhere; }
+
+.faq { display: grid; gap: var(--s-3); }
+.faq details { border-radius: var(--r-card); background: var(--card); box-shadow: var(--lift); overflow: hidden; }
+.faq summary { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 58px; padding: var(--s-4) var(--s-5); font: var(--type-action); color: var(--ink); cursor: pointer; list-style: none; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary .ico { color: var(--ink-2); transition: transform .2s var(--out); }
+.faq details[open] summary .ico { transform: rotate(180deg); }
+.faq details p { padding: 0 var(--s-5) var(--s-5); font: var(--type-lead); color: var(--ink-2); max-width: 64ch; }
+.faq details a { color: var(--green-text); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+
+.pub-foot { border-top: 1px solid var(--line); padding: var(--s-6) var(--s-5) var(--s-10); color: var(--ink-2); }
+.pub-foot-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-5); max-width: 820px; margin: 0 auto; font: var(--type-body); }
+.pub-foot a { color: var(--green-text); font-weight: 700; }
+.pub-foot-links { display: flex; flex-wrap: wrap; gap: var(--s-4); }
+
+@media (max-width: 759.9px) {
+  .pub-head-in { padding: var(--s-3) var(--s-4); gap: var(--s-2); }
+  .pub-nav { width: 100%; justify-content: space-between; }
+  .pub-nav a { padding: 0 var(--s-2); font-size: 14px; }
+  .pub-main { padding: var(--s-5) var(--s-4) var(--s-10); gap: var(--s-4); }
+  .doc { padding: var(--s-5) var(--s-4); }
+  .glance { padding: var(--s-5) var(--s-4); }
+  .cards { grid-template-columns: 1fr; }
+}

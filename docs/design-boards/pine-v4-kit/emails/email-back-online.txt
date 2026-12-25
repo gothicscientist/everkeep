@@ -1,0 +1,15 @@
+EVERKEEP
+
+{{title}}
+New clips are being saved again.
+
+<!-- each:cameras -->
+{{camera}} offline, {{times}} ({{long}})
+<!-- end:cameras -->
+Anything that happened in that time wasn't recorded.
+
+Open Everkeep: {{open_url}}
+
+Change emails: {{emails_url}}
+Stop offline alerts: {{stop_url}}
+{{company}}, {{address}}
