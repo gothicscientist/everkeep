@@ -104,7 +104,7 @@
 4. **Watermark stays**, including the app name. Do not market clips as "original" or "court-ready". Final name matters before certification.
 5. **Encrypted-video (E2EE/TAKE) customers are excluded.** Say so on the listing and in onboarding.
 6. **Audio is off by default.** Turning it on needs a product decision.
-7. **Ring bills, per camera.** Decided in Design Board v1: one monthly price per camera or doorbell, no free trial, $2.99 recommended (the Founder confirms the figure before the plan is submitted, because it cannot be edited after).
+7. **Ring bills, per camera.** Decided in Design Board v1: one monthly price per camera or doorbell, no free trial, **$2.99 (locked by the Founder)**. The plan cannot be edited after it is submitted.
 8. **A PC or NAS must be on** to receive its copy. It can catch up later, within 180 days and whatever Ring still retains. Google Drive does not need a PC.
 9. **"Delete my account" cannot unlink Ring.** The screen must send the customer to Ring My Apps.
 10. **Required screens:** link confirmation, device list with status, subscription states, activity log, notification settings, tutorial, empty and error states, account deletion.

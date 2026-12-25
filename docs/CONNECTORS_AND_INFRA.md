@@ -6,21 +6,27 @@
 
 ## Now
 
-| # | What | What you do | Why it cannot wait |
-|---|---|---|---|
-| 1 | **Written pivot approval** | Share the text with the team. Check it covers downloading and backing up recordings. | Everything depends on it. |
-| 2 | **Questions to Ring developer support** | Send the five questions below (we can draft them). | Answers change the design. |
-| 3 | **Ring Developer Portal** | Confirm access at [developer.amazon.com/ring/console](https://developer.amazon.com/ring/console). If someone else should work in the portal, add them under User Settings, User Permissions, as Developer. | Registration is the gate to all testing. |
-| 4 | **Public app entry** | Create it once the name is cleared (type cannot be changed). Save **Client ID, Client Secret, HMAC signing key**. | Needed for staging, Emulator and certification. |
-| 5 | **Private app (optional)** | Create one for development, connected to your own Ring account. | Real devices without certification, up to 5 accounts. |
-| 6 | **Ring account for testing** | US-created Ring account with two-factor sign-in, at least one camera or doorbell, and an active Ring Protect plan or trial. Do **not** turn on video encryption (E2EE or TAKE) on the test devices. | Real clip download tests. |
-| 7 | **Business identity** | Confirm you have a **US legal entity and US bank account** (a sole US individual can use their full legal name). If not, start now. | Without it Ring cannot bill, and a paid app cannot be published. |
-| 8 | **Name and domain** | Approve the name after a clearance check (not done here). Register a domain with no "Ring" or "Amazon" in it. | The name is burned into every video watermark. |
-| 9 | **Email addresses** | `support@`, `privacy@`, `abuse@` on that domain. | Listing, deletion requests, abuse reports. |
-| 10 | **AWS account** | Create it in the business name, turn on two-factor sign-in, set a budget alert at 40 USD a month, and give Core Engineer a limited deploy role (not the root login). | Hosting and the fixed IP address. |
-| 11 | **GitHub** | Keep `gothicscientist/everkeep` private. Require pull requests on `main` (private repos may need a paid GitHub plan). | Protects the release branch. |
-| 12 | **Where you live** | Tell us the country. | Decides how the Windows program can be code-signed. |
-| 13 | **Google Cloud project** | Create it, turn on the Drive API, set the consent screen to **In production** (in "Testing", sign-ins expire after 7 days), ask only for the `drive.file` permission, and create a web OAuth client. Google's basic app verification will likely need your domain and privacy policy. | Google Drive backup ships first. |
+`<domain>` means the web address from item 8. "Secure box" means OpenBot's secure key box: tell the Chief of Staff you are ready, and Core Engineer collects the value there.
+
+| # | What | Open | Do this | Send back |
+|---|---|---|---|---|
+| 1 | **Written pivot approval** | Your approval message from Ring | Check it covers downloading and backing up recordings. | The approval text. |
+| 2 | **Questions to Ring support** | [New support case](https://developer.amazon.com/support/cases/new) | Send the request in [Design Board v1](./design-boards/001-everkeep-mvp-and-pricing.md), section 7. Add the questions below that it does not cover. | Ring's reply. |
+| 3 | **Ring Developer Portal** | [Ring console](https://developer.amazon.com/ring/console) | Register or sign in. To add someone: User Settings, User Permissions, role Developer. | "Done", or the error shown. |
+| 4 | **Public app** | [Ring console](https://developer.amazon.com/ring/console) | Create a **Public** app (type cannot be changed) named `Everkeep`, once the name is cleared. | Secure box: Client ID, Client Secret, HMAC signing key. |
+| 5 | **Private app (optional)** | [Ring console](https://developer.amazon.com/ring/console) | Create one for development and connect your own Ring account. | Secure box: its three keys. |
+| 6 | **Ring test account** | [Ring Protect plans](https://ring.com/plans) | US account, two-step sign-in, at least one camera or doorbell, active plan or trial. Leave video encryption (E2EE and TAKE) **off** on test devices. | "Ready" and the camera model. No password. |
+| 7 | **Business identity** | [US tax number (EIN)](https://www.irs.gov/businesses/small-businesses-self-employed/get-an-employer-identification-number), if a company needs one | Confirm a US legal entity and US bank account (a sole US individual can use their full legal name). | Yes or no, and the legal name. No bank or tax numbers. |
+| 8 | **Name and domain** | [US trademark search](https://tmsearch.uspto.gov/), [Route 53 domains](https://console.aws.amazon.com/route53/) | Search `Everkeep`. Register a domain without "Ring" or "Amazon" (needs item 10 if bought in Route 53). | The domain. |
+| 9 | **Email addresses** | Your domain or email provider | Create `support@<domain>`, `privacy@<domain>`, `abuse@<domain>`, forwarding to you. | "Working". |
+| 10 | **AWS account** | [Create account](https://signin.aws.amazon.com/signup?request_type=register), [budgets](https://console.aws.amazon.com/billing/home#/budgets) | Use the business name, turn on two-step sign-in, set a 40 USD monthly budget alert. | The 12-digit account ID. Core Engineer then supplies the limited deploy access to create. |
+| 11 | **GitHub** | [Branch settings](https://github.com/gothicscientist/everkeep/settings/branches) | Keep the repository private. Add a rule for `main`: require a pull request (may need a paid plan). | "Done". |
+| 12 | **Where you live** | No link | | The country. |
+| 13a | **Google project** | [New project](https://console.cloud.google.com/projectcreate) | Project name `Everkeep`. | The project ID. |
+| 13b | **Drive API** | [Enable Drive API](https://console.cloud.google.com/apis/enableflow;apiid=drive.googleapis.com) | Pick that project, then Enable. | "Enabled". |
+| 13c | **Consent screen** | [Branding](https://console.developers.google.com/auth/branding), [Data access](https://console.developers.google.com/auth/scopes) | App name `Everkeep`, user type **External**. Add only the scope `https://www.googleapis.com/auth/drive.file`. | "Done". |
+| 13d | **Publish** | [Audience](https://console.developers.google.com/auth/audience) | **Publish app** so the status is **In production** (in "Testing", sign-ins expire after 7 days). Google may ask for your domain and privacy policy. | The status shown. |
+| 13e | **Sign-in client** | [Clients](https://console.developers.google.com/auth/clients) | Type **Web application**. Redirect URI `http://localhost:3000/api/drive/callback` now; add `https://<domain>/api/drive/callback` when hosted. | Secure box: Client ID and Client secret. |
 
 ### Questions for Ring developer support
 
@@ -35,8 +41,8 @@
 
 | What | Details |
 |---|---|
-| **Ring billing setup** | "Ring bills customers" (decided): US legal entity and US bank account, tax interview (W-9), Ring's payout setup (Stripe Connect), one monthly price per camera or doorbell, no trial. The plan cannot be edited after submission. |
-| **Portal URLs** | Token Exchange, Account Link, Webhook and App Homepage, for staging and production. Core Engineer supplies them; then run "Validate account linking". |
+| **Ring billing setup** | [Ring console](https://developer.amazon.com/ring/console), your app, **Pricing and billing**: choose **Ring bills customers**, then **Go to Tax Identity** (W-9) and **Go to Stripe Connect** (Ring's payouts). Under **4.2 Plans**, **Add plan**: name `Automatic backup`, **No free trial**, monthly `2.99`. Check it, then **Submit** (it cannot be edited afterwards). Send back the plan ID. |
+| **Portal URLs** | In the same app: Token Exchange `https://<domain>/ring/token`, Account Link `https://<domain>/ring/link`, Webhook `https://<domain>/webhooks/ring`, App Homepage `https://<domain>/ring/linked`. The server must be running first. Then run "Validate account linking" and send back the result. |
 | **Public pages** | Privacy policy, terms of service, data deletion instructions, support page, website. The team drafts, you approve. |
 | **Listing assets** | Name, 1024x1024 icon, short (125) and long (500) descriptions, 1 to 5 screenshots, optional video up to 30 s. |
 | **Certification forms** | Privacy and legal questionnaire, reviewer notes, **identity verification** (yours to complete). |
@@ -55,7 +61,7 @@
 | **Support cover** | Name who answers within 24 hours (Ring critical) or 5 business days. |
 | **macOS program (optional)** | Apple Developer account, only if a Mac version is approved. |
 
-Marketing accounts (analytics, waitlist email, ads, social) are listed in the Growth Lead's `GROWTH_PLAN.md` (open pull request #1) and are not repeated here.
+Marketing accounts (analytics, waitlist email, ads, social) are listed in the Growth Lead's [`GROWTH_PLAN.md`](./GROWTH_PLAN.md) and are not repeated here.
 
 ## Connectors for the engineering agent
 
@@ -73,6 +79,6 @@ Marketing accounts (analytics, waitlist email, ads, social) are listed in the Gr
 | Decision | Owner | Needed by |
 |---|---|---|
 | Final name and domain | Founder | Before creating the public app |
-| Launch price per camera ($2.99 recommended; $3.49 or $3.99 also considered) | Founder | Before submitting the billing plan |
+| Launch price: **locked at $2.99** per camera or doorbell per month, no free trial | Founder (decided) | Done |
 | Companion PC/NAS program ships only if Ring allows it | Founder, Product Lead (after Ring answers) | Design Board v1 |
 | Audio in backups (off by default) | Product Lead | Design Board v1 |
