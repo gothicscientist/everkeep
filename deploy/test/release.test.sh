@@ -59,7 +59,7 @@ check "Stops cleanly"
 docker compose stop app
 expect "$(docker inspect --format '{{.State.ExitCode}}' everkeep-app-1)" 0
 docker compose logs --no-log-prefix app | grep '"message":"stopped","finished":true'
-db restore "/data/backups/$backup" --replace
+db restore "/data/backups/$backup" --replace | grep 'Accounts erased again: 0'
 docker compose up -d --wait
 expect "$(page /readyz)" 200
 
