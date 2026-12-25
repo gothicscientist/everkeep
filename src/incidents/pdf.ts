@@ -1,5 +1,5 @@
 /**
- * One-page (or multi-page when longer) Case Summary PDF matching Design Board
+ * Case Summary PDF, as many pages as the case needs, matching Design Board
  * 003 §5. Uses bundled Bricolage + Hanken Grotesk OFL fonts, Pine v4 Aurora
  * evergreen and gold accents, save-time SHA-256 fingerprints, separate
  * owner-added provenance table, offline gaps, and unedited owner notes.
@@ -362,6 +362,8 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
   const totalPages = range.count;
   for (let i = 0; i < totalPages; i++) {
     doc.switchToPage(i);
+    // The footer stands in the bottom margin, where PDFKit would start a new page for it.
+    doc.page.margins.bottom = 0;
     doc
       .font(fontRegular)
       .fontSize(7.5)

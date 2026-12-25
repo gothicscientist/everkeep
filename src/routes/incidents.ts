@@ -21,7 +21,7 @@ import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
 import type { IncidentRecord, RingConnection, Stores } from '../store/types.js';
 import { dateAndTime, timeRanges } from '../time.js';
-import { DEFAULT_TIME_ZONE, send } from './account.js';
+import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
 import { clipTick, gapTimes } from './archive.js';
 
 const DEFAULT_MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
@@ -195,7 +195,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   router.get('/incidents', async (req, res) => {
     const user = await signedIn(req);
     if (!user) {
-      send(res, 401, 'Not signed in', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 401, 'Not signed in', SIGN_IN);
       return;
     }
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
@@ -233,7 +233,7 @@ ${list}
   router.post('/api/incidents', form, async (req, res) => {
     const user = await signedIn(req);
     if (!user || !validOrigin(req)) {
-      send(res, 403, 'Request refused', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 403, 'Request refused', SIGN_IN);
       return;
     }
     const title = cleanTitle(req.body?.title);
@@ -264,7 +264,7 @@ ${list}
       updatedAt: at,
     });
     if (!created) {
-      send(res, 404, 'Account not found', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 404, 'Account not found', SIGN_IN);
       return;
     }
     if (clip && clip.accountId === connection.accountId) {
@@ -276,7 +276,7 @@ ${list}
   router.get('/incidents/:id', async (req, res) => {
     const user = await signedIn(req);
     if (!user) {
-      send(res, 401, 'Not signed in', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 401, 'Not signed in', SIGN_IN);
       return;
     }
     const found = await ownIncident(user.id, req.params.id);
@@ -404,7 +404,7 @@ ${
     <a class="btn soft" href="/incidents/${encodeURIComponent(incident.id)}/summary.pdf"><span>Download case summary (PDF)</span></a>
   </div>
   <div class="pack-bar"><div class="bar"></div></div>
-  <p class="pack-status" data-export-status>Plain MP4s and a clear SHA-256 summary PDF.</p>
+  <p class="pack-status" data-export-status>Plain MP4s and a clear summary PDF.</p>
 </section>
 ${laneBarHtml}
 <section class="stack-sm">
@@ -433,7 +433,7 @@ ${uploadSection}
   router.post('/api/incidents/:id', form, async (req, res) => {
     const user = await signedIn(req);
     if (!user || !validOrigin(req)) {
-      send(res, 403, 'Request refused', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 403, 'Request refused', SIGN_IN);
       return;
     }
     const found = await ownIncident(user.id, req.params.id);
@@ -457,7 +457,7 @@ ${uploadSection}
   router.post('/api/incidents/:id/delete', form, async (req, res) => {
     const user = await signedIn(req);
     if (!user || !validOrigin(req)) {
-      send(res, 403, 'Request refused', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 403, 'Request refused', SIGN_IN);
       return;
     }
     const found = await ownIncident(user.id, req.params.id);
@@ -472,7 +472,7 @@ ${uploadSection}
   router.post('/api/incidents/:id/clips', form, async (req, res) => {
     const user = await signedIn(req);
     if (!user || !validOrigin(req)) {
-      send(res, 403, 'Request refused', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 403, 'Request refused', SIGN_IN);
       return;
     }
     const found = await ownIncident(user.id, req.params.id);
@@ -494,7 +494,7 @@ ${uploadSection}
   router.post('/api/incidents/:id/clips/:clipId/remove', form, async (req, res) => {
     const user = await signedIn(req);
     if (!user || !validOrigin(req)) {
-      send(res, 403, 'Request refused', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 403, 'Request refused', SIGN_IN);
       return;
     }
     const found = await ownIncident(user.id, req.params.id);
@@ -509,7 +509,7 @@ ${uploadSection}
   router.post('/api/incidents/:id/manual/:manualId/remove', form, async (req, res) => {
     const user = await signedIn(req);
     if (!user || !validOrigin(req)) {
-      send(res, 403, 'Request refused', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 403, 'Request refused', SIGN_IN);
       return;
     }
     const found = await ownIncident(user.id, req.params.id);
@@ -524,7 +524,7 @@ ${uploadSection}
   router.post('/api/incidents/:id/upload', async (req, res) => {
     const user = await signedIn(req);
     if (!user || !validOrigin(req)) {
-      send(res, 403, 'Request refused', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 403, 'Request refused', SIGN_IN);
       return;
     }
     const found = await ownIncident(user.id, req.params.id);
@@ -665,7 +665,7 @@ ${uploadSection}
   router.get('/incidents/:id/summary.pdf', async (req, res) => {
     const user = await signedIn(req);
     if (!user) {
-      send(res, 401, 'Not signed in', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 401, 'Not signed in', SIGN_IN);
       return;
     }
     const found = await ownIncident(user.id, req.params.id);
@@ -691,7 +691,7 @@ ${uploadSection}
   router.get('/incidents/:id/export.zip', async (req, res) => {
     const user = await signedIn(req);
     if (!user) {
-      send(res, 401, 'Not signed in', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 401, 'Not signed in', SIGN_IN);
       return;
     }
     const found = await ownIncident(user.id, req.params.id);

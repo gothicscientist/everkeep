@@ -26,7 +26,7 @@ import { NeedsRelinkError, type RingConnections } from '../ring/connections.js';
 import { RingApiError } from '../ring/http.js';
 import type { Sessions } from '../session.js';
 import type { ClipRecord, Companion, NotSavedReason, RingConnection, Stores } from '../store/types.js';
-import { isTimeZone, send, timeZoneSelect } from './account.js';
+import { isTimeZone, send, SIGN_IN, timeZoneSelect } from './account.js';
 
 const PAIRING_LIFETIME_MS = 10 * 60_000;
 /** Pairing starts without a sign-in, so the number waiting is capped. */
@@ -149,7 +149,7 @@ export function companionRouter(deps: CompanionDeps) {
   }
 
   const refuse = (res: Response) =>
-    send(res, 403, 'Request refused', '<p>Open Everkeep again from the Ring app.</p>');
+    send(res, 403, 'Request refused', SIGN_IN);
 
   function tooManyWrongCodes(userId: string): boolean {
     const entry = wrongCodes.get(userId);

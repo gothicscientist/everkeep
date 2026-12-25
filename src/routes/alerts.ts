@@ -10,7 +10,7 @@ import type { UnsubscribeCategory, UnsubscribeTokens } from '../alerts/unsubscri
 import { escapeHtml } from '../html.js';
 import type { Sessions } from '../session.js';
 import type { AlertPreferences, Stores } from '../store/types.js';
-import { send } from './account.js';
+import { send, SIGN_IN } from './account.js';
 
 export interface AlertsRouterDeps {
   sessions: Sessions;
@@ -58,7 +58,7 @@ export function alertsRouter(deps: AlertsRouterDeps): Router {
         res,
         401,
         'Not signed in',
-        '<p><a href="/auth/sign-in">Sign in to Everkeep</a> or open Everkeep from the Ring app.</p>',
+        SIGN_IN,
       );
       return;
     }
@@ -69,22 +69,24 @@ export function alertsRouter(deps: AlertsRouterDeps): Router {
       res,
       200,
       'Email alerts',
-      `${savedBanner}
+      `<div class="panel">${savedBanner}
 <p>Offline alerts come at most once a day. Emails go to <strong>${escapeHtml(user.email)}</strong>.</p>
-<form method="post" action="/api/alerts/preferences">
-<p><label><input type="checkbox" name="savingStopped" value="yes"${prefs.savingStopped ? ' checked' : ''}> Saving stopped (immediate alert if Google Drive disconnects or fills up)</label></p>
-<p><label><input type="checkbox" name="cameraOffline" value="yes"${prefs.cameraOffline ? ' checked' : ''}> Camera offline &amp; back online (sent only after 15 minutes offline)</label></p>
-<p><label><input type="checkbox" name="monthlyDigest" value="yes"${prefs.monthlyDigest ? ' checked' : ''}> Monthly backup summary</label></p>
-<button type="submit">Save email preferences</button>
+<form class="stack-sm" method="post" action="/api/alerts/preferences">
+<p><label class="check"><input type="checkbox" name="savingStopped" value="yes"${prefs.savingStopped ? ' checked' : ''}> Saving stopped (immediate alert if Google Drive disconnects or fills up)</label></p>
+<p><label class="check"><input type="checkbox" name="cameraOffline" value="yes"${prefs.cameraOffline ? ' checked' : ''}> Camera offline &amp; back online (sent only after 15 minutes offline)</label></p>
+<p><label class="check"><input type="checkbox" name="monthlyDigest" value="yes"${prefs.monthlyDigest ? ' checked' : ''}> Monthly backup summary</label></p>
+<button class="btn" type="submit"><span>Save email preferences</span></button>
 </form>
-<p><a href="/ring/linked">Back to your cameras</a></p>`,
+<p><a href="/settings">Back to Settings</a></p>
+</div>`,
+      { nav: 'settings' },
     );
   });
 
   router.post('/api/alerts/preferences', form, async (req, res) => {
     const user = await signedIn(req);
     if (!user || req.get('origin') !== publicBaseUrl) {
-      send(res, 403, 'Request refused', '<p><a href="/auth/sign-in">Sign in again</a></p>');
+      send(res, 403, 'Request refused', SIGN_IN);
       return;
     }
     const next: AlertPreferences = {
@@ -121,7 +123,7 @@ export function alertsRouter(deps: AlertsRouterDeps): Router {
       `<p>Turn off <strong>${escapeHtml(CATEGORY_LABELS[verified.category])}</strong>?</p>
 <form method="post" action="/alerts/unsubscribe">
 <input type="hidden" name="token" value="${escapeHtml(token)}">
-<button type="submit">Turn off</button>
+<button class="btn" type="submit"><span>Turn off</span></button>
 </form>
 <p><a href="/settings/emails">Manage all email preferences</a></p>`,
     );

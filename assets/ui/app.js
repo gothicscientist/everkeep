@@ -101,16 +101,25 @@
       const fresh = new DOMParser().parseFromString(html, 'text/html');
       hideDismissed(fresh);
       const focused = document.activeElement?.getAttribute('href');
+      const before = new Map(
+        [...document.querySelectorAll('[data-clip]')].map((row) => [row.dataset.clip, row.dataset.status]),
+      );
       for (const part of ['[data-live-poll]', '[data-live-offer]', '[data-live-list]']) {
         const old = document.querySelector(part);
         const next = fresh.querySelector(part);
         if (old && next && !old.isEqualNode(next)) old.replaceWith(next);
+      }
+      // Only a clip that this page showed as waiting, and that the server now calls saved.
+      for (const row of document.querySelectorAll('[data-clip][data-status="saved"]')) {
+        if (before.get(row.dataset.clip) === 'waiting') row.classList.add('just-saved');
       }
       if (focused && document.activeElement === document.body) {
         [...document.links].find((link) => link.getAttribute('href') === focused)?.focus();
       }
     };
     const poll = async () => {
+      // By the next check it is no longer "just".
+      for (const row of document.querySelectorAll('.just-saved')) row.classList.remove('just-saved');
       try {
         const res = await fetch(window.location.href, {
           credentials: 'same-origin',

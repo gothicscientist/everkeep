@@ -521,6 +521,12 @@ export function openSqliteStores(path: string): SqliteStores {
           ) === 1
         );
       },
+      async remove(accountId) {
+        return one<DriveConnection>(
+          'DELETE FROM drive WHERE account_id = ? RETURNING data',
+          accountId,
+        );
+      },
     },
 
     users: {

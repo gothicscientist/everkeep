@@ -30,9 +30,14 @@ export interface AccountRouterDeps {
   now?: () => number;
 }
 
+const DAY_MS = 24 * 60 * 60_000;
 const STATE_LIFETIME_MS = 10 * 60_000;
 const STATE_CONTEXT = 'drive-state';
 export const DEFAULT_TIME_ZONE = 'America/New_York';
+
+/** Shown wherever a page needs a signed-in customer. */
+export const SIGN_IN =
+  '<p><a href="/auth/sign-in">Sign in to Everkeep</a> or open Everkeep from the Ring app.</p>';
 
 /** Ring runs billing. We only point the customer at it. */
 export const CANCEL_STEPS =
@@ -119,11 +124,27 @@ export function accountRouter(deps: AccountRouterDeps): Router {
     return own.find((connection) => connection.accountId === accountId);
   }
 
+  /** Two taps, because it stops the backup. */
+  const disconnectForm = (accountId: string) => `<details>
+<summary>Disconnect Google Drive</summary>
+<form class="stack-sm" method="post" action="/api/drive/disconnect">
+<input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
+<p>Everkeep stops saving there. Clips already in your Drive stay. Your Ring plan does not change.</p>
+<div><button class="btn danger sm" type="submit"><span>Disconnect</span></button></div>
+</form>
+</details>`;
+
   async function driveSection(connection: RingConnection, timeZone: string): Promise<string> {
     if (!deps.drive) return '';
-    const status = await deps.drive.destination.status(connection.accountId);
+    const { accountId } = connection;
+    const status = await deps.drive.destination.status(accountId);
     if (status === 'active') {
-      return '<h2>Google Drive</h2><p>Connected. Clips are saved in a folder called Everkeep.</p>';
+      const full = await deps.stores.clips.waitingForSpace(accountId, now() - 3 * DAY_MS);
+      return `<h2>Google Drive</h2><p>${
+        full
+          ? 'Full. Free up space today and the waiting clips are saved.'
+          : 'Connected. Clips are saved in a folder called Everkeep.'
+      }</p>${disconnectForm(accountId)}`;
     }
     const notice =
       status === 'needs_reconnect'
@@ -131,10 +152,10 @@ export function accountRouter(deps: AccountRouterDeps): Router {
         : '<p>Everkeep can only see the files it creates there. An average home may use about 11 GB a month, so check your free space.</p>';
     return `<h2>Google Drive</h2>${notice}
 <form method="post" action="/api/drive/connect">
-<input type="hidden" name="accountId" value="${escapeHtml(connection.accountId)}">
+<input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
 ${timeZoneSelect(timeZone)}
 <button class="btn gold sm" type="submit"><span>Connect Google Drive</span></button>
-</form>`;
+</form>${status === 'needs_reconnect' ? disconnectForm(accountId) : ''}`;
   }
 
   async function cameraSection(accountId: string, timeZone: string): Promise<string> {
@@ -149,7 +170,9 @@ ${timeZoneSelect(timeZone)}
       });
       return '<p>We could not read your cameras from Ring. Reload this page in a few minutes.</p>';
     }
-    if (cameras.length === 0) return '<p>Ring shared no cameras with Everkeep.</p>';
+    if (cameras.length === 0) {
+      return '<p>Ring shared no cameras with Everkeep. Ring does not share cameras with end-to-end encryption.</p>';
+    }
     // Only what Ring confirmed counts, and only that is worth paying for.
     const covered = cameras.filter((camera) => camera.inPlan && camera.encrypted === false).length;
     const total = cameras.filter((camera) => camera.inPlan || camera.isCamera).length;
@@ -167,13 +190,14 @@ ${timeZoneSelect(timeZone)}
       paidButUnsavable
         ? `<p><strong>You are paying for a camera that cannot be saved.</strong> ${CANCEL_STEPS}</p>`
         : '',
+      '<p class="sub"><a href="/help">Is a camera missing here?</a></p>',
     ].join('');
   }
 
   router.get('/ring/linked', async (req, res) => {
     const user = await signedIn(req);
     if (!user) {
-      send(res, 401, 'Not signed in', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 401, 'Not signed in', SIGN_IN);
       return;
     }
     const sections: string[] = [];
@@ -218,7 +242,7 @@ ${timeZoneSelect(timeZone)}
   router.post('/api/cameras/check', form, async (req, res) => {
     const user = await signedIn(req);
     if (!user || req.get('origin') !== deps.publicBaseUrl) {
-      send(res, 403, 'Request refused', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 403, 'Request refused', SIGN_IN);
       return;
     }
     const connection = await ownConnection(user.id, req.body?.accountId);
@@ -259,7 +283,7 @@ ${timeZoneSelect(timeZone)}
   router.post('/api/drive/connect', form, async (req, res) => {
     const user = await signedIn(req);
     if (!deps.drive || !user || req.get('origin') !== deps.publicBaseUrl) {
-      send(res, 403, 'Request refused', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 403, 'Request refused', SIGN_IN);
       return;
     }
     const connection = await ownConnection(user.id, req.body?.accountId);
@@ -279,6 +303,27 @@ ${timeZoneSelect(timeZone)}
       STATE_CONTEXT,
     );
     res.redirect(303, deps.drive.oauth.authorizeUrl(state));
+  });
+
+  router.post('/api/drive/disconnect', form, async (req, res) => {
+    const user = await signedIn(req);
+    if (!deps.drive || !user || req.get('origin') !== deps.publicBaseUrl) {
+      send(res, 403, 'Request refused', SIGN_IN);
+      return;
+    }
+    const connection = await ownConnection(user.id, req.body?.accountId);
+    if (!connection) {
+      send(res, 400, 'Something is missing', back);
+      return;
+    }
+    // A second click finds nothing and ends on the same page.
+    await deps.drive.destination.disconnect(connection.accountId);
+    send(
+      res,
+      200,
+      'Google Drive is disconnected',
+      `<p>Clips already in your Drive stay there. New clips are not saved there until you connect it again.</p>${back}`,
+    );
   });
 
   function openState(value: unknown) {

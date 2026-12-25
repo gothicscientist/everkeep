@@ -18,7 +18,7 @@ No. Ring only allows partner apps to download new motion and doorbell clips reco
 
 ### Why is one of my cameras not saving clips?
 
-Check two things: first, confirm the camera is included in your $2.99/camera/month plan in the Ring app under My Apps → Everkeep. Second, check whether the camera uses Ring end-to-end encryption (E2EE) or TAKE encryption. Partner apps cannot read encrypted Ring video; pausing TAKE during linking or turning off E2EE lets new clips save.
+Check two things: first, confirm the camera is included in your $2.99/camera/month plan in the Ring app under My Apps → Everkeep. Second, check whether the camera uses Ring end-to-end encryption (E2EE) or TAKE encryption. Partner apps cannot read encrypted Ring video, and Ring does not list cameras with end-to-end encryption in Everkeep at all; pausing TAKE during linking or turning off E2EE lets new clips save.
 
 ### How do I add another camera or cancel my subscription?
 

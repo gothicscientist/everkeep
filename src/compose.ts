@@ -176,6 +176,9 @@ export function compose(deps: ComposeDeps) {
     archiveRouter({
       sessions,
       stores,
+      client,
+      connections,
+      logger,
       drive: drive?.destination,
       pc: companion !== undefined,
     }),

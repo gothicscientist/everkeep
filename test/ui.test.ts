@@ -87,7 +87,7 @@ describe('Pine v4 Aurora static assets and strict CSP', () => {
       '/incidents',
       '/activity',
       '/settings',
-      '/alerts',
+      '/settings/emails',
       '/help',
       '/how-it-works',
       '/onboarding',
@@ -164,7 +164,7 @@ describe('Pine v4 Aurora live state, billing wording and Drive-only compliance',
       '/clips',
       '/activity',
       '/settings',
-      '/alerts',
+      '/settings/emails',
       '/help',
       '/how-it-works',
       '/onboarding',
@@ -183,7 +183,7 @@ describe('Pine v4 Aurora live state, billing wording and Drive-only compliance',
 
   it('requires authentication on all everyday screens and /api/status', async () => {
     const context = setup();
-    for (const path of ['/settings', '/activity', '/alerts', '/help', '/onboarding', '/api/status']) {
+    for (const path of ['/settings', '/activity', '/settings/emails', '/help', '/onboarding', '/api/status']) {
       await request(context.app).get(path).expect(401);
     }
     // Public landing page and /how-it-works work without sign-in.
@@ -476,6 +476,29 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(tab.reload).toHaveBeenCalledOnce();
   });
 
+  it('celebrates only a clip that it showed as waiting and the server then saved', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    await addClip(context, 'w1', 'waiting');
+    await addClip(context, 's1', 'saved');
+    const tab = await openClips(context);
+    const lit = () =>
+      [...tab.document.querySelectorAll('.just-saved')].map((row) => row.getAttribute('data-clip'));
+    await addClip(context, 's2', 'saved'); // never seen waiting
+    await tab.check();
+    expect(lit()).toEqual([]);
+
+    const clip = (await context.stores.clips.get('w1'))!;
+    await context.stores.clips.update({ ...clip, reason: 'storage_full' });
+    await tab.check();
+    expect(lit()).toEqual([]);
+    await context.stores.clips.update({ ...clip, status: 'saved' });
+    await tab.check();
+    expect(lit()).toEqual(['w1']);
+    await tab.check();
+    expect(lit()).toEqual([]);
+  });
+
   it('says that Google Drive is full when only the reason for waiting changes', async () => {
     const context = await linked(false);
     await connectDrive(context);
@@ -636,5 +659,64 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
       const icon = await request(app).get(path).expect(200);
       expect(icon.headers['content-type']).toContain('image/svg+xml');
     }
+  });
+});
+
+describe('Board 006 follow-ups: links and words', () => {
+  const read = async (context: Awaited<ReturnType<typeof linked>>, path: string) =>
+    (await request(context.app).get(path).set('Cookie', context.cookie).expect(200)).text;
+
+  it('offers email sign-in wherever someone is signed out', async () => {
+    const context = setup();
+    for (const path of [
+      '/clips',
+      '/incidents',
+      '/activity',
+      '/settings',
+      '/settings/emails',
+      '/help',
+      '/onboarding',
+      '/ring/linked',
+      '/account/delete',
+    ]) {
+      const res = await request(context.app).get(path).expect(401);
+      expect(res.text, path).toContain('href="/auth/sign-in"');
+    }
+    for (const path of ['/', '/how-it-works']) {
+      const res = await request(context.app).get(path).expect(200);
+      expect(res.text, path).toContain('href="/auth/sign-in"');
+    }
+    await request(context.app).get('/auth/sign-in').expect(200);
+  });
+
+  it('has one page for email settings, and links to it', async () => {
+    const context = await linked(false);
+    expect(await read(context, '/settings')).toContain('href="/settings/emails"');
+    const old = await request(context.app).get('/alerts').expect(301);
+    expect(old.headers.location).toBe('/settings/emails');
+    expect(await read(context, '/settings/emails')).toContain('href="/settings"');
+  });
+
+  it('uses styled buttons on the sign-in and email settings pages', async () => {
+    const context = await linked(false);
+    const pages = [
+      (await request(context.app).get('/auth/sign-in').expect(200)).text,
+      await read(context, '/settings/emails'),
+    ];
+    for (const text of pages) {
+      const buttons = text.match(/<button[^>]*>/g) ?? [];
+      expect(buttons.length).toBeGreaterThan(0);
+      for (const button of buttons) expect(button).toContain('class="btn');
+    }
+  });
+
+  it('says why Ring may leave a camera out', async () => {
+    const context = await linked(false);
+    expect(await read(context, '/help')).toContain(
+      'Ring does not share cameras with end-to-end encryption.',
+    );
+    expect(await read(context, '/ring/linked')).toContain('Is a camera missing here?');
+    context.fake.setDevices(alice.accountId, []);
+    expect(await read(context, '/ring/linked')).toContain('Ring shared no cameras with Everkeep.');
   });
 });

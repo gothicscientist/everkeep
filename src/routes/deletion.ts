@@ -9,7 +9,7 @@ import type { Logger } from '../log.js';
 import type { RingConnections } from '../ring/connections.js';
 import type { Sessions } from '../session.js';
 import type { Stores } from '../store/types.js';
-import { CANCEL_STEPS, DELETION_BILLING, send } from './account.js';
+import { CANCEL_STEPS, DELETION_BILLING, send, SIGN_IN } from './account.js';
 
 export interface DeletionRouterDeps {
   sessions: Sessions;
@@ -39,7 +39,7 @@ export function deletionRouter(deps: DeletionRouterDeps): Router {
   router.get('/account/delete', async (req, res) => {
     const user = await signedIn(req);
     if (!user) {
-      send(res, 401, 'Not signed in', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 401, 'Not signed in', SIGN_IN);
       return;
     }
     let driveActive = false;
@@ -74,7 +74,7 @@ ${
     const userId = sessions.read(req, true); // Permit only an idempotent retry after erasure.
     // The origin check stops another site from posting this form for the customer.
     if (!userId || req.get('origin') !== publicBaseUrl) {
-      send(res, 403, 'Request refused', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 403, 'Request refused', SIGN_IN);
       return;
     }
     if (req.body?.confirm !== 'yes') {
@@ -101,7 +101,7 @@ ${
     }
     // All of it or nothing. A second click finds nothing and ends on the same page.
     if (sessions.read(req, true) !== userId) {
-      send(res, 403, 'Login changed', '<p>Open Everkeep again.</p>');
+      send(res, 403, 'Login changed', SIGN_IN);
       return;
     }
     await connections.removeCustomer(userId);

@@ -25,6 +25,11 @@ export interface FakeEvent {
   preroll: number | null;
 }
 
+/** Not a viewable picture: a JPEG header followed by what was asked for. */
+export function fakeJpeg(label: string): Buffer {
+  return Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(label)]);
+}
+
 /** Not a playable video: an MP4 header followed by the range that was asked for. */
 export function fakeMp4(label: string): Buffer {
   return Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from(`ftypmp42|${label}`)]);
@@ -88,9 +93,8 @@ export function createFakeRing() {
     if (url.hostname === 'media.ring.test') {
       if (headers.Authorization) return json(400, {});
       const label = url.searchParams.get('label') ?? '';
-      return new Response(
-        new Uint8Array(corruptMedia ? Buffer.from('unreadable') : fakeMp4(label)),
-      );
+      const make = url.pathname === '/image' ? fakeJpeg : fakeMp4;
+      return new Response(new Uint8Array(corruptMedia ? Buffer.from('unreadable') : make(label)));
     }
 
     const account = accessTokens.get((headers.Authorization ?? '').replace('Bearer ', ''));
@@ -190,6 +194,14 @@ export function createFakeRing() {
         headers: { Location: `https://media.ring.test/clip?label=${label}` },
       });
     }
+    if (rest === 'media/image/download') {
+      const { timestamp } = JSON.parse(body) as { timestamp: number };
+      const label = encodeURIComponent(`${deviceId}|${timestamp}`);
+      return new Response(null, {
+        status: 303,
+        headers: { Location: `https://media.ring.test/image?label=${label}` },
+      });
+    }
     return json(404, {});
   };
 
@@ -223,7 +235,7 @@ export function createFakeRing() {
     setEvents(deviceId: string, list: FakeEvent[]) {
       events.set(deviceId, list);
     },
-    /** Downloads return bytes that are not an MP4. */
+    /** Downloads return bytes that are not an MP4 or a JPEG. */
     corruptMedia() {
       corruptMedia = true;
     },

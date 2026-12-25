@@ -3,7 +3,7 @@
  * - / (landing redirect or calm Ring Appstore entry)
  * - /settings (plan "Paid through", destinations, cameras, sound notice, alerts, delete)
  * - /activity (7-day saved/missed bar chart + live chronological activity feed)
- * - /alerts (calm email alert preferences)
+ * - /alerts (moved to /settings/emails)
  * - /help & /how-it-works & /onboarding (first-run guide & replayable tour)
  * - /api/status (real server truth for .is-live and .m-live[data-state])
  *
@@ -18,7 +18,7 @@ import type { Sessions } from '../session.js';
 import type { Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { auroraBannerSvg } from '../ui/pine.js';
-import { CANCEL_STEPS, DEFAULT_TIME_ZONE, DELETION_BILLING } from './account.js';
+import { CANCEL_STEPS, DEFAULT_TIME_ZONE, DELETION_BILLING, SIGN_IN } from './account.js';
 import { clipStatus, clipTick, clipType, gapTimes } from './archive.js';
 
 export interface UiRouterDeps {
@@ -133,6 +133,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
 <p class="sub">$2.99 per camera, per month. Open Everkeep from the Ring app to connect your cameras.</p>
 <div class="row">
   <a class="btn" href="/how-it-works"><span>How it works</span></a>
+  <a class="btn soft" href="/auth/sign-in"><span>Sign in</span></a>
 </div>`,
           { standalone: true },
         ),
@@ -157,9 +158,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
         .status(401)
         .type('html')
         .send(
-          page('Not signed in', '<p>Open Everkeep again from the Ring app.</p>', {
-            standalone: true,
-          }),
+          page('Not signed in', SIGN_IN, { standalone: true }),
         );
       return;
     }
@@ -233,7 +232,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
   <p>Clips are saved without sound.</p>
   <p class="sub">Time zone: <strong>${escapeHtml(timeZone)}</strong> · Signed in as <strong>${escapeHtml(user.email)}</strong></p>
   <div class="row">
-    <a class="btn soft sm" href="/alerts"><span>Email alerts</span></a>
+    <a class="btn soft sm" href="/settings/emails"><span>Email alerts</span></a>
     <a class="btn soft sm" href="/onboarding"><span>Setup guide</span></a>
   </div>
 </section>
@@ -254,9 +253,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
         .status(401)
         .type('html')
         .send(
-          page('Not signed in', '<p>Open Everkeep again from the Ring app.</p>', {
-            standalone: true,
-          }),
+          page('Not signed in', SIGN_IN, { standalone: true }),
         );
       return;
     }
@@ -306,7 +303,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
                 ? clipStatus(clip, item.onPc)
                 : clip.status === 'saved'
                   ? 'In Google Drive'
-                  : clip.status === 'waiting'
+                  : clip.status === 'waiting' && clip.reason !== 'storage_full'
                     ? 'Saving clip'
                     : clipStatus(clip, false);
               return `<li>${clipTick(clip.status)}<div class="grow"><strong>${escapeHtml(name)} · ${escapeHtml(clipType(clip))}</strong><div class="sub">${escapeHtml(statusText)}</div></div><span class="muted">${escapeHtml(when.date)}, ${escapeHtml(when.time)}</span></li>`;
@@ -327,32 +324,8 @@ export function uiRouter(deps: UiRouterDeps): Router {
     res.status(200).type('html').send(page('Activity', body, { nav: 'activity' }));
   });
 
-  router.get('/alerts', async (req, res) => {
-    const user = await signedIn(req);
-    if (!user) {
-      res
-        .status(401)
-        .type('html')
-        .send(
-          page('Not signed in', '<p>Open Everkeep again from the Ring app.</p>', {
-            standalone: true,
-          }),
-        );
-      return;
-    }
-    const body = `<section class="panel">
-  <h2>Calm alerts</h2>
-  <p>At most one routine email a day. Only &ldquo;saving has stopped&rdquo; goes out at once.</p>
-  <ul class="rows">
-    <li><span class="tick" aria-hidden="true">✓</span><div class="grow"><strong>Saving stopped</strong><div class="sub">Immediate alert if Google Drive signs out or storage fills up.</div></div><span class="chip">Immediate</span></li>
-    <li><span class="tick" aria-hidden="true">✓</span><div class="grow"><strong>Daily summary</strong><div class="sub">At most one summary per day when clips were missed or a camera stayed offline.</div></div><span class="chip off">Max 1 / day</span></li>
-  </ul>
-  <p class="sub">Destination email: <strong>${escapeHtml(user.email)}</strong>. Email sending activates once outbound mail is enabled on this server.</p>
-  <div><a href="/settings">Back to Settings</a></div>
-</section>`;
-
-    res.status(200).type('html').send(page('Alerts', body, { nav: 'settings' }));
-  });
+  // The old address of the email settings.
+  router.get('/alerts', (_req, res) => res.redirect(301, '/settings/emails'));
 
   router.get('/help', async (req, res) => {
     const user = await signedIn(req);
@@ -361,9 +334,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
         .status(401)
         .type('html')
         .send(
-          page('Not signed in', '<p>Open Everkeep again from the Ring app.</p>', {
-            standalone: true,
-          }),
+          page('Not signed in', SIGN_IN, { standalone: true }),
         );
       return;
     }
@@ -379,6 +350,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
       }
       <li><span class="tick" aria-hidden="true">${pc ? '3' : '2'}</span><div class="grow"><strong>A quiet camera</strong><div class="sub">Check two Ring settings: Motion Recording is turned on, and the camera is included in your Everkeep plan in Ring My Apps.</div></div><a href="/ring/linked">Cameras</a></li>
       <li><span class="tick" aria-hidden="true">${pc ? '4' : '3'}</span><div class="grow"><strong>Encrypted camera</strong><div class="sub">Pause TAKE or turn off video encryption in the Ring app, then tap Check again. Or drop your own MP4 into an Incident.</div></div><a href="/incidents">Incidents</a></li>
+      <li><span class="tick" aria-hidden="true">${pc ? '5' : '4'}</span><div class="grow"><strong>A camera is not in the list</strong><div class="sub">Ring does not share cameras with end-to-end encryption. Turn it off for that camera in the Ring app, then check again.</div></div><a href="/ring/linked">Cameras</a></li>
     </ul>
   </div>
   <div class="panel">
@@ -409,10 +381,10 @@ export function uiRouter(deps: UiRouterDeps): Router {
     <ul class="rows">
       <li><span class="tick" aria-hidden="true">1</span><div class="grow"><strong>Pick your cameras</strong><div class="sub">Connect once from the Ring app. Only cameras in your $2.99/camera/month plan are saved.</div></div></li>
       <li><span class="tick" aria-hidden="true">2</span><div class="grow"><strong>${destText}</strong><div class="sub">Every new motion and doorbell clip saves automatically as a normal MP4. Everkeep keeps zero video library on its servers.</div></div></li>
-      <li><span class="tick" aria-hidden="true">3</span><div class="grow"><strong>One tap for a clear case record</strong><div class="sub">Group clips and offline gaps into an Incident, add your notes or MP4s, and download plain MP4s with a SHA-256 summary PDF.</div></div></li>
+      <li><span class="tick" aria-hidden="true">3</span><div class="grow"><strong>One tap for a clear case record</strong><div class="sub">Group clips and offline gaps into an Incident, add your notes or MP4s, and download plain MP4s with a clear summary PDF.</div></div></li>
     </ul>
     <div class="row">
-      <a class="btn" href="${user ? '/clips' : '/ring/linked'}"><span>${user ? 'Go to Clips' : 'Continue'}</span></a>
+      <a class="btn" href="${user ? '/clips' : '/auth/sign-in'}"><span>${user ? 'Go to Clips' : 'Sign in'}</span></a>
       ${user ? '<a class="btn soft" href="/help"><span>Back to Help</span></a>' : ''}
     </div>
   </div>
@@ -431,9 +403,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
         .status(401)
         .type('html')
         .send(
-          page('Not signed in', '<p>Open Everkeep again from the Ring app.</p>', {
-            standalone: true,
-          }),
+          page('Not signed in', SIGN_IN, { standalone: true }),
         );
       return;
     }

@@ -181,6 +181,8 @@ export interface DriveStore {
   put(connection: DriveConnection): Promise<boolean>;
   /** False if the stored tokens are no longer the ones in `previous`. */
   replace(connection: DriveConnection, previous: DriveConnection): Promise<boolean>;
+  /** Forgets the connection and returns what was stored, so its access can be withdrawn. */
+  remove(accountId: string): Promise<DriveConnection | undefined>;
 }
 
 export type NotSavedReason =

@@ -48,7 +48,9 @@ const get = (context: Context, path: string) =>
 /** What the customer reads in the list, without the search form. */
 async function shown(context: Context, params: Record<string, string> = {}) {
   const { text } = await get(context, '/clips').query(params).expect(200);
-  return [...text.matchAll(/<li>(.*?)<\/li>/g)].map((match) => match[1]!.replace(/<[^>]+>/g, ''));
+  return [...text.matchAll(/<li class="clip-row"[^>]*>(.*?)<\/li>/g)].map((match) =>
+    match[1]!.replace(/<span class="tick[^>]*>.<\/span>/g, '').replace(/<[^>]+>/g, ''),
+  );
 }
 
 let serial = 0;
@@ -396,7 +398,7 @@ describe('searching the archive', () => {
     let pages = 0;
     while (path) {
       const { text }: request.Response = await get(context, path).expect(200);
-      seen.push(...[...text.matchAll(/<li>(.*?)<\/li>/g)].map((match) => match[1]!));
+      seen.push(...[...text.matchAll(/<li class="clip-row"[^>]*>(.*?)<\/li>/g)].map((match) => match[1]!));
       path = /href="([^"]+)">Earlier/.exec(text)?.[1]?.replaceAll('&#38;', '&');
       pages += 1;
     }

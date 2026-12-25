@@ -113,6 +113,8 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .stack { display: grid; gap: 16px; }
 .stack-sm { display: grid; gap: 10px; }
+.stack-sm > .btn { justify-self: start; margin-top: 5px; } /* its face sits 5px higher */
+summary { padding: 6px 0; cursor: pointer; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .spread { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 
@@ -188,6 +190,32 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 56px; padding: 10px 0; }
 .rows > li + li { border-top: 1px solid var(--line); }
 .rows > li > .grow { flex: 1; min-width: 180px; }
+.rows > .clip-row { flex-wrap: nowrap; }
+.rows > .clip-row > .grow { min-width: 0; overflow-wrap: anywhere; }
+
+/* A clip's picture. Without one, the frame stays and the mark still tells the state. */
+.thumb {
+  position: relative; flex: none; width: 96px; height: 54px; border-radius: 10px;
+  background: linear-gradient(var(--pine-800), var(--pine-900));
+}
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.thumb .tick { position: absolute; right: -6px; bottom: -6px; box-shadow: 0 0 0 3px var(--card); }
+.thumb.off { background: repeating-linear-gradient(135deg, #d5582a 0 6px, #b43c14 6px 12px); }
+
+/* A clip that Everkeep just confirmed as saved. app.js sets the class from two server answers. */
+.rows > .just-saved {
+  position: relative; margin: 0 -10px; padding: 10px; border-radius: 14px; border-top-color: transparent;
+  box-shadow: 0 0 0 3px #a9ffd8, 0 10px 26px -6px rgb(31 154 98 / .42);
+  animation: clip-land calc(.55s * var(--t)) var(--settle) backwards;
+}
+.just-saved::after, .m-case[data-state=done]::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  box-shadow: inset 0 0 0 3px #7dffc4, 0 0 32px 6px rgb(125 255 196 / .65);
+  animation: saved-pulse calc(1.15s * var(--t)) calc(.18s * var(--t)) var(--out);
+}
+.just-saved .tick { animation: pop calc(.48s * var(--t)) calc(.12s * var(--t)) var(--spring) backwards; }
+@keyframes clip-land { from { transform: translateY(-10px) scale(.97); opacity: .65; } }
+@keyframes saved-pulse { 0% { transform: scale(.985); opacity: 0; } 25% { opacity: 1; } 100% { transform: scale(1.03); opacity: 0; } }
 
 .tick {
   display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
@@ -233,8 +261,8 @@ form.inline { display: inline; }
 .field-group { display: grid; gap: 5px; }
 label { font-size: 13px; font-weight: 700; color: var(--ink-2); display: grid; gap: 5px; }
 label.check { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; color: var(--ink); font-weight: 500; cursor: pointer; }
-label.check input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--pine-700); }
-input[type="text"], input[type="date"], input[type="time"], input[type="file"], select, textarea, input:not([type]) {
+label.check input { flex: none; margin-top: 3px; width: 17px; height: 17px; accent-color: var(--pine-700); }
+input[type="text"], input[type="email"], input[type="date"], input[type="time"], input[type="file"], select, textarea, input:not([type]) {
   font: 500 15px/1.35 var(--body); color: var(--ink); background: #fff;
   border: 1.5px solid #d8cba9; border-radius: 12px; padding: 9px 12px; min-height: 40px;
 }
@@ -253,7 +281,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 .lane-row { display: grid; grid-template-columns: 130px 1fr; gap: 12px; align-items: center; padding: 8px 0; }
 .lane-row + .lane-row { border-top: 1px solid rgb(255 255 255 / .1); }
 .lane-name { font-weight: 700; font-size: 14px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lane-track { position: relative; height: 28px; border-radius: 8px; background: rgb(255 255 255 / .09); overflow: hidden; }
+.lane-track { position: relative; height: 28px; border-radius: 8px; background: rgb(255 255 255 / .09); overflow: hidden; overflow: clip; overflow-clip-margin: 14px; }
 .lane-seg { position: absolute; top: 4px; height: 20px; border-radius: 6px; min-width: 8px; background: var(--leaf); }
 .lane-seg.owner { background: var(--gold); box-shadow: 0 0 0 2px #fff2c2; }
 .lane-seg.unsaved { background: #8da69a; }
@@ -263,8 +291,24 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
   background: repeating-linear-gradient(135deg, #d5582a 0 6px, #b43c14 6px 12px);
 }
 
-/* Case packing progress bar */
+/* Pointing at a segment lifts it, so its name is easy to match. Offline gaps stay flat. */
+.lane-seg:not(.gap) {
+  transition: transform calc(.2s * var(--t)) var(--settle), box-shadow calc(.18s * var(--t)) var(--out), filter calc(.18s * var(--t)) var(--out);
+}
+@media (hover: hover) {
+  .lane-seg:not(.gap):hover {
+    transform: translateY(-2px); z-index: 2; filter: brightness(1.05);
+    box-shadow: 0 0 0 2px #a9ffd8, 0 8px 16px -6px rgb(5 42 28 / .35);
+  }
+  .lane-seg.owner:hover { box-shadow: 0 0 0 2px #ffc24b, 0 8px 16px -6px rgb(169 90 16 / .35); }
+}
+.lane-seg:not(.gap):active { transform: scale(.985); transition-duration: .06s; }
+
+/* Case packing progress bar. The glow waits for data-state=done: the last byte arrived. */
 .m-case { display: grid; gap: 10px; }
+.m-case[data-state=done] { position: relative; box-shadow: 0 0 0 2px #1f9a62, 0 12px 26px -10px rgb(20 122 76 / .34); }
+.m-case[data-state=done] .pack-status { animation: case-ready calc(.45s * var(--t)) var(--settle) backwards; }
+@keyframes case-ready { from { transform: translateY(8px) scale(.985); opacity: 0; } }
 .pack-bar { height: 8px; border-radius: 4px; background: #e6dabd; overflow: hidden; }
 .pack-bar .bar { height: 100%; width: 100%; transform-origin: left center; background: linear-gradient(90deg, var(--green), var(--leaf)); }
 .pack-status { font-size: 14px; font-weight: 600; color: var(--ink-2); }
@@ -293,6 +337,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 .steps { display: flex; gap: 6px; }
 .steps i { flex: 1; height: 7px; border-radius: 4px; background: #e6dabd; display: block; }
 .steps i.on { background: linear-gradient(#46cf8b, #1f9a62); }
+
+/* Less motion: motion.css stops every animation and transition, and nothing moves under the pointer. */
+@media (prefers-reduced-motion: reduce) {
+  .lane-seg:not(.gap):hover, .lane-seg:not(.gap):active { transform: none; }
+}
 
 /* A short window has no room for the artwork under the menu. */
 @media (max-height: 600px) { .side .side-art { display: none; } }
