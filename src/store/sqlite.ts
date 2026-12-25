@@ -157,6 +157,7 @@ const MIGRATIONS = [
     mark TEXT NOT NULL, at INTEGER NOT NULL, source TEXT NOT NULL, removed_at INTEGER,
     PRIMARY KEY (mark, at));
   `,
+  `ALTER TABLE alert_prefs ADD COLUMN offline_every TEXT NOT NULL DEFAULT 'day'`,
 ];
 
 /** Condition for writes that must not outlive the Ring account. Takes its id. */
@@ -204,6 +205,17 @@ const SHOW_CLIPS = {
   copying: "status = 'waiting'",
   not_saved: "status = 'not_saved'",
 };
+
+/** Every email is on until the customer says otherwise. */
+function readAlertPrefs(db: DatabaseSync, userId: string): AlertPreferences {
+  const row = db.prepare('SELECT * FROM alert_prefs WHERE user_id = ?').get(userId);
+  return {
+    savingStopped: row?.saving_stopped !== 0,
+    cameraOffline: row?.camera_offline !== 0,
+    offlineEvery: row?.offline_every === 'week' ? 'week' : 'day',
+    monthlyDigest: row?.monthly_digest !== 0,
+  };
+}
 
 /** An account deletion, for repeating it after a restore. See ops/deletionRecords.ts. */
 export interface DeletionRecord {
@@ -773,40 +785,26 @@ export function openSqliteStores(
 
     alerts: {
       async getPrefs(userId) {
-        const row = db.prepare('SELECT * FROM alert_prefs WHERE user_id = ?').get(userId);
-        if (!row) {
-          return { savingStopped: true, cameraOffline: true, monthlyDigest: true };
-        }
-        return {
-          savingStopped: Number(row.saving_stopped) !== 0,
-          cameraOffline: Number(row.camera_offline) !== 0,
-          monthlyDigest: Number(row.monthly_digest) !== 0,
-        };
+        return readAlertPrefs(db, userId);
       },
       async setPrefs(userId, patch, at) {
         return atomically(() => {
           const exists = db.prepare('SELECT 1 FROM users WHERE id = ?').get(userId) !== undefined;
           if (!exists) return false;
-          const row = db.prepare('SELECT * FROM alert_prefs WHERE user_id = ?').get(userId);
-          const current: AlertPreferences = row
-            ? {
-                savingStopped: Number(row.saving_stopped) !== 0,
-                cameraOffline: Number(row.camera_offline) !== 0,
-                monthlyDigest: Number(row.monthly_digest) !== 0,
-              }
-            : { savingStopped: true, cameraOffline: true, monthlyDigest: true };
-          const next: AlertPreferences = { ...current, ...patch };
+          const next: AlertPreferences = { ...readAlertPrefs(db, userId), ...patch };
           run(
-            `INSERT INTO alert_prefs (user_id, saving_stopped, camera_offline, monthly_digest, updated_at)
-             VALUES (?, ?, ?, ?, ?)
+            `INSERT INTO alert_prefs (user_id, saving_stopped, camera_offline, offline_every, monthly_digest, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (user_id) DO UPDATE SET
                saving_stopped = excluded.saving_stopped,
                camera_offline = excluded.camera_offline,
+               offline_every = excluded.offline_every,
                monthly_digest = excluded.monthly_digest,
                updated_at = excluded.updated_at`,
             userId,
             next.savingStopped ? 1 : 0,
             next.cameraOffline ? 1 : 0,
+            next.offlineEvery,
             next.monthlyDigest ? 1 : 0,
             at,
           );

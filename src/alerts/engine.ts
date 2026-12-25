@@ -3,7 +3,7 @@
  * - Immediate "Saving stopped" alert when the Ring link ends, or Google Drive disconnects or
  *   fills up (deduped).
  * - 15-minute double-check "Camera offline" alert with multi-camera coalescing (Wi-Fi first)
- *   and max 1 routine offline email per 24 hours.
+ *   and at most one offline email a day, or a week if the customer prefers that.
  * - Single "Camera back online" recovery email (only if an offline alert went out).
  * - One "first clip saved" email per customer, ever. It is routine, so it shares the daily limit.
  * - Monthly Backup Health Digest per completed calendar month in the customer's time zone,
@@ -38,7 +38,6 @@ const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const OFFLINE_CONFIRM_MS = 15 * MINUTE_MS;
 const OFFLINE_GROUP_WINDOW_MS = 15 * MINUTE_MS;
-const ROUTINE_COOLDOWN_MS = DAY_MS;
 /**
  * The first clip is news for a few days. This leaves room for the daily limit, and keeps
  * the email from customers whose first clip was saved long before it existed.
@@ -206,12 +205,17 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     return 1;
   }
 
-  /** Whether any of these routine emails went out in the last day. */
-  async function sentToday(accountIds: string[], kinds: AlertKind[], at: number): Promise<boolean> {
+  /** Whether any of these routine emails went out in the last day, or in `within`. */
+  async function sentLately(
+    accountIds: string[],
+    kinds: AlertKind[],
+    at: number,
+    within = DAY_MS,
+  ): Promise<boolean> {
     for (const accountId of accountIds) {
       for (const kind of kinds) {
         const last = await deps.stores.alerts.latestDelivery(accountId, kind);
-        if (last && at - last.sentAt < ROUTINE_COOLDOWN_MS) return true;
+        if (last && at - last.sentAt < within) return true;
       }
     }
     return false;
@@ -233,7 +237,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     if (!clip) return 0;
     const savedAt = clip.saved?.files?.[0]?.savedAt ?? clip.eventTime;
     if (at - savedAt > FIRST_CLIP_NEWS_MS) return 0;
-    if (await sentToday(accountIds, ['offline_alert', 'back_online', 'monthly_digest'], at)) return 0;
+    if (await sentLately(accountIds, ['offline_alert', 'back_online', 'monthly_digest'], at)) return 0;
 
     const camera = (await deps.stores.cameras.list([accountId])).find(
       (c) => c.deviceId === clip.deviceId,
@@ -355,22 +359,34 @@ export function createAlertEngine(deps: AlertEngineDeps) {
       }
 
       if (openEligible.length > 0) {
-        if (!(await sentToday([accountId], ['offline_alert', 'first_clip_saved'], at))) {
+        const weekly = prefs.offlineEvery === 'week';
+        if (
+          !(await sentLately([accountId], ['offline_alert'], at, weekly ? 7 * DAY_MS : DAY_MS)) &&
+          !(await sentLately([accountId], ['first_clip_saved'], at))
+        ) {
           openEligible.sort((a, b) => a.startedAt - b.startedAt);
           const anchor = openEligible[0]!.startedAt;
-          // Cameras dropping within 15 minutes of each other share one email.
-          const grouped = openEligible.filter(
+          // Cameras dropping within 15 minutes of each other share one email. A weekly
+          // email names every camera, because the next one is a week away.
+          const dropped = openEligible.filter(
             (g) => Math.abs(g.startedAt - anchor) <= OFFLINE_GROUP_WINDOW_MS,
           );
+          const grouped = weekly ? openEligible : dropped;
           const offlineIds = new Set(grouped.map((g) => g.deviceId));
           const offlineNames = grouped.map((g) => byId.get(g.deviceId)!.name);
           const activeOthers = inPlanCameras
             .filter((c) => !offlineIds.has(c.deviceId) && c.online !== false)
             .map((c) => c.name);
-          const sinceText = dateAndTime(anchor, timeZone).time;
+          const today = dateAndTime(at, timeZone).date;
+          const since = (startedAt: number) => {
+            const { date, time } = dateAndTime(startedAt, timeZone);
+            return date === today ? time : `${date}, ${time}`;
+          };
           const rendered = renderOfflineGapEmail({
             cameras: offlineNames,
-            sinceText,
+            sinceText: since(anchor),
+            sinceEach:
+              grouped.length > dropped.length ? grouped.map((g) => since(g.startedAt)) : undefined,
             activeOthers,
             openUrl,
             emailsUrl,
@@ -463,7 +479,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
 
     // 4. Monthly Backup Health Digest (once per completed calendar month in customer's time zone).
     //    It can wait a day for the daily limit.
-    if (prefs.monthlyDigest && !(await sentToday([accountId], ['first_clip_saved'], at))) {
+    if (prefs.monthlyDigest && !(await sentLately([accountId], ['first_clip_saved'], at))) {
       const ym = localYearMonth(at, timeZone);
       const prev = previousMonth(ym.year, ym.month);
       const ranges = timeRanges({ from: prev.fromDate, to: prev.toDate }, timeZone);

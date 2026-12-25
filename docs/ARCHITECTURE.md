@@ -227,6 +227,7 @@ The URL handoff keeps local backups off our servers. It is **our design and need
 - A new Ring link or deletion ends open codes. Unsubscribe links survive a new Ring link and end with the account.
 - Every 5 minutes the server looks for alerts: the Ring link ended, Drive disconnected or full, a camera offline for 15 minutes (one email for cameras that drop together, at most one a day), back online, and a monthly summary. `alert_deliveries` stops repeats. An alert is recorded after SES accepts it, so a crash in between can repeat one but never lose one.
 - "Your first clip is saved" goes out once per customer, for a copy in Google Drive, within three days of the save. It has no switch: it is sent while any email is on, and its unsubscribe link stops them all. It and the offline alert never go out within a day of each other, and the monthly summary waits a day for it.
+- Offline alerts come at most once a day, or once a week if the customer chooses that in Settings, Email alerts. A weekly email names every camera that is offline then, except those an earlier email named. "Saving stopped" has no such choice: it always comes right away.
 - Each other kind has its own switch at `/settings/emails` and a one-click unsubscribe (RFC 8058).
 
 **Reconcile (daily):** device list and subscriptions, to repair missed or silent changes.

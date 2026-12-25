@@ -100,6 +100,8 @@ export interface AuthChallengeStore {
 export interface AlertPreferences {
   savingStopped: boolean;
   cameraOffline: boolean;
+  /** How often an email about offline cameras may come, at most. */
+  offlineEvery: 'day' | 'week';
   monthlyDigest: boolean;
 }
 
