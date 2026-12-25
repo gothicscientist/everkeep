@@ -6,7 +6,7 @@
  * (disk snapshots, bucket versions) may keep the database for longer.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, rename, rm } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { createDeletionMark } from '../crypto.js';
@@ -17,6 +17,8 @@ import { BACKUP_EVERY_MS, fromStamp, KEEP_MS, stamp } from './backupTimes.js';
 import { readDeletionRecords } from './deletionRecords.js';
 
 const BACKUP_NAME = /^everkeep-(\d{8}T\d{6})Z\.db\.enc$/;
+/** Marker beside a backup that has not yet been uploaded off-machine. */
+const PENDING_NAME = /^everkeep-(\d{8}T\d{6})Z\.db\.enc\.pending$/;
 
 /** Written by deletionRecords.ts. As old as the backups that still need it. */
 const DELETION_NAME = /^deletion-(\d{8}T\d{6})Z-/;
@@ -66,10 +68,20 @@ export function createDatabaseBackup(options: DatabaseBackupOptions) {
   /** Made, but not yet off this machine. */
   let waiting: string | undefined;
 
+  const pendingPath = (name: string) => join(folder, `${name}.pending`);
+
   /** Deletes what is too old, and what a crash left behind. */
   async function prune(): Promise<void> {
     const tooOld = (text: string) => !(fromStamp(text) > now() - KEEP_MS);
-    for (const name of await readdir(folder)) {
+    const entries = await readdir(folder);
+    const entrySet = new Set(entries);
+    for (const name of entries) {
+      const pending = PENDING_NAME.exec(name);
+      if (pending) {
+        const backupFile = name.slice(0, -'.pending'.length);
+        if (tooOld(pending[1]!) || !entrySet.has(backupFile)) await rm(join(folder, name));
+        continue;
+      }
       const made = (BACKUP_NAME.exec(name) ?? DELETION_NAME.exec(name))?.[1];
       if (made ? tooOld(made) : name.startsWith('everkeep-')) await rm(join(folder, name));
     }
@@ -85,8 +97,14 @@ export function createDatabaseBackup(options: DatabaseBackupOptions) {
   async function send(name: string): Promise<void> {
     if (!upload) return;
     waiting = name;
+    await writeFile(pendingPath(name), '', { mode: 0o600 });
     await upload(name, join(folder, name));
     waiting = undefined;
+    for (const entry of await readdir(folder)) {
+      if (PENDING_NAME.test(entry) && entry <= `${name}.pending`) {
+        await rm(join(folder, entry), { force: true });
+      }
+    }
   }
 
   /** Makes a backup now and returns its file. */
@@ -118,9 +136,17 @@ export function createDatabaseBackup(options: DatabaseBackupOptions) {
     const newest = names.at(-1);
     if (!newest || now() - fromStamp(BACKUP_NAME.exec(newest)![1]!) >= BACKUP_EVERY_MS) {
       await run();
-    } else if (waiting && names.includes(waiting)) {
-      await send(waiting);
-      logger.info('database backup sent', { file: newest });
+    } else {
+      const pendingName =
+        waiting && names.includes(waiting)
+          ? waiting
+          : upload && existsSync(pendingPath(newest))
+            ? newest
+            : undefined;
+      if (pendingName) {
+        await send(pendingName);
+        logger.info('database backup sent', { file: pendingName });
+      }
     }
   }
 
