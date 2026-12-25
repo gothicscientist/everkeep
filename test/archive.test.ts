@@ -49,7 +49,12 @@ const get = (context: Context, path: string) =>
 async function shown(context: Context, params: Record<string, string> = {}) {
   const { text } = await get(context, '/clips').query(params).expect(200);
   return [...text.matchAll(/<li class="clip-row"[^>]*>(.*?)<\/li>/g)].map((match) =>
-    match[1]!.replace(/<span class="tick[^>]*>.<\/span>/g, '').replace(/<[^>]+>/g, ''),
+    match[1]!
+      .replace(/<span class="(tick|sr-only)[^>]*>[^<]*<\/span>/g, '')
+      .replace(/<\/(p|a)>/g, ' | ')
+      .replace(/<[^>]+>/g, '')
+      .replaceAll('&nbsp;', ' ')
+      .replace(/( \| )+$/, ''),
   );
 }
 
@@ -103,9 +108,9 @@ describe('offline gaps', () => {
     await status(context, 'device_offline', FROM + MINUTE); // said twice
 
     expect(await shown(context)).toEqual([
-      '2:00 PM Motion, Front Door. Saved on Google Drive. Open in Google Drive',
-      'Garage offline from 1:40 PM to 1:55 PM',
-      '1:30 PM Motion, Front Door. Not saved: the copy failed.',
+      '2:00 PM Motion | Front Door | Saved on Google Drive | Open in Google Drive',
+      'Offline from 1:40 PM to 1:55 PM | Garage',
+      '1:30 PM Motion | Front Door | Not saved: the copy failed',
     ]);
   });
 
@@ -116,13 +121,13 @@ describe('offline gaps', () => {
     await context.maintain();
     later(30 * MINUTE);
     await context.maintain(); // still offline: nothing new
-    expect(await shown(context)).toEqual(['Garage offline since 3:30 PM or earlier']);
+    expect(await shown(context)).toEqual(['Offline since 3:30 PM or earlier | Garage']);
 
     context.fake.setDevices(alice.accountId, [DOOR, GARAGE]);
     later(30 * MINUTE);
     await context.maintain();
     expect(await shown(context)).toEqual([
-      'Garage offline from 3:30 PM or earlier to 4:30 PM or earlier',
+      'Offline from 3:30 PM or earlier to 4:30 PM or earlier | Garage',
     ]);
   });
 
@@ -132,7 +137,7 @@ describe('offline gaps', () => {
     later(30 * MINUTE);
     await context.maintain();
     await status(context, 'device_offline', NOW + 10 * MINUTE);
-    expect(await shown(context)).toEqual(['Garage offline since 3:10 PM']);
+    expect(await shown(context)).toEqual(['Offline since 3:10 PM | Garage']);
   });
 
   it('believes an event over a check made moments later', async () => {
@@ -141,10 +146,10 @@ describe('offline gaps', () => {
     await status(context, 'device_offline', Date.now());
     later(MINUTE);
     await context.maintain();
-    expect(await shown(context)).toEqual(['Garage offline since 3:10 PM']);
+    expect(await shown(context)).toEqual(['Offline since 3:10 PM | Garage']);
     later(10 * MINUTE);
     await context.maintain();
-    expect(await shown(context)).toEqual(['Garage offline from 3:10 PM to 3:21 PM or earlier']);
+    expect(await shown(context)).toEqual(['Offline from 3:10 PM to 3:21 PM or earlier | Garage']);
   });
 
   it('ends when the camera is removed in Ring, and keeps its name', async () => {
@@ -152,7 +157,7 @@ describe('offline gaps', () => {
     await status(context, 'device_offline', FROM);
     context.fake.setDevices(alice.accountId, [DOOR]);
     await context.maintain();
-    expect(await shown(context)).toEqual(['Garage offline from 1:40 PM to 3:00 PM or earlier']);
+    expect(await shown(context)).toEqual(['Offline from 1:40 PM to 3:00 PM or earlier | Garage']);
     expect((await get(context, '/ring/linked')).text).not.toContain('Garage');
   });
 
@@ -166,7 +171,7 @@ describe('offline gaps', () => {
     later(MINUTE);
     await status(context, 'device_offline', Date.now(), 's1');
     await status(context, 'device_offline', Date.now());
-    expect(await shown(context)).toEqual(['Garage offline since 3:01 PM']);
+    expect(await shown(context)).toEqual(['Offline since 3:01 PM | Garage']);
     expect((await get(context, '/ring/linked')).text).not.toContain('Window');
   });
 
@@ -177,7 +182,7 @@ describe('offline gaps', () => {
     later(MINUTE);
     await context.maintain(); // Lagging check sees online 1 minute after the event.
     await status(context, 'device_offline', happened);
-    expect(await shown(context)).toEqual(['Garage offline since 3:10 PM']);
+    expect(await shown(context)).toEqual(['Offline since 3:10 PM | Garage']);
   });
 
   it('uses a check that ran long before a late event arrived', async () => {
@@ -186,7 +191,7 @@ describe('offline gaps', () => {
     await context.maintain();
     later(MINUTE);
     await status(context, 'device_offline', NOW + 10 * MINUTE);
-    expect(await shown(context)).toEqual(['Garage offline from 3:10 PM to 3:30 PM or earlier']);
+    expect(await shown(context)).toEqual(['Offline from 3:10 PM to 3:30 PM or earlier | Garage']);
   });
 
   it('does not end a late gap with a check made a minute after it began', async () => {
@@ -196,7 +201,7 @@ describe('offline gaps', () => {
     await context.maintain();
     later(MINUTE);
     await status(context, 'device_offline', NOW + 29 * MINUTE);
-    expect(await shown(context)).toEqual(['Garage offline since 3:29 PM']);
+    expect(await shown(context)).toEqual(['Offline since 3:29 PM | Garage']);
   });
 
   it('keeps an event from after Ring confirmed the link but before we stored it', async () => {
@@ -221,7 +226,7 @@ describe('offline gaps', () => {
     });
     await deliver(context.app, body).expect(200);
     await context.queue.idle();
-    expect(await shown(context)).toEqual(['Garage offline since 3:07 PM']);
+    expect(await shown(context)).toEqual(['Offline since 3:07 PM | Garage']);
   });
 
   it('keeps nothing from before the current link', async () => {
@@ -246,7 +251,7 @@ describe('offline gaps', () => {
     await context.queue.idle();
     await status(context, 'device_offline', removed - MINUTE); // late, from the old link
     await context.maintain();
-    expect(await shown(context)).toEqual(['Front Door offline since 3:07 PM']);
+    expect(await shown(context)).toEqual(['Offline since 3:07 PM | Front Door']);
     expect((await context.stores.cameras.list([alice.accountId])).map((c) => c.deviceId)).toEqual([
       'd1',
     ]);
@@ -255,7 +260,7 @@ describe('offline gaps', () => {
   it('does not let a wrong clock put a gap in the future', async () => {
     const context = await customer();
     await status(context, 'device_offline', NOW + 90 * MINUTE);
-    expect(await shown(context)).toEqual(['Garage offline since 3:00 PM']);
+    expect(await shown(context)).toEqual(['Offline since 3:00 PM | Garage']);
   });
 });
 
@@ -291,7 +296,7 @@ describe('slow answers from Ring about the cameras', () => {
     });
     await context.maintain();
     expect(await names(context)).toEqual(['Front Door', 'Garage']);
-    expect(await shown(context)).toEqual(['Garage offline since 3:00 PM']);
+    expect(await shown(context)).toEqual(['Offline since 3:00 PM | Garage']);
   });
 });
 
@@ -404,7 +409,7 @@ describe('searching the archive', () => {
     }
     expect(pages).toBe(3);
     expect(seen).toHaveLength(121);
-    expect(seen.filter((line) => line.includes('offline'))).toHaveLength(1);
+    expect(seen.filter((line) => line.includes('Offline'))).toHaveLength(1);
   });
 
   it('leaves out cameras outside the plan unless asked', async () => {
@@ -412,7 +417,7 @@ describe('searching the archive', () => {
     await addClip(context, { deviceId: 'd2', status: 'not_saved', reason: 'not_subscribed' });
     expect(await shown(context)).toEqual([]);
     expect(await shown(context, { show: 'not_saved' })).toEqual([
-      '2:00 PM Motion, Garage. Not saved: camera not in your plan.',
+      '2:00 PM Motion | Garage | Not saved: camera not in your plan',
     ]);
   });
 
@@ -427,6 +432,118 @@ describe('searching the archive', () => {
     expect(text).not.toContain('Garage');
     await get(theirs, '/clips?camera=d2').expect(400);
     await request(context.app).get('/clips').expect(401);
+  });
+
+  it('shows what a search is limited to, and takes one part away with one tap', async () => {
+    const context = await customer();
+    await addClip(context, { ...inDrive, subType: 'human' });
+    const { text } = await get(
+      context,
+      '/clips?camera=d1&type=human&from=2026-12-24&fromTime=14%3A05&after=9999999999999_z',
+    ).expect(200);
+    const chips = [...text.matchAll(/class="clip-chip" href="([^"]+)">(.*?)<\/a>/g)].map((match) => [
+      match[2]!.replace(/<[^>]+>/g, ''),
+      match[1]!.replaceAll('&#38;', '&'),
+    ]);
+    // Every link starts at the first page again.
+    expect(chips).toEqual([
+      ['Remove filter: Front Door×', '/clips?type=human&from=2026-12-24&fromTime=14%3A05'],
+      ['Remove filter: Person×', '/clips?camera=d1&from=2026-12-24&fromTime=14%3A05'],
+      ['Remove filter: From Dec 24, 2026, 2:05 PM×', '/clips?camera=d1&type=human'],
+    ]);
+    expect(text).toContain('href="/clips">Clear all</a>');
+    expect(text).toContain('<summary>Change search</summary>');
+    expect(text).not.toContain('data-coverage-key');
+
+    const plain = (await get(context, '/clips')).text;
+    expect(plain).not.toContain('clip-chip');
+    expect(plain).not.toMatch(/\d results?</);
+    expect((await get(context, '/clips?type=human')).text).toContain('>1 result</p>');
+  });
+
+  it('says when nothing matches, and never calls that an empty archive', async () => {
+    const context = await customer();
+    expect((await get(context, '/clips')).text).toContain('No clips yet.');
+    await addClip(context, inDrive);
+    const none = (await get(context, '/clips?type=ding')).text;
+    expect(none).toContain('No clips match this search.');
+    expect(none).toContain('<a class="btn soft" href="/clips"><span>Clear search</span></a>');
+    expect((await get(context, '/clips?show=offline')).text).toContain(
+      'No offline times match this search.',
+    );
+    expect((await get(context, '/clips?after=1_a')).text).toContain('No earlier clips.');
+  });
+
+  it('says today and yesterday, also when the clocks changed in between', async () => {
+    vi.setSystemTime(Date.parse('2026-11-02T04:30:00Z')); // 11:30 PM on the 25-hour November 1
+    const context = await customer();
+    await addClip(context, { eventTime: Date.parse('2026-11-01T04:30:00Z') }); // 12:30 AM that day
+    await addClip(context, { eventTime: Date.parse('2026-11-01T03:30:00Z') });
+    await addClip(context, { eventTime: Date.parse('2026-10-30T16:00:00Z') });
+    const { text } = await get(context, '/clips').expect(200);
+    expect([...text.matchAll(/<h2>(.*?)<\/h2>/g)].map((match) => match[1]!.replace(/<[^>]+>/g, ''))).toEqual(
+      ['Today Nov 1, 2026', 'Yesterday Oct 31, 2026', 'Oct 30, 2026'],
+    );
+  });
+
+  it('shows how long a clip is only when there is a video', async () => {
+    const context = await customer();
+    const video = (seconds: number) => ({
+      start: NOW - 60 * MINUTE,
+      end: NOW - 60 * MINUTE + seconds * 1000,
+      prerollOffset: null,
+    });
+    await addClip(context, { status: 'saved', saved: { ...video(95), fileIds: ['a', 'b'] }, partial: true });
+    await addClip(context, { eventTime: NOW - 61 * MINUTE, recording: { ...video(42), version: '1' } });
+    await addClip(context, {
+      eventTime: NOW - 62 * MINUTE,
+      recording: { ...video(42), version: '1' },
+      status: 'not_saved',
+      reason: 'failed',
+    });
+    expect(await shown(context)).toEqual([
+      '2:00 PM Motion | Front Door · 1m 35s | Saved on Google Drive. Ring had only part of it. | Open part 1 | Open part 2',
+      '1:59 PM Motion | Front Door · 42s | Copying',
+      '1:58 PM Motion | Front Door | Not saved: the copy failed',
+    ]);
+  });
+
+  it('adds a saved clip to an incident from the list, and then links to it', async () => {
+    const context = await customer();
+    await addClip(context, inDrive);
+    await addClip(context, { eventTime: NOW - 61 * MINUTE }); // still copying
+    expect((await get(context, '/clips')).text).not.toContain('Add to incident');
+
+    const { incidents } = context.stores;
+    for (let index = 1; index <= 4; index++) {
+      await incidents.create({
+        id: `case-${index}`,
+        accountId: alice.accountId,
+        title: `<i>Case ${index}`,
+        note: '',
+        createdAt: NOW + index,
+        updatedAt: NOW + index,
+      });
+    }
+    const before = (await get(context, '/clips')).text;
+    expect(before.match(/Add to incident/g)).toHaveLength(1);
+    expect(before).not.toContain('<i>Case');
+    // The three newest, and a way to the rest.
+    const offered = [...before.matchAll(/formaction="([^"]+)"/g)].map((match) => match[1]!);
+    expect(offered.toSorted()).toEqual([2, 3, 4].map((id) => `/api/incidents/case-${id}/clips`));
+    expect(before).toContain('<a href="/incidents">All incidents</a>');
+
+    const clipId = /name="clipId" value="([^"]+)"/.exec(before)![1]!;
+    await request(context.app)
+      .post('/api/incidents/case-4/clips')
+      .set('Cookie', context.cookie)
+      .set('Origin', ORIGIN)
+      .type('form')
+      .send({ clipId })
+      .expect(303);
+    const after = (await get(context, '/clips')).text;
+    expect(after).toContain('<a href="/incidents/case-4">In &#60;i&#62;Case 4</a>');
+    expect(after).not.toContain('formaction="/api/incidents/case-4/clips"');
   });
 
   it('refuses a search it does not understand, and escapes names', async () => {
