@@ -1,4 +1,4 @@
-import type { BillingAdapter } from '../billing/adapter.js';
+import type { Billing } from '../billing/ring.js';
 import type { Logger } from '../log.js';
 import type { RingConnections } from '../ring/connections.js';
 import type { ConnectionStore } from '../store/types.js';
@@ -9,7 +9,7 @@ export type DeviceEventHandler = (event: RingEvent) => Promise<void>;
 export interface ProcessorDeps {
   connections: RingConnections;
   connectionStore: ConnectionStore;
-  billing: BillingAdapter;
+  billing: Billing;
   logger: Logger;
   /** Motion and doorbell presses of linked accounts. Backup plugs in here. */
   onDeviceEvent?: DeviceEventHandler;
@@ -33,7 +33,7 @@ export function createRingEventProcessor(deps: ProcessorDeps) {
     switch (type) {
       case 'subscription_activated':
       case 'subscription_deactivated':
-        await deps.billing.onRingSubscriptionEvent?.(accountId, type, event.deviceIds);
+        await deps.billing.onSubscriptionEvent(accountId, type, event.deviceIds);
         return;
       case 'motion_detected':
       case 'button_press':

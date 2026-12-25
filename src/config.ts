@@ -65,10 +65,9 @@ export function loadRingConfig(env: Env): RingConfig | undefined {
   };
 }
 
-export type BillingConfig = { testAccountIds: string[] } & (
-  | { mode: 'ring' }
-  | { mode: 'stripe'; secretKey: string; webhookSecret: string; priceId: string }
-);
+export interface BillingConfig {
+  testAccountIds: string[];
+}
 
 export function loadBillingConfig(env: Env): BillingConfig {
   // APP_STAGE=staging marks a hosted test server that runs with NODE_ENV=production.
@@ -82,17 +81,5 @@ export function loadBillingConfig(env: Env): BillingConfig {
     throw new Error('BILLING_TEST_ACCOUNT_IDS is for staging only');
   }
 
-  const mode = env.BILLING_MODE ?? 'ring';
-  if (mode === 'ring') return { mode, testAccountIds };
-  if (mode !== 'stripe') throw new Error('BILLING_MODE must be ring or stripe');
-
-  // Charging outside Ring breaks Ring's rules without their written permission.
-  if (live) required(env, 'RING_WRITTEN_BILLING_APPROVAL');
-  return {
-    mode,
-    testAccountIds,
-    secretKey: required(env, 'STRIPE_SECRET_KEY'),
-    webhookSecret: required(env, 'STRIPE_WEBHOOK_SECRET'),
-    priceId: required(env, 'STRIPE_PRICE_ID'),
-  };
+  return { testAccountIds };
 }

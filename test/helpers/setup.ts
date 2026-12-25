@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { compose } from '../../src/compose.js';
-import type { StripeGateway } from '../../src/billing/stripeGateway.js';
 import { loadBillingConfig, loadConfig, loadRingConfig, type Env } from '../../src/config.js';
 import type { DeviceEventHandler } from '../../src/webhooks/processor.js';
 import { silentLogger } from '../../src/log.js';
@@ -14,7 +13,6 @@ export const HMAC_KEY = 'test-hmac-key';
 
 export interface SetupOptions {
   env?: Env;
-  stripeGateway?: StripeGateway;
   onDeviceEvent?: DeviceEventHandler;
 }
 

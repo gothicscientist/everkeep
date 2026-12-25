@@ -58,14 +58,11 @@ export interface ConnectionStore {
   delete(accountId: string): Promise<void>;
 }
 
-/** What we last learned about a customer's payment, from either billing system. */
+/** What we last learned from Ring about a customer's payment. */
 export interface BillingRecord {
   accountId: string;
-  /** Ring billing: what each active Ring subscription covers. */
+  /** What each active Ring subscription covers. */
   coverage: { deviceIds: string[]; locationIds: string[]; expiresAt: number }[];
-  /** Stripe billing: the whole account, until this time. */
-  accountPaidUntil?: number;
-  stripeSubscriptionId?: string;
   updatedAt: number;
 }
 

@@ -1,6 +1,4 @@
 import express, { Router } from 'express';
-import type { StripeBillingAdapter } from '../billing/stripe.js';
-import type { Logger } from '../log.js';
 import type { ReceiptStore } from '../store/types.js';
 import type { Queue } from '../webhooks/queue.js';
 import { parseRingEvent, type RingEvent, signatureIsValid } from '../webhooks/ringEvent.js';
@@ -37,29 +35,6 @@ export function ringWebhookRouter({ hmacKey, receipts, queue }: WebhookRouterDep
         await receipts.release(event.requestId);
         throw error;
       }
-    }
-    res.json({ status: 'ok' });
-  });
-
-  return router;
-}
-
-export function stripeWebhookRouter(billing: StripeBillingAdapter, logger: Logger): Router {
-  const router = Router();
-
-  router.post('/webhooks/stripe', raw, async (req, res) => {
-    try {
-      await billing.handleWebhook(bytes(req.body), req.get('stripe-signature') ?? '');
-    } catch (error) {
-      if (error instanceof Error && error.name === 'StripeSignatureVerificationError') {
-        res.status(400).json({ error: 'bad_signature' });
-        return;
-      }
-      logger.error('stripe webhook failed', {
-        error: error instanceof Error ? error.name : 'unknown',
-      });
-      res.status(500).json({ error: 'internal_error' }); // Stripe retries
-      return;
     }
     res.json({ status: 'ok' });
   });
