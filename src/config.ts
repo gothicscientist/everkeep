@@ -154,6 +154,63 @@ export function loadDatabaseBackupConfig(env: Env, databasePath: string): Databa
   };
 }
 
+/** Who runs Everkeep, as the public pages (/privacy, /terms, ...) name it. */
+export interface CompanyDetails {
+  name: string;
+  address: string;
+  /** Whose law the terms follow, for example "Delaware". */
+  state: string;
+  /** The year the company started. */
+  since: string;
+  /** Behind support@, privacy@ and abuse@. */
+  emailDomain: string;
+  /** The day the pages are published, as YYYY-MM-DD. */
+  effectiveDate: string;
+}
+
+function isDay(value: string): boolean {
+  const time = /^\d{4}-\d\d-\d\d$/.test(value) ? Date.parse(value) : NaN;
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
+}
+
+/**
+ * While a detail is missing or wrong there is no `company`, and the public pages are
+ * not published. A live server refuses to start: Ring and Google require the pages.
+ */
+export function loadCompanyDetails(env: Env): { company?: CompanyDetails; missing: string[] } {
+  // A value in [brackets] is a blank from a draft that nobody filled in.
+  const read = (name: string, valid = (value: string) => !/[[\]]/.test(value)) => {
+    const value = env[name]?.trim();
+    return value && valid(value) ? value : undefined;
+  };
+  const settings = {
+    COMPANY_LEGAL_NAME: read('COMPANY_LEGAL_NAME'),
+    COMPANY_POSTAL_ADDRESS: read('COMPANY_POSTAL_ADDRESS'),
+    COMPANY_STATE: read('COMPANY_STATE'),
+    COMPANY_SINCE_YEAR: read('COMPANY_SINCE_YEAR', (value) => /^(19|20)\d\d$/.test(value)),
+    CONTACT_EMAIL_DOMAIN: read('CONTACT_EMAIL_DOMAIN', (value) =>
+      /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(value),
+    ),
+    PAGES_EFFECTIVE_DATE: read('PAGES_EFFECTIVE_DATE', isDay),
+  };
+  const missing = Object.entries(settings).flatMap(([name, value]) => (value ? [] : [name]));
+  if (missing.length > 0) {
+    if (isLive(env)) {
+      throw new Error(`The public pages need a correct ${missing.join(', ')} in production`);
+    }
+    return { missing };
+  }
+  const company = {
+    name: settings.COMPANY_LEGAL_NAME!,
+    address: settings.COMPANY_POSTAL_ADDRESS!,
+    state: settings.COMPANY_STATE!,
+    since: settings.COMPANY_SINCE_YEAR!,
+    emailDomain: settings.CONTACT_EMAIL_DOMAIN!,
+    effectiveDate: settings.PAGES_EFFECTIVE_DATE!,
+  };
+  return { company, missing };
+}
+
 export interface BillingConfig {
   testAccountIds: string[];
 }

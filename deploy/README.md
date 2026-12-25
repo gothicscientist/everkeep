@@ -17,7 +17,7 @@ One small server (EC2 `t4g.small`, us-east-1) with a fixed IP address. Caddy get
 | 7 | The `Terminal` link | Run `sudo everkeep-release`. The first run takes a few minutes. | The last line it prints. |
 | 8 | [Email limits](https://us-east-1.console.aws.amazon.com/ses/home?region=us-east-1#/account) | **Request production access**, type **Transactional**, website `https://<host>`. Until then SES only sends to verified addresses. | AWS's answer. |
 
-Settings for step 6. Leave out what you do not have yet: without the Ring keys the server runs, but serves only its health check. Put a value that contains `$` or `#` in single quotes.
+Settings for step 6. Leave out what you do not have yet: without the Ring keys the server runs, but serves only its health check and the public pages. Google and Ring want to see those before they approve the app: `/privacy`, `/terms`, `/delete-data` and `/support` appear once all six settings from `COMPANY_LEGAL_NAME` to `PAGES_EFFECTIVE_DATE` are filled in ([what each one means](../.env.example)). Put a value that contains `$` or `#` in single quotes.
 
 ```
 APP_STAGE=staging
@@ -31,10 +31,14 @@ GOOGLE_CLIENT_SECRET=
 SES_FROM_EMAIL=
 COMPANY_LEGAL_NAME=
 COMPANY_POSTAL_ADDRESS=
+COMPANY_STATE=
+COMPANY_SINCE_YEAR=
+CONTACT_EMAIL_DOMAIN=
+PAGES_EFFECTIVE_DATE=
 BILLING_TEST_ACCOUNT_IDS=
 ```
 
-Then follow [`docs/RING_EMULATOR.md`](../docs/RING_EMULATOR.md). **Before real customers:** remove `APP_STAGE` and `BILLING_TEST_ACCOUNT_IDS`, and release again. The server refuses to start with test accounts on the live stage.
+Then follow [`docs/RING_EMULATOR.md`](../docs/RING_EMULATOR.md). **Before real customers:** remove `APP_STAGE` and `BILLING_TEST_ACCOUNT_IDS`, and release again. The live server refuses to start with test accounts, or while one of the six company settings is missing.
 
 > **Never change `TOKEN_ENCRYPTION_KEY_WRAPPED` or delete the KMS key.** The database and every backup become unreadable.
 
@@ -49,7 +53,7 @@ All in the `Terminal`.
 | Change a setting | Edit [`/everkeep/settings`](https://us-east-1.console.aws.amazon.com/systems-manager/parameters/everkeep/settings/description?region=us-east-1), then release |
 | Check Ring | `cd /opt/everkeep/deploy && sudo docker compose exec app node dist/ops/smokeRing.js` |
 | Back up now | `cd /opt/everkeep/deploy && sudo docker compose exec app node dist/ops/db.js backup` |
-| Read the logs | [CloudWatch, `everkeep`](https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#logsV2:log-groups/log-group/everkeep) (kept 14 days) |
+| Read the logs | [CloudWatch, `everkeep`](https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#logsV2:log-groups/log-group/everkeep) (kept 14 days). `app/` is Everkeep, `caddy/` is the web server. The server keeps no copy, so `docker compose logs` shows nothing |
 
 A release backs up the database, waits for a clip on its way to be saved, and starts the new version. If that does not start, the version and settings from before come back by themselves. Requests wait for a moment meanwhile, and Ring repeats any webhook that was missed.
 
@@ -98,4 +102,4 @@ sudo chown -R 1000:1000 /srv/everkeep/backups
 
 ## Deleted data and the 14 days
 
-The privacy page promises that deleted customers are gone from backups within 14 days. Copies on the server are deleted after 13 days, the bucket's after 12 plus up to a day. The deletion records go at the same time. **Do not add** disk snapshots, AWS Backup or bucket versions: they would keep the database for longer.
+The privacy page promises that deleted customers are gone from backups within 14 days. Copies on the server are deleted after 13 days, the bucket's after 12 plus up to a day. The deletion records go at the same time. All logs go to CloudWatch only, which drops them after 14 days, sometimes up to 3 days later. **Do not add** disk snapshots, AWS Backup or bucket versions: they would keep the database for longer.

@@ -20,8 +20,6 @@ const JOBS = {
   'search-filters-phone': [['pages/search-results.html', 'pages/search-camera.html', 'pages/search.html', 'pages/search-gaps.html'], PHONE, 2],
   'email-monthly-digest': [['pages/email-monthly-digest.html', 'pages/email-monthly-digest-first.html', 'pages/email-monthly-digest.html@390'], [680, 0], 1.5],
   'email-gap-alert': [['pages/email-gap-alert.html', 'pages/email-gap-alert-several.html', 'pages/email-back-online.html', 'pages/email-gap-alert.html@390'], [680, 0], 1.5],
-  'public-pages': [['privacy', 'terms', 'delete-data', 'support'], [900, 1200], 1],
-  'public-pages-phone': [['privacy', 'terms', 'delete-data', 'support'], PHONE, 1.5],
 };
 const CUT = `(() => { const bad = []; const w = document.documentElement.clientWidth;
   if (document.documentElement.scrollWidth > w) bad.push('page is ' + (document.documentElement.scrollWidth - w) + ' px too wide');

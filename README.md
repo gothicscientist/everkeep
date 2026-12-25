@@ -30,15 +30,17 @@ Copy `.env.example` to `.env` for local settings. Never commit real values.
 `/healthz` says that the process answers. `/readyz` says that it can take customers, or why not.
 
 ## PC and NAS program
-Saves clips to a folder on the customer's own computer. It is off on the server unless
+Saves clips to a folder on the customer's own computer or NAS. It is off on the server unless
 `COMPANION_ENABLED=true`, and must stay off in the certified app until Ring confirms it is allowed.
 
 ```bash
 npm run build
-npm run companion -- pair --server https://<everkeep address> --folder <where to save>
-npm run companion -- run
+npm run companion -- start --server https://<everkeep address> --folder <where to save>
+npm run companion -- status
 ```
 
-`pair` shows a code that the signed-in customer types on their cameras page. The sign-in token is
-kept in `~/.everkeep` (set `EVERKEEP_COMPANION_DIR` to move it). There is no installer or Docker
-image yet.
+`start` pairs automatically when needed and prints a code that the signed-in customer types on
+their cameras page. Settings live in `~/.everkeep` (set `EVERKEEP_COMPANION_DIR` to move them),
+with Windows DPAPI protection on Windows. See [companion/README.md](./companion/README.md) for the
+Windows background startup task (`companion/windows/`) and the hardened NAS Docker image
+(`companion/Dockerfile` and `companion/compose.yaml`).

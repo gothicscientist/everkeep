@@ -11,15 +11,14 @@ export const CSP = "default-src 'none'; style-src 'self'; font-src 'self'; img-s
 const here = import.meta.dirname;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 const FOLDERS = { assets: 'app', samples: '../pine-v4/assets/small', pages: 'html', emails: 'emails' };
-const PUBLIC = join(here, '../../public-pages/site');
 
 export function serve(port = 0) {
   const server = createServer((request, response) => {
     const path = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname)).replaceAll('\\', '/');
     if (path === '/favicon.ico') return response.writeHead(204).end();
     const [, folder, ...rest] = path.split('/');
-    const file = rest.length && FOLDERS[folder] ? join(here, FOLDERS[folder], ...rest) : join(PUBLIC, `${folder || 'index'}.html`);
-    if (!existsSync(file) || !statSync(file).isFile()) return response.writeHead(404).end('Not found');
+    const file = rest.length && FOLDERS[folder] && join(here, FOLDERS[folder], ...rest);
+    if (!file || !existsSync(file) || !statSync(file).isFile()) return response.writeHead(404).end('Not found');
     // Emails carry their own inline styles, as mail apps require.
     const mail = path.startsWith('/pages/email-');
     return response.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', ...(!mail && { 'Content-Security-Policy': CSP }) }).end(readFileSync(file));
@@ -28,5 +27,5 @@ export function serve(port = 0) {
 }
 if (import.meta.filename === realpathSync(argv[1])) {
   const { url } = await serve(4173);
-  log(['components-sheet', 'search', 'search-gaps', 'search-empty', 'email-monthly-digest', 'email-gap-alert'].map((name) => `${url}/pages/${name}.html`).concat(['privacy', 'terms', 'delete-data', 'support'].map((name) => `${url}/${name}`)).join('\n'));
+  log(['components-sheet', 'search', 'search-gaps', 'search-empty', 'email-monthly-digest', 'email-gap-alert'].map((name) => `${url}/pages/${name}.html`).join('\n'));
 }

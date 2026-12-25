@@ -48,6 +48,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Play releases, a restore and a failed release
-        run: sudo --preserve-env=CI deploy/test/release.test.sh
+        shell: bash # stops on a failure before the "|" too
+        run: sudo --preserve-env=CI deploy/test/release.test.sh 2>&1 | tee release.log
+      - name: Show why it failed
+        if: failure() && hashFiles('release.log') != ''
+        run: |
+          {
+            for name in $(sudo docker ps --all --format '{{.Names}}'); do
+              echo "--- $name: $(sudo docker ps --all --filter "name=^$name$" --format '{{.Status}}')"
+              sudo docker logs --tail 8 "$name" 2>&1 | cut -c 1-200
+            done
+            echo "--- Release check"
+            tail -n 25 release.log | cut -c 1-200
+          } | tee why.log
+          # One annotation on the pull request: %, CR and LF have to be coded.
+          echo "::error title=Release check failed::$(tail -c 6000 why.log | sed 's/%/%25/g; s/\r/%0D/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
       - name: Check the server template
         run: pipx run cfn-lint==1.64.0 --region us-east-1 --template deploy/cloudformation.yaml
+  companion-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the NAS companion container
+        shell: bash
+        run: sudo --preserve-env=CI bash companion/test/container.test.sh

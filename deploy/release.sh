@@ -14,8 +14,20 @@ write_env() {
     "$1" "$PUBLIC_BASE_URL" "$AWS_REGION" >.env
 }
 
+# Docker Hub sometimes answers "502 Bad Gateway" for a moment.
+retry() {
+  local wait
+  for wait in 5 15 30; do
+    "$@" && return
+    say "Trying again in $wait seconds"
+    sleep "$wait"
+  done
+  "$@"
+}
+
 start() {
-  docker compose up -d --remove-orphans --wait --wait-timeout 300 &&
+  retry docker compose pull --quiet --policy missing caddy &&
+    docker compose up -d --remove-orphans --wait --wait-timeout 300 &&
     docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
 }
 
@@ -33,7 +45,7 @@ main() {
     --query Parameter.Value --output text | tr -d '\r' >"$etc/settings.env.new"
 
   say "Building $commit"
-  docker build --pull --tag "everkeep:$commit" ..
+  retry docker build --pull --tag "everkeep:$commit" ..
 
   if [ -n "$previous" ] && [ -f /srv/everkeep/everkeep.db ] && [ -z "${SKIP_BACKUP:-}" ]; then
     say "Backing up the database"
@@ -52,14 +64,16 @@ main() {
     return
   fi
 
-  docker compose logs --no-log-prefix --tail 20 app || true
-  [ -n "$previous" ] || fail "The first release did not start. The reason is above."
+  # Only a test machine keeps logs here. See the logging in compose.yaml.
+  docker compose logs --no-log-prefix --tail 20 app 2>/dev/null || true
+  local reason="The reason is above, or in the CloudWatch log group everkeep."
+  [ -n "$previous" ] || fail "The first release did not start. $reason"
   say "Going back to $previous"
   git checkout --quiet --detach "$previous"
   mv "$etc/settings.env.previous" "$etc/settings.env"
   write_env "$previous"
   start || fail "The release before does not start either. See 'Restore' in deploy/README.md."
-  fail "$commit did not start, the reason is above. $previous is live again."
+  fail "$commit did not start. $previous is live again. $reason"
 }
 
 main "$@"

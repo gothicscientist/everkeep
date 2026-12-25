@@ -19,6 +19,10 @@ const ALLOWLIST: Record<string, { file: string; type: string }> = {
     file: resolve(ROOT, 'assets', 'ui', 'motion.css'),
     type: 'text/css; charset=utf-8',
   },
+  '/assets/public.css': {
+    file: resolve(ROOT, 'assets', 'ui', 'public.css'),
+    type: 'text/css; charset=utf-8',
+  },
   '/assets/app.js': {
     file: resolve(ROOT, 'assets', 'ui', 'app.js'),
     type: 'text/javascript; charset=utf-8',

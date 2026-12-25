@@ -1,6 +1,6 @@
-# Everkeep — Privacy Policy
+# Privacy Policy
 
-> **Draft for launch review** (Google Drive only — active default per DEC-005). Effective: [Effective date]. Fill bracketed placeholders before publishing.
+> Made from `src/publicPages.ts`. Do not edit here. The live page has the real details instead of the [blanks].
 
 Plain English about what Everkeep collects, what stays on your side, and how you delete it.
 
@@ -8,12 +8,12 @@ Plain English about what Everkeep collects, what stays on your side, and how you
 
 - **No video library on our servers.** New clips pass through server memory straight to your own Google Drive and are not stored on our disk.
 - **No ads, no data sales, no AI training, no biometrics.** We never build profiles, sell data, run facial recognition, or train AI models on your footage.
-- **Narrow Google Drive access.** We use the `drive.file` permission, so Everkeep can only touch files and folders Everkeep creates.
-- **Delete anytime.** Remove your Everkeep data in Settings, or revoke access in Ring `My Apps` or Google Account settings.
+- **Narrow Google Drive access.** We ask Google only for the files and folders that Everkeep creates, so we cannot see the rest of your Drive.
+- **Delete anytime.** Delete your account in Settings, or remove Everkeep in the Ring app under **My Apps**.
 
 ## 1. Who we are
 
-Everkeep is operated by **[Company legal name]**, [Postal address] ("Everkeep", "we", "us"). Everkeep is an independent app built for the Ring Appstore and is not owned by or affiliated with Ring or Amazon.
+Everkeep is operated by **[Company legal name]**, [Postal address] ("Everkeep", "we", "us"), in business since [Year]. Everkeep is an independent app built for the Ring Appstore and is not owned by or affiliated with Ring or Amazon.
 
 Everkeep is offered in the United States. It is not directed to children under 13, and we do not knowingly collect personal information from children under 13.
 
@@ -21,17 +21,18 @@ Everkeep is offered in the United States. It is not directed to children under 1
 
 We collect only the information needed to save new recordings to your own Google Drive, show your archive and offline gaps, and run your account:
 
-- **From your Ring account (after you link):** your Ring account identifier, the email address returned by Ring, linked camera and doorbell names and identifiers, online/offline status, video-encryption status (`e2e_encryption`), motion and doorbell event timestamps, subscription status and covered devices, and new motion or doorbell MP4 recordings (without audio by default) streamed through memory during backup.
-- **From your Google account (after you connect Drive):** encrypted Google OAuth tokens and the identifier of the `Everkeep` folder created in your Drive. We request only `https://www.googleapis.com/auth/drive.file`, so Everkeep cannot see or read your other Drive files.
-- **From you directly:** incident folder names, short notes you write on clips or cases, any external MP4 files you manually add to an incident (`Added by you`, stored in your Google Drive), your email alert choices, and messages you send to support or abuse channels.
-- **Security and operational logs:** sign-in records, short-lived webhook delivery IDs used to prevent duplicate backups, and minimal de-identified deletion audit records.
+- **From your Ring account (after you link):** your Ring account identifier, the email address returned by Ring, linked camera and doorbell names and identifiers, whether each one is online and whether its video encryption is on, the times of motion and doorbell events, your subscription status and the cameras it covers, and new motion or doorbell clips (MP4 files without sound), which only pass through our server memory while they are being saved.
+- **From your Google account (after you connect Drive):** the encrypted keys that let Everkeep save to your Drive (never your Google password), and the identifiers of the `Everkeep` folder and the files we create there. We ask only for access to files that Everkeep creates, so we cannot see or read your other Drive files (Google calls this permission `https://www.googleapis.com/auth/drive.file`).
+- **From you directly:** incident folder names, short notes you write on clips or cases, any external MP4 files you manually add to an incident (`Added by you`, stored in your Google Drive), your time zone, your email alert choices and the alerts we sent, and messages you send to support or abuse channels.
+- **Security and service records:** sign-in records (email address, times, and codes in a scrambled form that cannot be read back), the numbers of recent messages from Ring, kept for a short time so that no clip is saved twice, and server logs. The logs can show your Ring account number and, when a request fails, your internet (IP) address. They do not show your email address, clips, notes or sign-in codes. We also use your IP address for a short time to limit repeated sign-in requests.
+- **On your device:** one cookie keeps you signed in for up to 30 days, and your browser remembers which notices you closed. We use no advertising or tracking cookies.
 
 ## 3. How we use your information
 
 - Transfer new motion and doorbell clips to your own Google Drive as plain MP4 files.
 - Show your searchable clip index, camera online/offline gaps, and subscription status. The small pictures next to your clips come from Ring when you open the page; our servers do not store them.
 - Group clips into incidents and generate downloadable case exports and clear summaries when you ask.
-- Send sign-in codes, offline-camera alerts, and monthly backup summaries according to your preferences.
+- Send sign-in codes, and the emails you can turn off in Settings: when saving stops, when a camera goes offline or comes back, and a monthly summary.
 - Protect accounts against unauthorized access, troubleshoot issues you report, and meet legal obligations.
 
 **What we never do:** we do not sell your personal information, use your Ring or Google data for advertising or marketing profiles, train AI or machine-learning models on your footage or notes, collect biometric identifiers (such as facial geometry or voiceprints), or share clips with law enforcement on your behalf. Only you decide whether to download and share a file.
@@ -46,20 +47,20 @@ No human at Everkeep reads your Google Drive files or recordings unless you give
 
 We share data only with the infrastructure providers required to deliver Everkeep:
 
-- **Amazon Web Services (AWS, US):** server hosting, encrypted database storage and snapshots, KMS key encryption for tokens, and Amazon SES for transactional emails.
+- **Amazon Web Services (AWS, US):** server hosting, encrypted database storage and backups, the key that locks our access to your Ring and Google accounts, and email delivery.
 - **Google LLC (Google Drive API):** uploads clips and incident files directly into your own Drive at your direction.
-- **Ring / Amazon:** handles account linking, device/event APIs, and Native Ring Billing. Everkeep never receives or stores your payment card.
+- **Ring / Amazon:** handles account linking, sends us camera and event information, and bills you. Everkeep never receives or stores your payment card.
 
 We do not embed third-party ad trackers inside the Everkeep app. We may disclose information if required by valid legal process or to protect against fraud or harm.
 
 ## 6. Security and retention
 
-- **No server-side video archive:** clips stream through memory directly to your own Google Drive and are not written to an Everkeep video library.
-- **Encryption:** connections use TLS; Ring and Google OAuth tokens are encrypted using AWS KMS; database disks and rolling snapshots are encrypted at rest.
-- **Retention:** we keep your account index while your account is active. Webhook receipt IDs expire automatically. Encrypted server snapshots roll off within [7 to 14 days], so deleted accounts age out of backups as well. We keep a de-identified deletion audit record (no personal data) to demonstrate compliance with Ring rules.
+- **No video library on our servers:** clips pass through memory straight to your own Google Drive and are not stored on our disk.
+- **Encryption:** connections are encrypted (HTTPS). The keys to your Ring and Google accounts are stored encrypted, and the database and its backups are encrypted too.
+- **How long we keep it:** we keep your account information while your account is active. When you delete it, it is gone from our database at once. Encrypted database backups are deleted within 14 days, and server logs after about 14 days. For up to 14 days we also keep a coded mark of the deletion, so that if we restore a backup, we can delete the account again.
 
 ## 7. Your choices, consent withdrawal, and deletion
 
-You can withdraw consent or delete your Everkeep server data at any time: delete your account in Everkeep (**Settings → Delete account**), remove Everkeep in the Ring app (**My Apps → Everkeep**), revoke Drive access in your Google Account permissions, or email `privacy@[domain]`. See our [Data Deletion Instructions](./delete-data.md) for step-by-step details.
+You can withdraw consent or delete your Everkeep server data at any time: delete your account in Everkeep (**Settings → Delete my account**), remove Everkeep in the Ring app (**My Apps → Everkeep**), end Drive access on your Google Account's [linked apps page](https://myaccount.google.com/connections), or email `privacy@[domain]`. See our [Data Deletion Instructions](./delete-data.md) for step-by-step details.
 
 Questions or privacy requests: email `privacy@[domain]` or write to [Company legal name], [Postal address].
