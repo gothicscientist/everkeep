@@ -1,6 +1,6 @@
 # Design Board 006: Ring Appstore Conversion Pack v2, Certification Kit & Production Motion CSS
 
-- **Status:** Ready for Codex Evaluator audit & Core Engineer drop-in
+- **Status:** Revised after Codex review. Frames 2 and 4 must be captured again after PR #24 is merged
 - **Owner:** Product & Design Lead
 - **Last Updated:** 2026-12-25
 - **Builds on:** [Board 002](002-visual-design-board-pine-v4.md) (Pine v4 Aurora), [Board 003](003-app-states-identity-and-video.md) (Drive-only fallback & video storyboard), [Board 004](004-design-kit-emails-search-and-public-pages.md) (`tokens.css` & `components.css`), [Board 005](005-incidents-auth-settings-and-companion.md) (`templates.css`)
@@ -24,47 +24,51 @@ Reviewed live against `https://pubstoop.com/index.md` and `https://pubstoop.com/
 
 **Key Takeaway (`docs/DESIGN_PLAYBOOK.md`):** On Ring, the Appstore listing *is* the paywall (customers pay before Everkeep opens). Ring browse cards display only the **54 px icon** + title + 1-sentence short description + price, and detail thumbnails render around **160–171 px wide**. Therefore:
 1. **Icon separation** (deep evergreen + crisp white moon + aurora glow) beats generic blue clouds and flat grey camera icons on both light and dark store surfaces.
-2. **2–4 word headlines at 132 px+ in 1024² files** remain readable at 160 px where competitor laptop mockups and bullet walls turn illegible.
-3. **Zero `"Ring"` in store descriptions** (Program Requirements §3) — and our v2 screenshot headlines also avoid `"Ring"` (`"Keep past 180 days."`, `"180-day limit"`) to lower review risk. No user or A/B test has been run yet.
+2. **2–4 word headlines at 132 px+ in 1024² files** can still be read at 160 px, where small copy cannot.
+3. **Zero `"Ring"` in store descriptions** (Program Requirements §3). Our headlines also avoid `"Ring"` to lower review risk. No test with users has been run yet.
 
 ---
 
-## 2. Listing Conversion Pack v2 (Two A/B-Testable 5-Frame Packs + Gated PC/NAS Swaps)
+## 2. Appstore Listing Set (Google Drive Only)
 
-### Variant A — Ownership / 180-Day Loss-Aversion Lead *(Recommended Launch Default, Drive-Only)*
+![The five listing frames in store order, each marked ready or do not submit yet](pine-v4-cert-pack/png/listing-sheet.png)
 
-![Variant A 5-frame strip: 180-day loss-aversion lead](pine-v4-cert-pack/png/variant-a-sheet.png)
+One set, in store order. Frame 1 is also the main image.
 
-| Frame | File (`1024×1024`, `< 2 MB`) | Conversion Job |
-|---|---|---|
-| **1** | [`variant-a-1-outlives-180.png`](pine-v4-cert-pack/png/variant-a-1-outlives-180.png) | Immediate loss-aversion hook: `"Keep past 180 days."` (30-day clip before limit vs 245-day clip still yours) |
-| **2** | [`variant-a-2-saves-drive.png`](pine-v4-cert-pack/png/variant-a-2-saves-drive.png) | Automatic: `"Saves itself."` into your own Google Drive (Drive-only default) |
-| **3** | [`variant-a-3-plain-mp4.png`](pine-v4-cert-pack/png/variant-a-3-plain-mp4.png) | Zero lock-in proof: `"Plain MP4s. Yours to keep."` showing sample file names in the app's own folder layout (`Camera / date / HH-MM-SS Motion.mp4`) |
-| **4** | [`variant-a-4-whole-case.png`](pine-v4-cert-pack/png/variant-a-4-whole-case.png) | High-value differentiation: `"One tap. Whole case."` with offline gap + SHA-256 `"Clear record"` PDF + golden CTA |
-| **5** | [`variant-a-5-price.png`](pine-v4-cert-pack/png/variant-a-5-price.png) | Unmistakable `$2.99` per camera, per month anchor + `"Cancel any time. Keep your files."` (zero caveat wall) |
+| Frame | File (`1024×1024`, `< 2 MB`) | Headline | Picture | Status |
+|---|---|---|---|---|
+| **1 + main image** | [`1-plain-mp4.png`](pine-v4-cert-pack/png/1-plain-mp4.png) | `Plain MP4s. Yours to keep.` | Drawn list. The file names are the ones the app wrote in the capture run | Ready for review |
+| **2** | [`2-saves-itself.png`](pine-v4-cert-pack/png/2-saves-itself.png) | `Saves itself.` | Real Clips page: 153 clips, text list | **Do not submit yet** |
+| **3** | [`3-past-180-days.png`](pine-v4-cert-pack/png/3-past-180-days.png) | `Keep past 180 days.` | Drawn line at 180 days. No ages, no counts | Ready for review |
+| **4** | [`4-whole-case.png`](pine-v4-cert-pack/png/4-whole-case.png) | `One tap. Whole case.` | Real incident page: download buttons and camera timeline | **Do not submit yet** |
+| **5** | [`5-price.png`](pine-v4-cert-pack/png/5-price.png) | `$2.99` | Price, `Cancel any time. Keep your files.` | Ready for review |
 
-### Variant B — Plain MP4 + Incident Clear-Record Lead *(Post-Launch A/B Test Pack, Drive-Only)*
+**Why this order:** lead with what the customer owns, show that it works alone, then the 180-day reason, the case download, and the price. This is our judgement, not a tested result.
 
-![Variant B 5-frame strip: Plain MP4 + Clear-Record lead](pine-v4-cert-pack/png/variant-b-sheet.png)
+**Where frames 2 and 4 come from:** [`capture-app.mjs`](pine-v4-cert-pack/capture-app.mjs) runs the real app code, sends it Ring-shaped events and photographs the pages. Ring and Google are stand-ins, so the household is sample data. [`source.json`](pine-v4-cert-pack/captures/source.json) lists the app commits used (`main` and PR #24 at `9cf711b`). PR #24 is still open and thumbnails may be added, so both frames must be captured again after it is merged.
 
-Tests leading with file ownership (`"Plain MP4s. Yours to keep."`) and moving `"One tap. Whole case."` up to Frame 2 to differentiate immediately against `Save To Google Drive` and `Footage Forever` before reinforcing `3,026 clips past 180 days` on Frame 3.
+**Ring's watermark:** no frame shows a clip picture now. If thumbnails ship, use clips from our own test camera with Ring's watermark left in place.
 
-### Gated PC/NAS Swap Frames *(Enable ONLY After Ring Q#1 Written Confirmation, `DEC-005`)*
+**After launch:** Ring shows one listing to everyone, so we cannot split visitors. To try another order, change the listing once and compare link rates before and after. Season and store placement also change the numbers, so treat the result as a hint.
 
-![PC and NAS swap frames gated behind Ring Q#1 approval](pine-v4-cert-pack/png/swap-pc-nas-sheet.png)
+### PC and NAS Swap Frames: Do Not Submit (`DEC-005`)
 
-- [`swap-pc-nas-saves.png`](pine-v4-cert-pack/png/swap-pc-nas-saves.png) — Drops into Frame 2 (Variant A) or Frame 4 (Variant B) once Ring approves the companion app in writing.
-- [`swap-pc-nas-plain-mp4.png`](pine-v4-cert-pack/png/swap-pc-nas-plain-mp4.png) — Drops into Frame 3 (Variant A) showing local `D:\Everkeep\` MP4s + Google Drive.
+![The two PC and NAS swap frames, both marked do not submit](pine-v4-cert-pack/png/swap-sheet.png)
+
+- [`swap-1-pc-nas-plain-mp4.png`](pine-v4-cert-pack/png/swap-1-pc-nas-plain-mp4.png) replaces frame 1, only after Ring approves the PC and NAS program in writing.
+- [`swap-2-pc-nas-saves.png`](pine-v4-cert-pack/png/swap-2-pc-nas-saves.png) replaces frame 2 on the same condition, and also needs a new capture after PR #24.
 
 ---
 
-## 3. Store Grid Legibility Proof (54 px · 160 px · 320 px)
+## 3. Store Grid Illustration (54 px · 160 px · 320 px)
 
-![Store grid legibility proof at 54px, 160px, and 320px next to anonymized competitor silhouettes](pine-v4-cert-pack/png/store-grid-legibility.png)
+![Illustration of the icon and frames at 54, 160 and 320 pixels next to made-up example apps](pine-v4-cert-pack/png/store-grid-illustration.png)
 
-- **54 px Browse Cards (Light & Dark):** Pine v4 Aurora pops immediately beside generic blue cloud, flat grey camera, and multi-icon grid silhouettes.
-- **160 px Mobile Store Grid:** Every Everkeep headline (`"Keep past 180 days."`, `"Plain MP4s. Yours to keep."`, `"Saves itself."`, `"One tap. Whole case."`, `"$2.99"`) stays crisp and scannable at real mobile grid scale while laptop mockups, bullet walls, and logo grids collapse into grey noise.
-- **320 px App Details Strip:** Continuous pine forest ridge binds all five frames into a single cohesive story.
+This is an illustration we drew, not a store capture and not proof that customers prefer it. The neighbours are made up.
+
+- **54 px browse cards:** only the icon and text show here, on light and dark.
+- **160 px thumbnails:** the headlines can be read. The text inside the app captures cannot, so each headline has to work alone.
+- **320 px details:** the headlines and the larger supporting lines can be read.
 
 ---
 
@@ -83,7 +87,7 @@ Standalone strict-CSP stylesheet, built on the design kit class names, at [`docs
 | `.clip.is-just-saved` | Server confirms clip closed & saved | One-shot emerald aurora pulse + card settle + checkmark stroke draw | Instant settled state + emerald border, 0 motion |
 | `.results:has(.pick input:checked) .bulk` | Real user checkbox selection | Zero-JS CSS counter + smooth bottom entrance | Instant appear (`display: flex`), 0 motion |
 | `.timeline .seg:hover` / `:focus-visible` | Pointer hover or keyboard focus | Crisp 2px lift + aurora/gold focus ring (gaps stay grounded) | Focus ring/color only, `0 px` movement |
-| `.export-ready[data-export-state="ready"]` | Final ZIP byte & SHA-256 confirmed | One-shot emerald confirmation pulse; hidden while `preparing` | Instant visible confirmation, 0 motion |
+| `.export-ready[data-export-state="ready"]` | Final ZIP byte and file check confirmed | One-shot emerald confirmation pulse; hidden while `preparing` | Instant visible confirmation, 0 motion |
 
 ---
 
@@ -97,18 +101,21 @@ Standalone strict-CSP stylesheet, built on the design kit class names, at [`docs
 ## 6. Verification & Remaining Pre-Launch Checks
 
 **Product gaps found while checking against the code (`main` + PR #24):**
-- Frames show a thumbnail grid; the live clips page is a text list.
-- The app and PDF copy say "1-page summary", but a large case runs to more pages.
-- The app has no email sign-in, no Drive disconnect button and no links to the privacy or terms pages.
-- Sample numbers and dates in the frames (11,418 clips, 245 days old) are illustrative. No real account can have 180-day-old clips at launch.
+- Email sign-in and email settings are on `main` (#25), but no other page links to them yet. A signed-out customer only reads "Open Everkeep again from the Ring app."
+- The Alerts page in PR #24 still says email is waiting to be switched on, and does not link to `/settings/emails`.
+- No emails go out until Amazon SES and a postal address are set up. Real SES has not been tested.
+- The app has no Drive disconnect button and no links to the privacy or terms pages.
+- The incident page says "a clear SHA-256 summary PDF". "A clear summary PDF" is easier to read.
+- The summary PDF gets an extra, almost empty last page that holds only the footer.
 
 
 **Verified locally:**
-- `node docs/design-boards/pine-v4-cert-pack/build.mjs && node docs/design-boards/pine-v4-cert-pack/render.mjs` — all 17 PNGs rendered, contact sheets reviewed by eye, and copied to `C:\Users\Bharat\OpenBot\Shared\design-boards\pine-v4-cert-pack\`.
-- `node docs/design-boards/pine-v4-cert-pack/check.mjs` — verified exact `1024×1024` dimensions and `< 2 MB` size on all 12 store frames, zero PC/NAS leakage in Drive-only Variant A & B frames, Program Requirements §3 & exact character limits on all portal paste blocks in `CERTIFICATION_SUBMISSION_PACK.md`, zero banned claims, strict CSP compliance, and headless Chrome verification of `motion-app.css` (**0 animations, 0 transitions, 0 px movement** under `prefers-reduced-motion: reduce`; **zero timer/premature success** under normal motion).
-- `npm run check` (lint, typecheck, 140 tests, build) passes and `npm audit` reports 0 vulnerabilities.
+- `capture-app.mjs`, `build.mjs` and `render.mjs` ran without cut-off warnings. All 11 PNGs were looked at by eye and copied to `C:\Users\Bharat\OpenBot\Shared\design-boards\pine-v4-cert-pack\`.
+- `check.mjs` passes: size of all 7 store PNGs, no PC or NAS wording in the five listing frames, no clip ages, old counts or code strings, Ring's character limits and naming rule for the portal text, printed character counts, and the reduced-motion and strict-CSP checks for `motion-app.css`. It cannot read words inside the captures, so those were checked by eye.
+- `npm run check` (159 tests) passes and `npm audit` reports 0 vulnerabilities.
 
 **Still unchecked before public launch:**
+- Frames 2 and 4 against the final, deployed app (see the checklist in `docs/CERTIFICATION_SUBMISSION_PACK.md`, section 5).
 - Real iPhone / Android Ring Appstore live preview once Ring Developer Portal record is created.
 - Filling bracketed legal/domain placeholders (`[Company legal name]`, `[Postal address]`, `[domain]`, `[Effective date]`) once Founder completes setup (`docs/CONNECTORS_AND_INFRA.md`).
 - Recording the final 30s and 48s videos on a real US Ring doorbell and submitting the 48s cut to `rbks-pr-team@amazon.com` by **Feb 10, 2027**.

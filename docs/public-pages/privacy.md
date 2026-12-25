@@ -30,7 +30,7 @@ We collect only the information needed to save new recordings to your own Google
 
 - Transfer new motion and doorbell clips to your own Google Drive as plain MP4 files.
 - Show your searchable clip index, camera online/offline gaps, and subscription status.
-- Group clips into incidents and generate downloadable case exports and one-page summaries when you ask.
+- Group clips into incidents and generate downloadable case exports and clear summaries when you ask.
 - Send sign-in codes, offline-camera alerts, and monthly backup summaries according to your preferences.
 - Protect accounts against unauthorized access, troubleshoot issues you report, and meet legal obligations.
 

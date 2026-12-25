@@ -97,7 +97,7 @@ export function pagesFor(options = {}) {
           ['ul', [
             'Transfer new motion and doorbell clips to ' + where + ' as plain MP4 files.',
             'Show your searchable clip index, camera online/offline gaps, and subscription status.',
-            'Group clips into incidents and generate downloadable case exports and one-page summaries when you ask.',
+            'Group clips into incidents and generate downloadable case exports and clear summaries when you ask.',
             'Send sign-in codes, offline-camera alerts, and monthly backup summaries according to your preferences.',
             'Protect accounts against unauthorized access, troubleshoot issues you report, and meet legal obligations.',
           ]],
@@ -163,7 +163,7 @@ export function pagesFor(options = {}) {
             '**Depends on Ring recording:** Everkeep does not perform continuous 24/7 recording. Availability depends on your cameras being online, motion/doorbell events occurring, and your active Ring Protect plan.',
             '**Encrypted cameras excluded:** cameras with Ring end-to-end encryption (E2EE) or TAKE encryption enabled cannot be backed up by Everkeep.',
             '**No audio by default:** backed-up clips are saved without sound by default.',
-            '**Ring watermark & clear records:** Ring places a standard watermark on all partner clips that Everkeep cannot remove. Everkeep\'s case export and one-page summary provide a **clear record** for your own reference or sharing; Everkeep does not give legal advice and does not guarantee admissibility in any proceeding.',
+            '**Ring watermark & clear records:** Ring places a standard watermark on all partner clips that Everkeep cannot remove. Everkeep\'s case export and summary PDF provide a **clear record** for your own reference or sharing; Everkeep does not give legal advice and does not guarantee admissibility in any proceeding.',
           ]],
         ],
       },

@@ -9,29 +9,20 @@ import { render } from '../pine-v4/render.mjs';
 
 const FRAME = [1024, 1024, 1];
 const JOBS = {
-  // Variant A — 180-Day Ownership / Loss-Aversion Lead (Drive-only default)
-  'variant-a-1-outlives-180': FRAME,
-  'variant-a-2-saves-drive': FRAME,
-  'variant-a-3-plain-mp4': FRAME,
-  'variant-a-4-whole-case': FRAME,
-  'variant-a-5-price': FRAME,
-  'variant-a-sheet': [5352, 1288, 0.5],
+  // The listing set in store order. Frame 1 is also the main image.
+  '1-plain-mp4': FRAME,
+  '2-saves-itself': FRAME,
+  '3-past-180-days': FRAME,
+  '4-whole-case': FRAME,
+  '5-price': FRAME,
+  'listing-sheet': [5352, 1288, 0.5],
 
-  // Variant B — Plain MP4 + Incident Clear-Record Differentiation Lead (Drive-only default)
-  'variant-b-1-plain-mp4-lead': FRAME,
-  'variant-b-2-clear-record': FRAME,
-  'variant-b-3-outlives-180': FRAME,
-  'variant-b-4-saves-drive': FRAME,
-  'variant-b-5-price': FRAME,
-  'variant-b-sheet': [5352, 1288, 0.5],
+  // PC/NAS swap frames: do not submit before Ring's written approval (Question #1, DEC-005)
+  'swap-1-pc-nas-plain-mp4': FRAME,
+  'swap-2-pc-nas-saves': FRAME,
+  'swap-sheet': [2184, 1288, 0.75],
 
-  // PC/NAS Swap Frames (Gated behind Ring Q#1 written approval per DEC-005)
-  'swap-pc-nas-saves': FRAME,
-  'swap-pc-nas-plain-mp4': FRAME,
-  'swap-pc-nas-sheet': [2184, 1288, 0.75],
-
-  // Store Grid Legibility Proof (54px icon cards, 160px mobile grid, 320px detail strip)
-  'store-grid-legibility': [1920, 1480, 1],
+  'store-grid-illustration': [1920, 1480, 1],
 
   // Production motion-app.css showcase
   'motion-app-states': [1680, 1060, 1],

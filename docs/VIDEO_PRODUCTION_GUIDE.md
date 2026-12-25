@@ -5,7 +5,7 @@
 - **Hard External Deadline:** **Submit PR Cut by Feb 10, 2027** (Ring PR review requires **10–12 business days** before the **March 1, 2027** launch)
 - **PR Review Contact:** `rbks-pr-team@amazon.com` (and your primary Ring Appstore contact) — include exact target publication date (`March 1, 2027`).
 - **Active Submission Mode:** **Google Drive only** (`DEC-005`) unless Ring confirms the PC/NAS companion in writing before Feb 10. Swap lines for the PC/NAS variant are clearly marked below.
-- **Storyboards & Captions:** Visual frames in `docs/design-boards/pine-v4-full/png/video-storyboard.png`; ready-to-upload `.srt` files in `docs/design-boards/pine-v4-full/` (`everkeep-video-drive-only.srt`, `everkeep-video-30s-drive-only.srt`, `everkeep-video.srt`, `everkeep-video-30s.srt`).
+- **Storyboards & Captions:** Visual frames in `docs/design-boards/pine-v4-full/png/video-storyboard.png`; ready-to-upload `.srt` files in `docs/design-boards/pine-v4-full/` (`everkeep-video-drive-only.srt`, `everkeep-video-30s-drive-only.srt`, `everkeep-video.srt`, `everkeep-video-30s.srt`). The storyboard pictures only plan the shots. They show sample photos and older screen designs, so film the live app and do not edit the pictures into the video.
 
 ---
 
@@ -92,7 +92,7 @@ ffmpeg -y -i everkeep-48s-master.mov -vf "scale=1920:1080:flags=lanczos,fps=30" 
 | **0:05–0:13** | Cut to the live Everkeep `/clips` screen: header shows `Saving new clips` with the `Google Drive` pill, and the new Front Door clip is in today's list. *(PC/NAS swap if Ring approves Q#1: show the `PC or NAS` and `Google Drive` pills.)* | `Saves itself.` | *"Everkeep saves new clips by itself, straight to your own Google Drive."*<br>*(PC/NAS swap: "Everkeep saves new clips by itself. To your own PC, and your Google Drive.")* |
 | **0:13–0:19** | Open `Google Drive / Everkeep / Front Door` folder, double-click the `.mp4` file; it plays immediately in the native player. *(PC/NAS swap: open `D:\Everkeep\` local folder.)* | `Plain video files.` | *"They're plain video files. Open them anywhere, with or without us."* |
 | **0:19–0:26** | Scroll the Drive `Everkeep / Front Door` folder of dated day folders, then open a saved clip. The headline is a title card; do not show invented old dates. | `Outlives 180 days.` | *"Ring keeps clips for up to 180 days. Yours stay as long as you want them."* |
-| **0:26–0:36** | Open `Missing parcel` Incident: show 3-camera timeline with offline gap (`Garage offline`), click the golden **Download case bundle (ZIP)** button, then open the SHA-256 summary PDF. | `One tap. Whole case.` | *"Parcel gone? One tap gives you the clips, the timeline, and a one-page summary, ready to share."* |
+| **0:26–0:36** | Open `Missing parcel` Incident: show 3-camera timeline with offline gap (`Garage offline`), click the golden **Download case bundle (ZIP)** button, then open the summary PDF. | `One tap. Whole case.` | *"Parcel gone? One tap gives you the clips, the timeline, and a clear summary, ready to share."* |
 | **0:36–0:42** | Deep pine night sky with breathing aurora and crisp white moon. **ONLY the price and two short lines — zero negative caveat wall.** | `$2.99` / `per camera, per month` / `Cancel any time. Keep your files.` | *"Two ninety-nine per camera, per month. Cancel any time. Keep your files."* |
 | **0:42–0:48** | Everkeep Pine v4 Aurora icon + wordmark + static unmodified **Ring Appstore badge** (with ≥ ¼-height clear margin). | `Everkeep` | *"Everkeep. Your footage, kept. Available in the Ring Appstore."* |
 
@@ -108,7 +108,7 @@ ffmpeg -y -i everkeep-48s-master.mov -vf "scale=1920:1080:flags=lanczos,fps=30" 
 | **0:04–0:09** | `Pick your cameras.` | Smooth cut to Ring Appstore linking handoff → Everkeep camera list (`Front Door`, `Driveway`, `Backyard`) |
 | **0:09–0:14** | `Connect Google Drive.` *(PC/NAS swap: `Pick a home for your clips.`)* | One-tap Google Drive connect turns green *(PC/NAS swap: PC and Google Drive both turn green)* |
 | **0:14–0:20** | `Saves itself.` | Front Door clip appears in `/clips` under today, header `Saving new clips` |
-| **0:20–0:25** | `One tap. Whole case.` | Incident timeline + golden `Download case bundle (ZIP)` button → SHA-256 summary PDF preview |
+| **0:20–0:25** | `One tap. Whole case.` | Incident timeline + golden `Download case bundle (ZIP)` button → summary PDF preview |
 | **0:25–0:28** | `$2.99 per camera, per month.` | Clean Pine aurora price card (`Cancel any time. Keep your files.`) — zero caveat wall |
 | **0:28–0:30** | `Everkeep` | Pine v4 Aurora icon + wordmark + static Ring Appstore badge |
 

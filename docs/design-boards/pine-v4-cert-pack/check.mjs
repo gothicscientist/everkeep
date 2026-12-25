@@ -1,9 +1,10 @@
 // Deterministic verifier for Board 006:
-// 1. All 12 store PNGs are exact 1024x1024 and < 2 MB
-// 2. Drive-only Variant A & B HTMLs have zero PC/NAS/companion leakage
+// 1. All 7 store PNGs (5 listing frames, 2 swaps) are exact 1024x1024 and < 2 MB
+// 2. Drive-only listing frames have zero PC/NAS/companion leakage, and no frame has impossible ages or code strings
 // 3. CERTIFICATION_SUBMISSION_PACK.md portal blocks satisfy Ring char limits & Program Requirements §3 (zero "Ring"/"Amazon" in descriptions)
 // 4. Zero banned claims across Board 006 docs
 // 5. Headless Chrome strict-CSP + prefers-reduced-motion zero-leak + event-gated success check on motion-app.css
+// The words inside app captures are pixels, so this script cannot read them. Look at frames 2 and 4 by eye.
 // Run: node check.mjs
 
 import { spawn } from 'node:child_process';
@@ -25,9 +26,8 @@ const check = (name, ok, detail = '') => {
 
 // 1. Store PNG dimensions (1024x1024) and size (< 2,000,000 bytes)
 const STORE_FRAMES = [
-  'variant-a-1-outlives-180', 'variant-a-2-saves-drive', 'variant-a-3-plain-mp4', 'variant-a-4-whole-case', 'variant-a-5-price',
-  'variant-b-1-plain-mp4-lead', 'variant-b-2-clear-record', 'variant-b-3-outlives-180', 'variant-b-4-saves-drive', 'variant-b-5-price',
-  'swap-pc-nas-saves', 'swap-pc-nas-plain-mp4',
+  '1-plain-mp4', '2-saves-itself', '3-past-180-days', '4-whole-case', '5-price',
+  'swap-1-pc-nas-plain-mp4', 'swap-2-pc-nas-saves',
 ];
 
 for (const frame of STORE_FRAMES) {
@@ -39,14 +39,28 @@ for (const frame of STORE_FRAMES) {
   check(`png spec ${frame}`, w === 1024 && h === 1024 && size < 2_000_000, `${w}x${h}, ${(size / 1e6).toFixed(2)} MB`);
 }
 
-// 2. Drive-only compliance (zero PC/NAS/companion leakage in Variant A & B HTML)
-const DRIVE_ONLY_FRAMES = STORE_FRAMES.filter((f) => !f.startsWith('swap-pc-nas'));
+// 2. Drive-only compliance (zero PC/NAS/companion leakage in the listing frames)
+const DRIVE_ONLY_FRAMES = STORE_FRAMES.filter((f) => !f.startsWith('swap-'));
 for (const frame of DRIVE_ONLY_FRAMES) {
   const html = readFileSync(join(here, 'html', `${frame}.html`), 'utf8');
   const text = html.replace(/<[^>]+>/g, ' ');
   const leak = /\b(PC|NAS|companion|This PC)\b/i.test(text);
   check(`drive-only guard ${frame}`, !leak);
 }
+
+// 2b. Nothing a new customer could not see: no ages, old counts, code strings
+const NOT_TRUE_AT_LAUNCH = /SHA-?256|\b[0-9a-f]{16,}\b|days old|11,418|3,026|2027-11|synced|still yours|still in drive|one-page|1-page/i;
+for (const frame of STORE_FRAMES) {
+  const text = readFileSync(join(here, 'html', `${frame}.html`), 'utf8').replace(/<[^>]+>/g, ' ');
+  const hit = text.match(NOT_TRUE_AT_LAUNCH)?.[0];
+  check(`believable and plain ${frame}`, hit === undefined, hit);
+}
+
+// 2c. The captures hold real saves, so the drawn file list is not empty and shows no future day
+const savedFiles = JSON.parse(readFileSync(join(here, 'captures', 'drive-files.json'), 'utf8'));
+const today = new Date().toISOString().slice(0, 10);
+check('captured file names present and not in the future', savedFiles.length === 4 && savedFiles.every((f) => f.split('/')[2] <= today), savedFiles.join(', '));
+check('frame 1 lists three files', (readFileSync(join(here, 'html', '1-plain-mp4.html'), 'utf8').match(/class="mp4-row/g) ?? []).length === 3);
 
 // 3. Ring Developer Portal copy checks in CERTIFICATION_SUBMISSION_PACK.md
 const certMd = readFileSync(join(docsDir, 'CERTIFICATION_SUBMISSION_PACK.md'), 'utf8');
@@ -81,6 +95,12 @@ for (const [tag, min, max, noRingBrand] of blocks) {
   }
 }
 
+// The count printed under each block must be the real one.
+for (const [, tag, body, printed] of certMd.matchAll(/```portal:([\w-]+)\r?\n([\s\S]*?)\r?\n```\r?\n\*\(([\d,]+) \//g)) {
+  const count = body.replaceAll('\r', '').trim().length;
+  check(`printed count portal:${tag}`, Number(printed.replace(',', '')) === count, `${printed} printed, ${count} real`);
+}
+
 const shortDrive = extractBlock('short-drive') ?? '';
 const shortPc = extractBlock('short-pc') ?? '';
 check('portal:short-drive is one sentence', (shortDrive.match(/[.!?]+/g) ?? []).length === 1);
@@ -92,6 +112,7 @@ check('portal:long-drive has zero PC/NAS mention', !/\b(PC|NAS|companion)\b/i.te
 const BANNED = /\b(court-ready|tamper-proof|evidence-grade|AI-powered|effortless|seamless|never lose a clip|24\/7|guaranteed)\b/i;
 for (const tag of ['short-drive', 'short-pc', 'long-drive', 'long-pc', 'latest-release', 'features', 'requirements']) {
   check(`no banned claims in portal:${tag}`, !BANNED.test(extractBlock(tag) ?? ''));
+  check(`plain words in portal:${tag}`, !NOT_TRUE_AT_LAUNCH.test(extractBlock(tag) ?? ''));
 }
 for (const frame of STORE_FRAMES) {
   const text = readFileSync(join(here, 'html', `${frame}.html`), 'utf8').replace(/<[^>]+>/g, ' ');

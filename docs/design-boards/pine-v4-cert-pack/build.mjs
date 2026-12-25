@@ -1,15 +1,15 @@
-// Builds Board 006 strict-CSP HTML pages for:
-// - Ring Appstore Listing Conversion Pack v2 (Variant A: Ownership/180-day lead; Variant B: Plain MP4 + Clear Record lead)
-// - PC/NAS Swap Frames (gated behind Ring Q#1 written approval per DEC-005)
-// - Store Grid Legibility Proof (54px icon cards on light/dark, 160px mobile grid, 320px detail strip)
-// - Production motion-app.css state showcase + strict-CSP headless Chrome verification harness
+// Builds the Board 006 pages (strict CSP, no inline styles):
+// - the five Appstore listing frames in store order, and the two PC/NAS swap frames
+// - the store grid illustration (54 px icon, 160 px and 320 px frames)
+// - the motion-app.css showcase and its test page
+// Frames 2 and 4 use captures of the real app: run capture-app.mjs first when the app's pages change.
 // Run: node build.mjs && node render.mjs
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { URL } from 'node:url';
 import { land } from '../pine-v4/land.mjs';
-import { clip, ico, live, scene, tick } from '../pine-v4/parts.mjs';
-import { icon, pineFlat } from '../pine-v4/pine.mjs';
+import { scene, tick } from '../pine-v4/parts.mjs';
+import { icon } from '../pine-v4/pine.mjs';
 
 const out = new URL('./html/', import.meta.url);
 mkdirSync(out, { recursive: true });
@@ -41,84 +41,52 @@ const page = (name, title, body, { includeMockupApp = true, extraCss = [] } = {}
   );
 };
 
-// Reusable pieces (zero inline style attributes; pure class-based CSP compliance)
 const btn = (label, cls = '') => `<span class="btn ${cls}"><span>${label}</span></span>`;
-const pill = (label, kind = '') => `<span class="pill">${tick(kind)}${label}</span>`;
-const bigPill = (label, cls = '') => `<div class="${cls}"><span class="big-pill">${tick()}${label}</span></div>`;
-
-const GAP = '<div class="hatch">1:40 to 1:55</div>';
-
-const clipsPhone = (pc = false) => {
-  const pills = pc ? `${pill('This PC')}${pill('Google Drive')}` : pill('Google Drive');
-  const cards = [
-    clip(photo('driveCar'), 'Driveway', '2:16', 'busy'),
-    clip(parcel(), 'Front Door', '2:14'),
-    clip(GAP, 'Garage', '1:40', 'gap'),
-    clip(photo('patio'), 'Backyard', '12:38'),
-    clip(photo('driveCar'), 'Driveway', '11:52'),
-    clip(photo('lawn'), 'Backyard', '10:07'),
-  ].join('');
-  return `<div class="ph"><div class="top ph-top">${land({ w: 390, h: 324, moon: [336, 124, 40], horizon: 262, grovesize: 38, tree: { x: 286, y: 300, scale: 0.88 } })}
-<div class="ph-head"><div class="brand ph-brand-ico">${icon()}<span class="word ph-word">Everkeep</span></div><p class="num ph-num">11,418</p><p class="num ph-what">clips kept</p></div>
-<div class="pills ph-pills">${live('Saving')}<div class="pills">${pills}</div></div></div>
-<div class="pad ph-pad" data-scroll><h2 class="ph-h2">Today</h2><div class="ph-grid">${cards}</div></div>
-<div class="tabs ph-tab-ico"><span class="on">${ico('clips')}Clips</span><span>${ico('incidents')}Incidents</span><span>${ico('settings')}Settings</span></div></div>`;
-};
-
-// Note: clipsPhone above uses layout inline styles inside the mockup phone chrome;
-// for the strict-CSP motion-app-test.html we keep ZERO inline styles anywhere.
 const F = (i, options) => land({ w: 1024, h: 1024, from: i * 1024, horizon: 850, grovesize: 110, ...options });
 
-// =========================================================================
-// 1. VARIANT A — Ownership / 180-Day Loss-Aversion Lead (Drive-only default)
-// =========================================================================
-const variantA = {
-  'variant-a-1-outlives-180': `<div class="fr">${F(0, { moon: [864, 178, 114], horizon: 930, glow: [704, 560] })}
-    <h1 class="h-lg">Keep past<br>180 days.</h1>
-    <div class="age-card old-faded">${photo('driveCar')}<p class="age-lbl">30 days old</p></div>
-    <div class="age-card kept-lit">${parcel()}<p class="age-lbl"><span>245 days old</span></p></div>
-    <i class="cut-line"></i><i class="rail-muted"></i><i class="rail-live"></i>
-    <span class="pine-seal">${pineFlat()}</span>
-    <p class="rail-label-left">180-day limit</p>
-    <p class="rail-label-right">Still yours</p>
-  </div>`,
+// ---- Real app captures, made by capture-app.mjs. `cut` shows one region of a page. ----
+const shot = (name, cls = '') => `<div class="device shot ${cls}" data-scroll><img src="../captures/${name}.png" alt=""></div>`;
+const cut = (name, cls) => `<div class="cutout ${cls}"><img src="../captures/${name}.png" alt=""></div>`;
 
-  'variant-a-2-saves-drive': `<div class="fr ink">${F(1, { sky: 'day', horizon: 900, trees: [{ x: 112, y: 1000, scale: 1.3 }, { x: 912, y: 1000, scale: 1.3 }] })}
-    <h1 class="h-center">Saves itself.</h1>
-    <div class="device phone-stage" data-scroll>${clipsPhone(false)}</div>
-    ${bigPill('Google Drive', 'pill-drive-solo')}
-  </div>`,
+// ---- Real file names from the same run: Everkeep/<camera>/<date>/<time> Motion.mp4 ----
+const files = JSON.parse(readFileSync(new URL('./captures/drive-files.json', import.meta.url), 'utf8'))
+  .map((path) => path.split('/')).map(([, camera, date, name]) => ({ camera, date, name })).slice(1).reverse();
+const fileTile = (cls = '') => `<span class="file-tile ${cls}"><svg viewBox="0 0 80 96" aria-hidden="true"><path class="sheet-of" d="M10 0h42l28 28v58a10 10 0 0 1-10 10H10A10 10 0 0 1 0 86V10A10 10 0 0 1 10 0z"/><path class="fold" d="M52 0l28 28H60a8 8 0 0 1-8-8z"/><path class="tri" d="M30 34v28l24-14z"/></svg><b>MP4</b></span>`;
+const fileRows = (where) => `<div class="mp4-stack">${files.map((file, i) => `<div class="mp4-row${i === 0 ? ' lit' : ''}">${fileTile()}<div class="mp4-info"><p class="mp4-name">${file.name}</p><p class="mp4-meta">${where(file)}</p></div></div>`).join('')}</div>`;
 
-  'variant-a-3-plain-mp4': `<div class="fr">${F(2, { moon: [880, 152, 92], horizon: 910, tree: { x: 868, y: 996, scale: 1.9 } })}
+const sky = { sky: 'day', horizon: 900, trees: [{ x: 112, y: 1000, scale: 1.3 }, { x: 912, y: 1000, scale: 1.3 }] };
+
+// =========================================================================
+// 1. THE LISTING SET, in store order (Drive-only, DEC-005). Frame 1 is also the main image.
+//    No sample camera pictures: a real clip carries Ring's watermark, and these have none.
+// =========================================================================
+const listing = {
+  '1-plain-mp4': `<div class="fr">${F(0, { moon: [922, 112, 66], horizon: 900 })}
     <h1 class="h-lg">Plain MP4s.<br>Yours to keep.</h1>
-    <div class="mp4-stack">
-      <div class="mp4-row lit"><div class="mp4-thumb">${parcel()}</div><div class="mp4-info"><p class="mp4-name">14-14-00 Motion.mp4</p><p class="mp4-meta">Front Door / 2027-11-10 · 8.4 MB</p></div><span class="mp4-ext">MP4</span></div>
-      <div class="mp4-row"><div class="mp4-thumb">${photo('driveCar')}</div><div class="mp4-info"><p class="mp4-name">14-18-00 Motion.mp4</p><p class="mp4-meta">Driveway / 2027-11-10 · 11.2 MB</p></div><span class="mp4-ext">MP4</span></div>
-      <div class="mp4-row"><div class="mp4-thumb">${photo('patio')}</div><div class="mp4-info"><p class="mp4-name">12-38-00 Motion.mp4</p><p class="mp4-meta">Backyard / 2027-11-10 · 6.7 MB</p></div><span class="mp4-ext">MP4</span></div>
-    </div>
-    <div class="mp4-path-pill">${tick()}Google Drive / Everkeep</div>
+    ${fileRows(({ camera, date }) => `${camera} / ${date}`)}
+    <div class="where">${tick()}Google Drive / Everkeep</div>
   </div>`,
 
-  'variant-a-4-whole-case': `<div class="fr">${F(3, { sky: 'dawn', moon: [908, 128, 74], horizon: 850, trees: [{ x: 110, y: 1000, scale: 1.25 }, { x: 914, y: 1000, scale: 1.25 }] })}
+  '2-saves-itself': `<div class="fr ink">${F(1, sky)}
+    <h1 class="h-center">Saves itself.</h1>
+    ${shot('clips-top', 'at-left')}${shot('clips-list', 'at-right')}
+  </div>`,
+
+  '3-past-180-days': `<div class="fr">${F(2, { moon: [884, 150, 92], horizon: 880, tree: { x: 868, y: 772, scale: 1.7 }, glow: [720, 640] })}
+    <h1 class="h-lg">Keep past<br>180 days.</h1>
+    <div class="rail"><i class="rail-before"></i><i class="rail-after"></i><i class="rail-line"></i></div>
+    <div class="rail-files">${fileTile('at-1')}${fileTile('at-2')}${fileTile('at-3')}</div>
+    <p class="rail-day">180 days</p>
+    <p class="rail-sub">In your own Google Drive.</p>
+  </div>`,
+
+  '4-whole-case': `<div class="fr ink">${F(3, sky)}
     <h1 class="h-lg">One tap.<br>Whole case.</h1>
-    <div class="case-cards">
-      <div class="case-mini-clip">${parcel()}<div class="cap"><b>Front Door</b><span class="when">1:52 PM</span></div></div>
-      <div class="case-mini-gap"><span class="gap-tag">1:40 – 1:55</span><b>Garage offline</b></div>
-    </div>
-    <div class="case-pdf-card">
-      <div class="case-pdf-top"><b>Clear record</b><span class="case-pdf-badge">PDF + ZIP</span></div>
-      <div class="case-pdf-lines">
-        <div class="case-pdf-line"><b>Clips</b><span>4 plain MP4s</span></div>
-        <div class="case-pdf-line"><b>Cameras</b><span>3 synced</span></div>
-        <div class="case-pdf-line"><b>Offline gap</b><span>15 min noted</span></div>
-        <div class="case-pdf-line"><b>File check</b><span>SHA-256</span></div>
-      </div>
-      <div class="case-pdf-hash">sha256: 9f4c…e21a</div>
-    </div>
-    <div class="case-cta"><div class="case-cta-zoom">${btn(`${ico('down')}Download case bundle`, 'gold')}</div></div>
+    ${cut('incident-top', 'case-top')}${cut('incident-top', 'case-lanes')}
+    <p class="case-facts">4 clips<br>3 cameras<br>1 download</p>
   </div>`,
 
-  'variant-a-5-price': `<div class="fr">${F(4, { moon: [872, 508, 136], tree: { x: 740, y: 980, scale: 2.6 }, trees: [{ x: 390, y: 950, scale: 0.95 }, { x: 160, y: 972, scale: 1.25 }] })}
+  '5-price': `<div class="fr">${F(4, { moon: [872, 508, 136], tree: { x: 740, y: 980, scale: 2.6 }, trees: [{ x: 390, y: 950, scale: 0.95 }, { x: 160, y: 972, scale: 1.25 }] })}
     <h1 class="h-price">$2.99</h1>
     <p class="price-sub">per camera,<br>per month</p>
     <p class="price-keep">Cancel any time.<br>Keep your files.</p>
@@ -126,103 +94,54 @@ const variantA = {
 };
 
 // =========================================================================
-// 2. VARIANT B — Plain MP4 + Incident Clear-Record Lead (Drive-only default)
-// =========================================================================
-const variantB = {
-  'variant-b-1-plain-mp4-lead': `<div class="fr">${F(0, { moon: [864, 494, 138], tree: { x: 736, y: 984, scale: 2.55 } })}
-    <h1 class="h-lg">Plain MP4s.<br>Yours to keep.</h1>
-    <div class="mp4-hero-clip">${parcel()}<div class="mp4-cap"><b>Front Door</b><span class="mp4-badge">.MP4</span></div></div>
-    <div class="mp4-path-pill">${tick()}Saved in Google Drive</div>
-  </div>`,
-
-  'variant-b-2-clear-record': variantA['variant-a-4-whole-case'],
-
-  'variant-b-3-outlives-180': `<div class="fr">${F(2, { moon: [872, 174, 108], horizon: 930, glow: [700, 560] })}
-    <h1 class="h-lg">Outlives<br>180 days.</h1>
-    <div class="hero-stat-card"><p class="hero-stat-num">3,026</p><p class="hero-stat-lbl">clips past<br>180 days</p></div>
-    <div class="age-card kept-lit">${parcel()}<p class="age-lbl"><span>245 days old</span>${tick()}</p></div>
-    <p class="rail-label-right">Still in Drive</p>
-  </div>`,
-
-  'variant-b-4-saves-drive': `<div class="fr ink">${F(1, { sky: 'day', horizon: 900, trees: [{ x: 112, y: 1000, scale: 1.3 }, { x: 912, y: 1000, scale: 1.3 }] })}
-    <h1 class="h-center">Auto-saved.</h1>
-    <div class="device phone-stage" data-scroll>${clipsPhone(false)}</div>
-    ${bigPill('Google Drive', 'pill-drive-solo')}
-  </div>`,
-
-  'variant-b-5-price': variantA['variant-a-5-price'],
-};
-
-// =========================================================================
-// 3. PC / NAS SWAP FRAMES (Gated behind Ring Q#1 written approval, DEC-005)
+// 2. PC / NAS SWAP FRAMES (do not submit before Ring's written approval, Question #1, DEC-005)
 // =========================================================================
 const swapPcNas = {
-  'swap-pc-nas-saves': `<div class="fr ink">${F(1, { sky: 'day', horizon: 900, trees: [{ x: 112, y: 1000, scale: 1.3 }, { x: 912, y: 1000, scale: 1.3 }] })}
-    <h1 class="h-center">PC, NAS &amp; Drive.</h1>
-    <div class="device phone-stage" data-scroll>${clipsPhone(true)}</div>
-    ${bigPill('PC / NAS', 'pill-pc-left')}
-    ${bigPill('Google Drive', 'pill-drive-right')}
+  'swap-1-pc-nas-plain-mp4': `<div class="fr">${F(0, { moon: [922, 112, 66], horizon: 900 })}
+    <h1 class="h-lg">On your own<br>PC or NAS.</h1>
+    ${fileRows(({ camera, date }) => `${camera} \\ ${date}`)}
+    <div class="where">${tick()}D:\\Everkeep</div>
   </div>`,
 
-  'swap-pc-nas-plain-mp4': `<div class="fr">${F(2, { moon: [880, 152, 92], horizon: 910, tree: { x: 868, y: 996, scale: 1.9 } })}
-    <h1 class="h-lg">On your own<br>PC or NAS.</h1>
-    <div class="mp4-stack">
-      <div class="mp4-row lit"><div class="mp4-thumb">${parcel()}</div><div class="mp4-info"><p class="mp4-name">14-14-00 Motion.mp4</p><p class="mp4-meta">D:\\Everkeep\\Front Door · PC + Google Drive</p></div><span class="mp4-ext">MP4</span></div>
-      <div class="mp4-row"><div class="mp4-thumb">${photo('driveCar')}</div><div class="mp4-info"><p class="mp4-name">14-18-00 Motion.mp4</p><p class="mp4-meta">D:\\Everkeep\\Driveway · PC + Google Drive</p></div><span class="mp4-ext">MP4</span></div>
-      <div class="mp4-row"><div class="mp4-thumb">${photo('patio')}</div><div class="mp4-info"><p class="mp4-name">12-38-00 Motion.mp4</p><p class="mp4-meta">D:\\Everkeep\\Backyard · PC + Google Drive</p></div><span class="mp4-ext">MP4</span></div>
-    </div>
-    <div class="mp4-path-pill">${tick()}This PC / NAS + Drive</div>
+  'swap-2-pc-nas-saves': `<div class="fr ink">${F(1, sky)}
+    <h1 class="h-center">PC, NAS &amp; Drive.</h1>
+    ${shot('clips-pc-top', 'at-left')}${shot('clips-pc-list', 'at-right')}
   </div>`,
 };
 
-for (const [name, body] of Object.entries({ ...variantA, ...variantB, ...swapPcNas })) {
-  page(name, name, body);
-}
+for (const [name, body] of Object.entries({ ...listing, ...swapPcNas })) page(name, name, body);
 
-// Contact sheets for Variant A, Variant B, and PC/NAS Swaps
-const contactSheet = (title, badge, badgeCls, entries) => `<div class="sheet-5up">
-  <div class="board-head"><div><h1>${title}</h1><p>1024 × 1024 PNGs · Under 2 MB each · Pine v4 Aurora · Zero caveat walls · Zero gamification</p></div><span class="badge-pill ${badgeCls}">${badge}</span></div>
-  <div class="sheet-5up-row">${entries.map(([lbl, sub, html]) => `<div class="sheet-frame-col"><div class="sheet-frame-lbl"><b>${lbl}</b><span>${sub}</span></div><div class="sheet-frame-box">${html}</div></div>`).join('')}</div>
+const contactSheet = (title, sub, badge, badgeCls, entries) => `<div class="sheet-5up">
+  <div class="board-head"><div><h1>${title}</h1><p>${sub}</p></div><span class="badge-pill ${badgeCls}">${badge}</span></div>
+  <div class="sheet-5up-row">${entries.map(([label, status, html]) => `<div class="sheet-frame-col"><div class="sheet-frame-lbl"><b>${label}</b><span class="${status.startsWith('Do not') ? 'hold' : ''}">${status}</span></div><div class="sheet-frame-box">${html}</div></div>`).join('')}</div>
 </div>`;
 
-page('variant-a-sheet', 'Variant A — 180-Day Ownership Lead', contactSheet(
-  'Listing Pack v2 — Variant A (180-Day Ownership Lead)',
-  'Drive-Only Default (DEC-005)',
-  '',
+const RECAPTURE = 'Do not submit yet: capture again after PR #24';
+page('listing-sheet', 'Listing set', contactSheet(
+  'Appstore listing set, in store order',
+  'Frame 1 is also the main image. Frames 2 and 4 are captures of the real app with sample data.',
+  'Google Drive only', '',
   [
-    ['Frame 1 · Loss aversion', 'Keep clips past 180 days', variantA['variant-a-1-outlives-180']],
-    ['Frame 2 · Automatic', 'Saves itself to Drive', variantA['variant-a-2-saves-drive']],
-    ['Frame 3 · No lock-in', 'Plain MP4s, yours', variantA['variant-a-3-plain-mp4']],
-    ['Frame 4 · Differentiation', 'One tap, whole case', variantA['variant-a-4-whole-case']],
-    ['Frame 5 · Clear price', '$2.99 / cam / mo', variantA['variant-a-5-price']],
+    ['1', 'Ready for review', listing['1-plain-mp4']],
+    ['2', RECAPTURE, listing['2-saves-itself']],
+    ['3', 'Ready for review', listing['3-past-180-days']],
+    ['4', RECAPTURE, listing['4-whole-case']],
+    ['5', 'Ready for review', listing['5-price']],
   ],
 ));
 
-page('variant-b-sheet', 'Variant B — Plain MP4 + Clear Record Lead', contactSheet(
-  'Listing Pack v2 — Variant B (Plain MP4 + Clear-Record Lead)',
-  'Drive-Only Default (DEC-005)',
-  '',
+page('swap-sheet', 'PC and NAS swap frames', contactSheet(
+  'PC and NAS swap frames',
+  'For frames 1 and 2, only if Ring approves the PC and NAS program in writing.',
+  'Do not submit', 'gated',
   [
-    ['Frame 1 · File ownership', 'Plain MP4s, yours', variantB['variant-b-1-plain-mp4-lead']],
-    ['Frame 2 · Clear record', 'One tap, whole case', variantB['variant-b-2-clear-record']],
-    ['Frame 3 · Past 180 days', '3,026 clips past limit', variantB['variant-b-3-outlives-180']],
-    ['Frame 4 · Auto-saved', 'Live Google Drive', variantB['variant-b-4-saves-drive']],
-    ['Frame 5 · Clear price', '$2.99 / cam / mo', variantB['variant-b-5-price']],
-  ],
-));
-
-page('swap-pc-nas-sheet', 'PC / NAS Swap Frames (Gated)', contactSheet(
-  'PC / NAS Swap Frames — Ready for Ring Q#1 Written Approval',
-  'GATED: Off by default (COMPANION_ENABLED=false)',
-  'gated',
-  [
-    ['Swap for Frame 2 / 4', 'PC, NAS & Drive pills', swapPcNas['swap-pc-nas-saves']],
-    ['Swap for Frame 3 / 1', 'Local folder D:\\Everkeep + Drive', swapPcNas['swap-pc-nas-plain-mp4']],
+    ['Swap for 1', 'Do not submit', swapPcNas['swap-1-pc-nas-plain-mp4']],
+    ['Swap for 2', 'Do not submit', swapPcNas['swap-2-pc-nas-saves']],
   ],
 ));
 
 // =========================================================================
-// 4. STORE GRID LEGIBILITY PROOF (54px icon, 160px mobile grid, 320px detail)
+// 3. STORE GRID ILLUSTRATION (54px icon, 160px mobile grid, 320px detail). Drawn by us, not a test result.
 // =========================================================================
 const compIconSvg = {
   cloud: '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.3 4.4 4.4 0 0 0 7 18z"/></svg>',
@@ -231,59 +150,59 @@ const compIconSvg = {
 };
 
 const browseCards = () => `
-  <div class="store-card ours"><div class="store-icon-54">${icon()}</div><div class="store-card-txt"><b>Everkeep</b><small>Keep camera clips past 180 days as plain MP4 files.</small><p class="store-card-price">$2.99 / month / device</p></div></div>
-  <div class="store-card"><div class="comp-icon c1">${compIconSvg.cloud}</div><div class="store-card-txt"><b>Competitor A (generic blue cloud)</b><small>Cloud camera clip storage &amp; web portal.</small><p class="store-card-price">$2.99 / month / device</p></div></div>
-  <div class="store-card"><div class="comp-icon c2">${compIconSvg.cam}</div><div class="store-card-txt"><b>Competitor B (flat grey camera)</b><small>Archive motion clips to cloud vault.</small><p class="store-card-price">$1.99 / month / device</p></div></div>
-  <div class="store-card"><div class="comp-icon c3">${compIconSvg.grid}</div><div class="store-card-txt"><b>Competitor C (multi-icon grid)</b><small>Multi-provider cloud sync utility.</small><p class="store-card-price">$2.99 / month / device</p></div></div>
+  <div class="store-card ours"><div class="store-icon-54">${icon()}</div><div class="store-card-txt"><b>Everkeep</b><small>Keep camera clips past 180 days as plain MP4 files in your own Google Drive.</small><p class="store-card-price">$2.99 / month / device</p></div></div>
+  <div class="store-card"><div class="comp-icon c1">${compIconSvg.cloud}</div><div class="store-card-txt"><b>Example app A</b><small>Cloud camera clip storage &amp; web portal.</small><p class="store-card-price">$2.99 / month / device</p></div></div>
+  <div class="store-card"><div class="comp-icon c2">${compIconSvg.cam}</div><div class="store-card-txt"><b>Example app B</b><small>Archive motion clips to cloud vault.</small><p class="store-card-price">$1.99 / month / device</p></div></div>
+  <div class="store-card"><div class="comp-icon c3">${compIconSvg.grid}</div><div class="store-card-txt"><b>Example app C</b><small>Multi-provider cloud sync utility.</small><p class="store-card-price">$2.99 / month / device</p></div></div>
 `;
 
 const laptopSilhouette = `<svg class="comp-laptop-svg" viewBox="0 0 136 84" aria-hidden="true"><rect x="16" y="6" width="104" height="62" rx="5" fill="#0d172c" stroke="#7c96cc" stroke-width="2"/><rect x="24" y="14" width="42" height="24" rx="2" fill="#2c4982"/><rect x="70" y="14" width="42" height="24" rx="2" fill="#2c4982"/><rect x="24" y="42" width="88" height="18" rx="2" fill="#1f3460"/><rect x="6" y="70" width="124" height="7" rx="3" fill="#9fb2d8"/></svg>`;
 
 const thumb160 = (html, lbl, sub, ours = true) => `<div class="thumb-160-wrap"><div class="thumb-160-box ${ours ? 'ours-ring' : ''}"><div class="thumb-160-inner">${html}</div></div><p class="thumb-lbl">${lbl}</p><p class="thumb-sub">${sub}</p></div>`;
 
-const legibilityBody = `<div class="board-wrap">
+const storeGridBody = `<div class="board-wrap">
   <div class="board-head">
-    <div><h1>Store Grid Legibility Proof (54px · 160px · 320px)</h1><p>Verifying instant silhouette pop and 3-word headline readability at real Ring Appstore sizes next to anonymized competitor silhouettes</p></div>
-    <span class="badge-pill">Pine v4 Aurora · Drive-Only Default</span>
+    <div><h1>Store grid illustration (54 px, 160 px, 320 px)</h1><p>Our frames at the sizes the Ring Appstore uses, next to made-up neighbours. An illustration, not a test with people and not a store capture.</p></div>
+    <span class="badge-pill">Illustration</span>
   </div>
 
-  <section class="legibility-sec">
-    <h2>1. Browse Catalog Cards — 54 px App Icon (Light &amp; Dark Surfaces)</h2>
-    <p>Ring browse cards display the app icon (not screenshots). Deep evergreen + crisp white moon + aurora creates immediate figure-ground separation.</p>
+  <section class="grid-sec">
+    <h2>1. Browse cards: 54 px icon, light and dark</h2>
+    <p>Browse cards show the icon and text, not the frames.</p>
     <div class="browse-pair">
       <div class="browse-surface light">${browseCards()}</div>
       <div class="browse-surface dark">${browseCards()}</div>
     </div>
   </section>
 
-  <section class="legibility-sec">
-    <h2>2. Mobile Appstore Grid — Exact 160 × 160 px Thumbnails</h2>
-    <p>Everkeep's 132 px+ headlines read effortlessly at 160 px wide, while typical competitor laptop mockups, bullet walls, and logo grids collapse into grey noise.</p>
+  <section class="grid-sec">
+    <h2>2. Frames at 160 × 160 px</h2>
+    <p>At this size only the headline can be read, so each headline has to work alone. The three on the right are common layouts we drew ourselves, not real apps.</p>
     <div class="grid-160-row">
-      ${thumb160(variantA['variant-a-1-outlives-180'], 'Everkeep · Var A #1', '180-day loss aversion')}
-      ${thumb160(variantB['variant-b-1-plain-mp4-lead'], 'Everkeep · Var B #1', 'Plain MP4 ownership')}
-      ${thumb160(variantA['variant-a-2-saves-drive'], 'Everkeep · Auto #2', 'Saves itself to Drive')}
-      ${thumb160(variantA['variant-a-4-whole-case'], 'Everkeep · Case #4', 'One tap · Clear record')}
-      ${thumb160(variantA['variant-a-5-price'], 'Everkeep · Price #5', '$2.99 clean anchor')}
-      <div class="thumb-160-wrap"><div class="thumb-160-box"><div class="comp-frame laptop"><p class="comp-tiny-h">Access All Your Video Clips From Any Web Browser Anytime</p>${laptopSilhouette}<p class="comp-tiny-p">Unlimited cloud retention · Searchable timeline · Fast exports</p></div></div><p class="thumb-lbl">Silhouette A</p><p class="thumb-sub">Laptop mockup + small headline</p></div>
-      <div class="thumb-160-wrap"><div class="thumb-160-box"><div class="comp-frame bullets"><p class="comp-tiny-h">Automatic Multi-Cloud Video Backup Solution</p><p class="comp-tiny-p">• Connects in minutes with secure OAuth<br>• Supports multiple cameras per location<br>• Export clips directly from your dashboard<br>• Compatible with major storage providers<br>• Cancel your monthly plan whenever you want</p><p class="comp-tiny-p">Terms and storage limits apply.</p></div></div><p class="thumb-lbl">Silhouette B</p><p class="thumb-sub">Dense bullet wall</p></div>
-      <div class="thumb-160-wrap"><div class="thumb-160-box"><div class="comp-frame logos"><p class="comp-tiny-h">Sync to Your Favorite Cloud Services</p><div class="comp-logo-grid"><span class="comp-logo-tile"></span><span class="comp-logo-tile"></span><span class="comp-logo-tile"></span><span class="comp-logo-tile"></span><span class="comp-logo-tile"></span><span class="comp-logo-tile"></span></div><p class="comp-tiny-p">Drive · Dropbox · OneDrive · S3 · NAS · Local</p></div></div><p class="thumb-lbl">Silhouette C</p><p class="thumb-sub">Generic provider logo grid</p></div>
+      ${thumb160(listing['1-plain-mp4'], 'Everkeep 1', 'Also the main image')}
+      ${thumb160(listing['2-saves-itself'], 'Everkeep 2', 'Real Clips page')}
+      ${thumb160(listing['3-past-180-days'], 'Everkeep 3', 'Past 180 days')}
+      ${thumb160(listing['4-whole-case'], 'Everkeep 4', 'Real incident page')}
+      ${thumb160(listing['5-price'], 'Everkeep 5', 'Price')}
+      <div class="thumb-160-wrap"><div class="thumb-160-box"><div class="comp-frame laptop"><p class="comp-tiny-h">Access All Your Video Clips From Any Web Browser Anytime</p>${laptopSilhouette}<p class="comp-tiny-p">Unlimited cloud retention · Searchable timeline · Fast exports</p></div></div><p class="thumb-lbl">Drawn example A</p><p class="thumb-sub">Laptop picture, small headline</p></div>
+      <div class="thumb-160-wrap"><div class="thumb-160-box"><div class="comp-frame bullets"><p class="comp-tiny-h">Automatic Multi-Cloud Video Backup Solution</p><p class="comp-tiny-p">• Connects in minutes with secure OAuth<br>• Supports multiple cameras per location<br>• Export clips directly from your dashboard<br>• Compatible with major storage providers<br>• Cancel your monthly plan whenever you want</p><p class="comp-tiny-p">Terms and storage limits apply.</p></div></div><p class="thumb-lbl">Drawn example B</p><p class="thumb-sub">List of points</p></div>
+      <div class="thumb-160-wrap"><div class="thumb-160-box"><div class="comp-frame logos"><p class="comp-tiny-h">Sync to Your Favorite Cloud Services</p><div class="comp-logo-grid"><span class="comp-logo-tile"></span><span class="comp-logo-tile"></span><span class="comp-logo-tile"></span><span class="comp-logo-tile"></span><span class="comp-logo-tile"></span><span class="comp-logo-tile"></span></div><p class="comp-tiny-p">Drive · Dropbox · OneDrive · S3 · NAS · Local</p></div></div><p class="thumb-lbl">Drawn example C</p><p class="thumb-sub">Logo grid</p></div>
     </div>
   </section>
 
-  <section class="legibility-sec">
-    <h2>3. App Details Carousel — 320 × 320 px Strip (Variant A Recommended Default)</h2>
-    <p>Continuous forest ridge connects all five frames into one cohesive story at full Appstore detail size.</p>
+  <section class="grid-sec">
+    <h2>3. Frames at 320 × 320 px</h2>
+    <p>The five frames in store order.</p>
     <div class="grid-320-row">
-      ${Object.values(variantA).map((html) => `<div class="thumb-320-box"><div class="thumb-320-inner">${html}</div></div>`).join('')}
+      ${Object.values(listing).map((html) => `<div class="thumb-320-box"><div class="thumb-320-inner">${html}</div></div>`).join('')}
     </div>
   </section>
 </div>`;
 
-page('store-grid-legibility', 'Store Grid Legibility Proof', legibilityBody);
+page('store-grid-illustration', 'Store grid illustration', storeGridBody);
 
 // =========================================================================
-// 5. PRODUCTION MOTION-APP.CSS SHOWCASE & HEADLESS VERIFICATION HARNESS
+// 4. PRODUCTION MOTION-APP.CSS SHOWCASE & HEADLESS VERIFICATION HARNESS
 //    Loads the real production stylesheets directly from pine-v4-kit & pine-v4-templates on main.
 // =========================================================================
 const prodCss = [
@@ -336,11 +255,10 @@ const motionShowcaseBody = `<div class="motion-board">
 
     <section class="motion-card">
       <div class="motion-card-head"><h2>4. Case ZIP ready confirmation glow</h2><span class="motion-hook">[data-export-state="ready"]</span></div>
-      <p class="sub">Remains hidden while data-export-state="preparing". Fires once ONLY after the final ZIP byte and SHA-256 hash are confirmed.</p>
+      <p class="sub">Remains hidden while data-export-state="preparing". Fires once ONLY after the last ZIP byte and the file check are confirmed.</p>
       <div class="case-bar" data-export-state="ready"><div><b>Missing parcel · Clear record</b></div><span class="export-ready-badge">${tick()}Clear record ready</span></div>
       <div class="export-ready" data-export-state="ready">
         <div class="motion-card-head"><b>Missing_parcel_case.zip (31.4 MB)</b>${tick()}</div>
-        <div class="hash-box">SHA-256: 9f4c82b1d704e31a6c5e08f41b2a7d930e8a45c61f2b3c4d5e6f7a8b9c0de21a</div>
       </div>
     </section>
   </div>
@@ -352,7 +270,7 @@ page('motion-app-states', 'Production Micro-Interaction Pack', motionShowcaseBod
 const motionTestBody = `<main class="motion-test-shell">
   <section id="hero" class="hero motion-demo-hero">
     <div class="hero-art"><div class="aurora motion-demo-aurora"></div></div>
-    <h1>11,418 clips kept</h1>
+    <h1>153 clips kept</h1>
     <span class="pill live"><i class="beat"></i>Saving new clips</span>
   </section>
 
@@ -381,7 +299,7 @@ const motionTestBody = `<main class="motion-test-shell">
   <section class="motion-card">
     <div id="case-bar" class="case-bar" data-export-state="preparing"><b>Missing parcel</b><span id="ready-badge" class="export-ready-badge">Clear record ready</span></div>
     <div id="export-ready" class="export-ready" data-export-state="preparing"><b id="export-title">Missing_parcel_case.zip</b>${tick()}</div>
-    <button id="btn-primary" type="button" class="btn"><span>Download case</span></button>
+    <button id="btn-primary" type="button" class="btn"><span>Download case bundle (ZIP)</span></button>
   </section>
 </main>`;
 
