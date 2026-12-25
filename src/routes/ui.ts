@@ -38,11 +38,11 @@ export interface LiveStatus {
   copying: number;
   kept: number;
   driveStatus: 'none' | 'active' | 'needs_reconnect';
+  /** Clips are waiting because Google Drive has no room for them. */
+  driveFull: boolean;
   planActive: boolean;
   paidThrough?: number;
   pcPaired: number;
-  /** Changes whenever the words on an open Clips page would be out of date. */
-  version: string;
 }
 
 export async function readLiveStatus(
@@ -50,28 +50,20 @@ export async function readLiveStatus(
   accountIds: string[],
   now: number,
 ): Promise<LiveStatus> {
-  const status = await readStatus(deps, accountIds, now);
-  const { live, driveStatus, pcPaired, copying, kept } = status;
-  return { ...status, version: [live, driveStatus, pcPaired, copying, kept].join('.') };
-}
-
-async function readStatus(
-  deps: Pick<UiRouterDeps, 'stores' | 'drive' | 'pc'>,
-  accountIds: string[],
-  now: number,
-): Promise<Omit<LiveStatus, 'version'>> {
   if (accountIds.length === 0) {
     return {
       live: false,
       copying: 0,
       kept: 0,
       driveStatus: 'none',
+      driveFull: false,
       planActive: false,
       pcPaired: 0,
     };
   }
   const counts = await deps.stores.archive.counts(accountIds, now - 180 * DAY_MS);
   let driveStatus: LiveStatus['driveStatus'] = 'none';
+  let driveFull = false;
   let planActive = false;
   let paidThrough: number | undefined;
   let pcPaired = 0;
@@ -79,8 +71,13 @@ async function readStatus(
   for (const accountId of accountIds) {
     if (deps.drive) {
       const st = await deps.drive.status(accountId);
-      if (st === 'active') driveStatus = 'active';
-      else if (st === 'needs_reconnect' && driveStatus !== 'active') driveStatus = 'needs_reconnect';
+      if (st === 'active') {
+        driveStatus = 'active';
+        // They wait for up to a day, so an older one is not about now.
+        driveFull ||= await deps.stores.clips.waitingForSpace(accountId, now - 3 * DAY_MS);
+      } else if (st === 'needs_reconnect' && driveStatus !== 'active') {
+        driveStatus = 'needs_reconnect';
+      }
     }
     const billing = await deps.stores.billing.get(accountId);
     if (billing) {
@@ -98,12 +95,13 @@ async function readStatus(
     }
   }
 
-  const hasDestination = driveStatus === 'active' || (deps.pc && pcPaired > 0);
+  const hasDestination = (driveStatus === 'active' && !driveFull) || (deps.pc && pcPaired > 0);
   return {
     live: planActive && hasDestination,
     copying: counts.copying,
     kept: counts.kept,
     driveStatus,
+    driveFull,
     planActive,
     paidThrough,
     pcPaired,
@@ -186,11 +184,13 @@ export function uiRouter(deps: UiRouterDeps): Router {
     }
 
     const driveRow =
-      status.driveStatus === 'active'
-        ? `<li><span class="tick" aria-hidden="true">✓</span><div class="grow"><strong>Google Drive</strong><div class="sub">Connected · Saving plain MP4s to Everkeep folder</div></div><a href="/ring/linked">Manage</a></li>`
-        : status.driveStatus === 'needs_reconnect'
-          ? `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow"><strong>Google Drive</strong><div class="bad">Signed out · Reconnect today to save waiting clips</div></div><a class="btn gold sm" href="/ring/linked"><span>Reconnect</span></a></li>`
-          : `<li><span class="tick muted" aria-hidden="true">·</span><div class="grow"><strong>Google Drive</strong><div class="sub">Not connected yet</div></div><a class="btn sm" href="/ring/linked"><span>Connect Google Drive</span></a></li>`;
+      status.driveStatus === 'active' && status.driveFull
+        ? `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow"><strong>Google Drive</strong><div class="bad">Full · Free up space today to save waiting clips</div></div><a href="/ring/linked">Manage</a></li>`
+        : status.driveStatus === 'active'
+          ? `<li><span class="tick" aria-hidden="true">✓</span><div class="grow"><strong>Google Drive</strong><div class="sub">Connected · Saving plain MP4s to Everkeep folder</div></div><a href="/ring/linked">Manage</a></li>`
+          : status.driveStatus === 'needs_reconnect'
+            ? `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow"><strong>Google Drive</strong><div class="bad">Signed out · Reconnect today to save waiting clips</div></div><a class="btn gold sm" href="/ring/linked"><span>Reconnect</span></a></li>`
+            : `<li><span class="tick muted" aria-hidden="true">·</span><div class="grow"><strong>Google Drive</strong><div class="sub">Not connected yet</div></div><a class="btn sm" href="/ring/linked"><span>Connect Google Drive</span></a></li>`;
 
     const pcRow = pc
       ? `<li><span class="tick ${status.pcPaired > 0 ? '' : 'muted'}" aria-hidden="true">${status.pcPaired > 0 ? '✓' : '·'}</span><div class="grow"><strong>PC or NAS</strong><div class="sub">${status.pcPaired > 0 ? `${status.pcPaired} connected` : 'Not connected yet'}</div></div><a href="/ring/linked">Manage</a></li>`

@@ -56,6 +56,12 @@ describe('Pine v4 Aurora static assets and strict CSP', () => {
     expect(css.headers['content-type']).toContain('text/css');
     expect(css.text).toContain('--pine-950');
 
+    // Status words and camera names wrap on a small phone instead of leaving their card.
+    for (const rule of ['.pill', '.btn', '.btn > span', '.btn.sm > span']) {
+      const body = css.text.split(`\n${rule} {`)[1]!.split('}')[0]!;
+      expect(body, rule).not.toMatch(/white-space: nowrap|[^-]height:/);
+    }
+
     const motion = await request(context.app).get('/assets/motion.css').expect(200);
     expect(motion.text).toContain('prefers-reduced-motion: reduce');
     expect(motion.text).toContain('.is-live');
@@ -356,17 +362,19 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     let cookie = context.cookie;
     let tick = async () => {};
     const reload = vi.fn();
-    const requests: string[] = [];
+    const answers: number[] = [];
     const page = {
       setInterval: (poll: () => Promise<void>) => (tick = poll),
       location: { href: `${ORIGIN}/clips`, reload },
       localStorage: window.localStorage,
     };
-    const fetch = async (url: string) => {
-      const { pathname } = new URL(url, ORIGIN);
-      requests.push(pathname);
-      const res = await request(context.app).get(pathname).set('Cookie', cookie);
-      return new Response(res.text, { status: res.status });
+    const fetch = async (url: string, { headers = {} }: { headers?: Record<string, string> }) => {
+      const { pathname, search } = new URL(url, ORIGIN);
+      const res = await request(context.app)
+        .get(pathname + search)
+        .set({ ...headers, Cookie: cookie });
+      answers.push(res.status);
+      return new Response(res.status === 204 ? null : res.text, { status: res.status });
     };
     const script = readFileSync(new URL('../assets/ui/app.js', import.meta.url), 'utf8');
     new Function('window', 'document', 'fetch', 'DOMParser', 'HTMLElement', 'HTMLAnchorElement', script)(
@@ -380,13 +388,28 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const hero = () => document.querySelector('[data-live-poll]')!;
     return {
       document,
-      requests,
+      answers,
       reload,
       check: () => tick(),
       signOut: () => (cookie = ''),
       glows: () => hero().classList.contains('is-live'),
       state: () => hero().getAttribute('data-state'),
       words: () => hero().querySelector('.pills')!.textContent,
+      list: () => document.querySelector('[data-live-list]')!.textContent,
+      offer: () => {
+        const offer = document.querySelector('[data-live-offer]')!;
+        return offer.hasAttribute('hidden') ? '' : offer.textContent;
+      },
+      /** What a page opened just now says in the same places. */
+      async matchesReload() {
+        const now = new Window({ url: `${ORIGIN}/clips` });
+        now.document.write(await read(context, '/clips'));
+        for (const part of ['[data-live-poll]', '[data-live-offer]', '[data-live-list]']) {
+          expect(document.querySelector(part)!.outerHTML).toBe(
+            now.document.querySelector(part)!.outerHTML,
+          );
+        }
+      },
     };
   }
 
@@ -446,11 +469,125 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const tab = await openClips(context);
     await tab.check();
     await tab.check();
-    expect(tab.requests).toEqual(['/api/status', '/api/status']);
+    expect(tab.answers).toEqual([204, 204]);
     expect(tab.reload).not.toHaveBeenCalled();
     tab.signOut();
     await tab.check();
     expect(tab.reload).toHaveBeenCalledOnce();
+  });
+
+  it('says that Google Drive is full when only the reason for waiting changes', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    await addClip(context, 'w1', 'waiting');
+    const tab = await openClips(context);
+    expect(tab.list()).toContain('Copying');
+    expect(tab.glows()).toBe(true);
+
+    const clip = (await context.stores.clips.get('w1'))!;
+    await context.stores.clips.update({ ...clip, reason: 'storage_full' });
+    await tab.check();
+    expect(tab.list()).toContain('Waiting: Google Drive is full');
+    expect(tab.list()).not.toContain('Copying');
+    expect(tab.words()).toContain('Google Drive is full · Free up space today');
+    expect(tab.words()).not.toContain('Copying new clip');
+    expect(tab.glows()).toBe(false);
+    expect(await read(context, '/settings')).toContain('Full · Free up space today');
+    await tab.matchesReload();
+
+    // Space again: it copies again.
+    await context.stores.clips.update({ ...clip, reason: undefined });
+    await tab.check();
+    expect(tab.list()).toContain('Copying');
+    expect(tab.glows()).toBe(true);
+    await tab.matchesReload();
+  });
+
+  it('notices every change that a reload would show, and nothing else', async () => {
+    const context = await linked(true);
+    await connectDrive(context);
+    await addClip(context, 'w1', 'waiting');
+    await addClip(context, 'n1', 'not_saved');
+    const tab = await openClips(context);
+    const change = async (id: string, change: object) =>
+      context.stores.clips.update({ ...(await context.stores.clips.get(id))!, ...change });
+    const cameras = async (change: object) => {
+      const list = await context.stores.cameras.list([alice.accountId]);
+      context.fake.setDevices(
+        alice.accountId,
+        list.map((camera) => ({
+          id: camera.deviceId,
+          name: camera.name,
+          encrypted: camera.encrypted,
+          ...(camera.deviceId === 'd1' ? change : {}),
+        })),
+      );
+      await context.maintain();
+    };
+    const visible: Record<string, () => Promise<unknown>> = {
+      'waits for the PC': () => change('w1', { reason: 'waiting_for_pc' }),
+      'waits for Ring': () => change('w1', { reason: 'relink_needed' }),
+      'another reason for a clip that was not saved': () => change('n1', { reason: 'no_recording' }),
+      'a kind of event': () => change('n1', { subType: 'human' }),
+      'only part of the clip': () => change('n1', { partial: true }),
+      'a camera name': () => cameras({ name: 'Porch' }),
+      'the plan covers every camera': async () => {
+        context.fake.setSubscriptions(alice.accountId, [
+          { devices: ['d1', 'd2'], expiresAt: NOW + 30 * DAY },
+        ]);
+        await context.maintain();
+      },
+    };
+    for (const [name, happen] of Object.entries(visible)) {
+      tab.answers.length = 0;
+      await happen();
+      await tab.check();
+      await tab.check();
+      expect(tab.answers, name).toEqual([200, 204]);
+      await tab.matchesReload();
+    }
+
+    tab.answers.length = 0;
+    await change('w1', { attempts: 3 });
+    await tab.check();
+    expect(tab.answers).toEqual([204]);
+  });
+
+  it('shows the offer only while a reload would, and never again once dismissed', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    const tab = await openClips(context);
+    expect(tab.offer()).toContain('$2.99');
+
+    await signDriveOut(context);
+    await tab.check();
+    expect(tab.offer()).toBe('');
+    await tab.matchesReload();
+
+    const reconnect = async () => {
+      const drive = (await context.stores.drive.get(alice.accountId))!;
+      await context.stores.drive.put({ ...drive, status: 'active' });
+    };
+    await reconnect();
+    await tab.check();
+    expect(tab.offer()).toContain('Garage');
+
+    // The button works on a card that arrived later, and the choice survives every refresh.
+    const button = tab.document.querySelector('[data-dismiss-nudge] span') as unknown as {
+      click(): void;
+    };
+    button.click();
+    expect(tab.offer()).toBe('');
+    await addClip(context, 'w1', 'waiting');
+    await tab.check();
+    expect(tab.list()).toContain('Copying');
+    expect(tab.offer()).toBe('');
+    await signDriveOut(context);
+    await tab.check();
+    await reconnect();
+    await tab.check();
+    expect(tab.glows()).toBe(true);
+    expect(tab.offer()).toBe('');
   });
 
   it('gives a waiting clip its own look and word in the incident timeline', async () => {

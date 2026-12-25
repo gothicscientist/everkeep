@@ -5,26 +5,32 @@
  */
 (() => {
   // 1. Dismissible coverage card on Clips (reappears if the uncovered camera set changes).
-  const nudge = document.querySelector('[data-coverage-nudge]');
-  if (nudge instanceof HTMLElement) {
+  // The card can come and go while the page is open, so this works on any page it is in.
+  const dismissed = new Set(); // still remembers when the browser blocks storage
+  const hideDismissed = (page) => {
+    const nudge = page.querySelector('[data-coverage-nudge]');
+    if (!nudge) return;
     const key = `everkeep.nudge.dismissed.${nudge.dataset.coverageKey || ''}`;
     try {
-      if (window.localStorage.getItem(key) === '1') nudge.hidden = true;
+      if (window.localStorage.getItem(key) === '1') dismissed.add(key);
     } catch {
       // Ignore storage restrictions.
     }
-    const closeBtn = nudge.querySelector('[data-dismiss-nudge]');
-    if (closeBtn) {
-      closeBtn.addEventListener('click', () => {
-        nudge.hidden = true;
-        try {
-          window.localStorage.setItem(key, '1');
-        } catch {
-          // Ignore storage restrictions.
-        }
-      });
+    if (dismissed.has(key)) nudge.parentElement.hidden = true;
+  };
+  hideDismissed(document);
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest?.('[data-dismiss-nudge]')) return;
+    const nudge = event.target.closest('[data-coverage-nudge]');
+    const key = `everkeep.nudge.dismissed.${nudge.dataset.coverageKey || ''}`;
+    dismissed.add(key);
+    try {
+      window.localStorage.setItem(key, '1');
+    } catch {
+      // Ignore storage restrictions.
     }
-  }
+    hideDismissed(document);
+  });
 
   // 2. Real byte-progress Case Bundle ZIP download driving .m-case[data-state].
   const caseBox = document.querySelector('.m-case[data-export-url]');
@@ -86,19 +92,19 @@
     });
   }
 
-  // 3. Keeps an open Clips page true. When /api/status says something changed, the server
-  // draws the page again and its words, glow and clips replace the old ones. The search
-  // form stays as it is, so nothing the customer is typing gets lost.
+  // 3. Keeps an open Clips page true. It asks for itself again and says which version it
+  // shows. When any word changed, the server's status, offer and clips replace the old ones.
+  // The search form stays as it is, so nothing the customer is typing gets lost.
   const live = () => document.querySelector('[data-live-poll]');
   if (live()) {
-    const refresh = async () => {
-      const res = await fetch(window.location.href, { credentials: 'same-origin' });
-      if (!res.ok) return;
-      const fresh = new DOMParser().parseFromString(await res.text(), 'text/html');
+    const show = (html) => {
+      const fresh = new DOMParser().parseFromString(html, 'text/html');
+      hideDismissed(fresh);
       const focused = document.activeElement?.getAttribute('href');
-      for (const part of ['[data-live-poll]', '[data-live-list]']) {
+      for (const part of ['[data-live-poll]', '[data-live-offer]', '[data-live-list]']) {
+        const old = document.querySelector(part);
         const next = fresh.querySelector(part);
-        if (next) document.querySelector(part)?.replaceWith(next);
+        if (old && next && !old.isEqualNode(next)) old.replaceWith(next);
       }
       if (focused && document.activeElement === document.body) {
         [...document.links].find((link) => link.getAttribute('href') === focused)?.focus();
@@ -106,11 +112,14 @@
     };
     const poll = async () => {
       try {
-        const res = await fetch('/api/status', { credentials: 'same-origin' });
+        const res = await fetch(window.location.href, {
+          credentials: 'same-origin',
+          headers: { 'Everkeep-Version': live().dataset.version },
+        });
         if (res.status === 401) {
           window.location.reload(); // signed out: nothing here is known to be true any more
-        } else if (res.ok && (await res.json()).version !== live().dataset.version) {
-          await refresh();
+        } else if (res.status === 200) {
+          show(await res.text()); // 204: nothing changed
         }
       } catch {
         // No connection: the old version stays on the page, so the next check tries again.
