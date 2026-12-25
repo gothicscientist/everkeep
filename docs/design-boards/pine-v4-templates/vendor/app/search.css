@@ -1,0 +1,6 @@
+/* Search page only. */
+.day { margin: var(--s-5) 0 var(--s-3); }
+.count { font: var(--type-lead); }
+.gaps { display: grid; gap: var(--s-3); }
+.search { max-width: 640px; }
+@media (max-width: 759.9px) { .day { margin-top: var(--s-4); } .search { max-width: none; } }

@@ -113,6 +113,14 @@ The code to copy is [`motion.css`](design-boards/pine-v4/motion.css). See it in 
 - **Never block, never nag.** Only the live glow may keep moving. With the device's "reduce motion" setting on, nothing moves at all, buttons and cards included.
 - **Never claim early.** "Saved" and "Downloaded" play only after the real event, never on a timer.
 
+### Tactile polish for three core moments (zero gamification)
+
+| Moment | Pattern distilled from top utilities | How Everkeep applies it |
+|---|---|---|
+| **Timeline scrubbing** | **Apple Photos** (continuous thumbnail clarity, zero modal jumps) + **Copilot Money** (color-coded bars that answer to touch) | Synchronized multi-camera lanes on one clock rail. Saved clips stay evergreen, manual uploads carry an explicit gold `"Added by you"` tag, and offline gaps stay striped ember so silence is never hidden. Hovering or tapping a segment jumps straight to its inline clip note without leaving the timeline. |
+| **Export completion** | **Things 3** (items visibly gather into a physical destination) + **Flighty** (calm, unmistakable confirmation card with real data) | Pressing `Download case ZIP` shifts the button to `aria-busy` with real byte progress, then settles into a calm evergreen `Clear record ready` card displaying the real ZIP SHA-256 hash and file size. Satisfaction comes from holding a verifiable bundle, never confetti or badges. |
+| **First-session activation** | **Lumy** (the sky itself confirms the state) + **Flighty** (one immediate real artifact before asking for anything else) | Keep first link + Drive connect to three short steps, land directly on a live status hero (aurora breathing only once saving is actually active), and surface the very first saved clip large at the top with a crisp check draw. For returning devices, email magic-link + 6-digit code avoids password friction while keeping a one-tap Ring relink path visible. |
+
 **We never use** growing or dying trees, badges, medals, streaks, levels, points, guilt, fake countdowns, invented discounts, pre-ticked extras or random prizes. Good tools bring people back. Tricks bring refunds.
 
 ## 6. Charging from day one
@@ -132,7 +140,7 @@ The code to copy is [`motion.css`](design-boards/pine-v4/motion.css). See it in 
 4. **Never hide a gap.** Show it once, clearly, on the clip.
 5. **Stay neutral about encryption.** Offer both choices. Never push anyone to turn it off.
 6. **Make leaving easy.** Say "Paid through" and the date, link to Ring My Apps, and keep their files theirs.
-7. **Send good news.** A short monthly note: clips kept, clips past 180 days, anything missed. *(Idea, not designed yet.)*
+7. **Send good news.** A short monthly note: clips kept, clips past 180 days, anything missed (designed in [Board 004](design-boards/004-design-kit-emails-search-and-public-pages.md)). In month 1, omit "past 180 days" and tell the owner the exact date their first clip crosses 180 days.
 
 ## 8. Checklists
 
@@ -177,3 +185,4 @@ When a design choice is about to be made or a result comes in, add one line belo
 | 2026-12-25 | Black and white felt sterile, and caveats on pictures killed the desire to buy | Founder review of v2 | Pine brand, evergreen and gold, limits moved into the listing text |
 | 2026-12-25 | Winning apps share one hero object, one huge number and one color world | Nine apps studied | Sections 1, 2 and 4 rewritten |
 | 2026-12-25 | A growing tree and earned badges felt like a gimmick. The golden trunk looked out of place and matched the moon | Founder review of Pine v3 | No gamification, no growing tree, no earned badges. White moon, dark trunk, one intentional glow. Rules 1, 2 and 4 and sections 1, 4, 5 and 7 rewritten |
+| 2026-12-25 | Live SVG blur filters dropped hero frame rate to 52 fps, and companion pairing uses an 8-character `XXXX-XXXX` device code approved in the signed-in web app | Local Chrome measurement & `src/routes/companion.ts` | Pre-rendered 3-layer WebP hero for 60 fps compositor motion; added zero-gamification tactile rules for timeline scrubbing, export completion, and first-session activation |
