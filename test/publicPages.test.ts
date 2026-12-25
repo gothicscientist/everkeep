@@ -86,6 +86,10 @@ describe('public pages', () => {
     expect(privacy).toContain('deleted within 14 days');
     expect(privacy).toContain('once when your first clip is saved');
     expect(privacy).toContain('in business since 2026');
+    // The customer types it before linking, so it is not Ring data.
+    const [typed] = privacy.split('<li>').filter((item) => item.includes('confirm it with a code'));
+    expect(typed).toMatch(/^<strong>From you directly:/);
+    expect(typed).toMatch(/we ask for it and confirm it with a code before linking\.<\/li>/);
     expect(privacy).toContain('<a href="mailto:privacy@everkeep.test">privacy@<wbr>everkeep.test</a>');
 
     const terms = await read('/terms');
@@ -132,6 +136,8 @@ describe('public pages', () => {
       'By linking, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.',
     );
     expect(agreement).toBeGreaterThan(0);
+    // The email code and the plan can come before Google Drive.
+    expect(res.text).toMatch(/confirm your email\..*getting a plan in Ring or connecting Google Drive\./);
     expect(agreement).toBeLessThan(res.text.indexOf('Finish linking</span>'));
   });
 });

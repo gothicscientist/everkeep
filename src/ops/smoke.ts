@@ -121,8 +121,8 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeResult[]> {
     return results;
   }
   await check('Ring profile', async () => {
-    await client.getProfile(auth);
-    return 'readable';
+    const { email } = await client.getProfile(auth);
+    return email ? 'readable' : 'readable, but Ring left the email out';
   });
   let cameraId: string | undefined;
   await check('Ring cameras', async () => {

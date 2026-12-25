@@ -57,14 +57,27 @@ for (const frame of STORE_FRAMES) {
 }
 
 // 2d. Sample clip pictures have no Ring watermark, so the sheet must hold frame 2 back until they are replaced
-const { pictures } = JSON.parse(readFileSync(join(here, 'captures', 'source.json'), 'utf8'));
+const source = JSON.parse(readFileSync(join(here, 'captures', 'source.json'), 'utf8'));
+const { pictures } = source.clips;
 check('frame 2 is held back while its pictures are samples', pictures === 'test cameras' || readFileSync(join(here, 'html', 'listing-sheet.html'), 'utf8').includes('Do not submit yet. Needs our own camera pictures'));
 
 // 2c. The captures hold real saves, so the drawn file list is not empty and shows no future day
 const savedFiles = JSON.parse(readFileSync(join(here, 'captures', 'drive-files.json'), 'utf8'));
 const today = new Date().toISOString().slice(0, 10);
 check('captured file names present and not in the future', savedFiles.length === 4 && savedFiles.every((f) => f.split('/')[2] <= today), savedFiles.join(', '));
-check('frame 1 lists three files', (readFileSync(join(here, 'html', '1-plain-mp4.html'), 'utf8').match(/class="mp4-row/g) ?? []).length === 3);
+check('frame 1 lists two files', (readFileSync(join(here, 'html', '1-plain-mp4.html'), 'utf8').match(/class="mp4-row/g) ?? []).length === 2);
+
+// 2e. No "Ring" in a headline, and both documents name the app commits that were photographed
+for (const frame of STORE_FRAMES) {
+  const headline = (readFileSync(join(here, 'html', `${frame}.html`), 'utf8').match(/<h1[^>]*>(.*?)<\/h1>/)?.[1] ?? '').replace(/<[^>]+>/g, ' ');
+  check(`headline without "Ring" ${frame}`, headline !== '' && !/\b(ring|amazon)\b/i.test(headline), headline);
+}
+for (const file of ['CERTIFICATION_SUBMISSION_PACK.md', 'design-boards/006-conversion-and-certification-pack.md']) {
+  const text = readFileSync(join(docsDir, file), 'utf8');
+  for (const [part, { appCommits }] of Object.entries(source)) {
+    check(`${file} names the ${part} commit`, appCommits.every((commit) => text.includes(commit.slice(0, 7))), appCommits.map((commit) => commit.slice(0, 7)).join(', '));
+  }
+}
 
 // 3. Ring Developer Portal copy checks in CERTIFICATION_SUBMISSION_PACK.md
 const certMd = readFileSync(join(docsDir, 'CERTIFICATION_SUBMISSION_PACK.md'), 'utf8');

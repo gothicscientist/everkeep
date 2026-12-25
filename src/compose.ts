@@ -76,11 +76,17 @@ export function compose(deps: ComposeDeps) {
   });
   const client = createRingClient({ ...ring, http, now: deps.now });
   const connections = createRingConnections({ stores, cipher, client, logger });
+  const emailTransport =
+    deps.emailTransport ??
+    (deps.email ? createEmailTransport(deps.email, deps.fetch) : undefined);
+  const companyName = deps.email?.companyName ?? 'Everkeep';
+  const postalAddress = deps.email?.postalAddress ?? '';
   const linking = createRingLinking({
     stores,
     cipher,
     client,
     hmacKey: ring.hmacKey,
+    email: { transport: emailTransport, secret: ring.sessionSecret, companyName, postalAddress },
     logger,
   });
   const sessions = createSessions(
@@ -89,11 +95,6 @@ export function compose(deps: ComposeDeps) {
     stores.users.generation,
     deps.now,
   );
-  const emailTransport =
-    deps.emailTransport ??
-    (deps.email ? createEmailTransport(deps.email, deps.fetch) : undefined);
-  const companyName = deps.email?.companyName ?? 'Everkeep';
-  const postalAddress = deps.email?.postalAddress ?? '';
   const emailAuth = createEmailAuth({
     stores,
     secret: ring.sessionSecret,

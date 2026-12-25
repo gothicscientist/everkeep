@@ -220,6 +220,29 @@ describe('when Ring does not answer', () => {
   });
 });
 
+describe('after a restart', () => {
+  it('asks Ring before Settings shows a status from before', async () => {
+    const before = await customer([DOOR, { ...GARAGE, offline: true }]);
+    const restart = () => {
+      const { app } = setup(before);
+      return async () =>
+        (await request(app).get('/settings').set('Cookie', before.cookie).expect(200)).text;
+    };
+    before.fake.setDevices(alice.accountId, [{ ...DOOR, offline: true }, GARAGE]);
+    const read = restart();
+    expect(await read()).toMatch(/Front Door<\/strong>.*?Offline now.*Garage<\/strong>.*?Online/s);
+    const asked = before.fake.calls('GET', '/v1/devices').length;
+    await read();
+    expect(before.fake.calls('GET', '/v1/devices')).toHaveLength(asked);
+
+    const again = restart();
+    before.fake.failNext('GET /v1/devices', 400);
+    const text = await again();
+    expect(text).toContain('<strong>Garage</strong>');
+    expect(text).not.toMatch(/Online|Offline now/);
+  });
+});
+
 describe('Ring settings that stop clips', () => {
   const OFF = 'Motion detection is off';
 
