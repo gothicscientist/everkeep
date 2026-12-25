@@ -4,7 +4,7 @@ import { type ClipFile, type Destination, NoDestinationError } from '../backup/d
 import type { TokenCipher } from '../crypto.js';
 import type { Logger } from '../log.js';
 import type { DriveConnection, DriveStore, ErasureWatch } from '../store/types.js';
-import { type DriveApi, DriveError } from './api.js';
+import { type DriveApi, DriveError, type DriveFileInfo } from './api.js';
 import { GoogleAuthError, type GoogleOAuth, type GoogleTokens } from './oauth.js';
 
 const REFRESH_EARLY_MS = 5 * 60_000;
@@ -199,9 +199,19 @@ export function createDriveDestination(options: DriveDestinationOptions) {
       if (connection) await withdraw(connection);
     },
 
-    /** Downloads a saved file from the customer's Google Drive, or undefined if gone. */
-    async download(accountId: string, fileId: string): Promise<Buffer | undefined> {
-      return withAccessToken(accountId, (token) => api.download(token, fileId));
+    /** What Google knows about a saved file, or undefined if it is gone. */
+    async info(accountId: string, fileId: string): Promise<DriveFileInfo | undefined> {
+      return withAccessToken(accountId, (token) => api.info(token, fileId));
+    },
+
+    /** Reads a saved file piece by piece, so that its size does not matter for our memory. */
+    read(
+      accountId: string,
+      fileId: string,
+      bytes: number,
+      stop: AbortSignal,
+    ): AsyncGenerator<Uint8Array, void> {
+      return api.read((call) => withAccessToken(accountId, call), fileId, bytes, stop);
     },
 
     /** Moves our folder, with every clip in it, to the customer's trash. */

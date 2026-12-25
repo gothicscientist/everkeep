@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { loadDriveConfig, loadEmailConfig } from '../src/config.js';
-import { createDriveApi, DriveError } from '../src/drive/api.js';
+import { createDriveApi } from '../src/drive/api.js';
 import { createDriveDestination } from '../src/drive/destination.js';
 import { createGoogleOAuth } from '../src/drive/oauth.js';
 import { createEmailTransport, EmailSendError } from '../src/email/ses.js';
@@ -53,7 +53,7 @@ describe('Google Drive reliability & security hardening', () => {
         return Response.json({ files: [{ id: 'root-folder' }] });
       }
       if (url.pathname.startsWith('/drive/v3/files/')) {
-        return new Response(Buffer.from('mp4-bytes'), { status: 200 });
+        return Response.json({ size: '9' });
       }
       return new Response('not found', { status: 404 });
     };
@@ -81,13 +81,13 @@ describe('Google Drive reliability & security hardening', () => {
     clock += 3_400_000;
 
     const results = await Promise.all([
-      dest.download(alice.accountId, 'file-1'),
-      dest.download(alice.accountId, 'file-2'),
-      dest.download(alice.accountId, 'file-3'),
+      dest.info(alice.accountId, 'file-1'),
+      dest.info(alice.accountId, 'file-2'),
+      dest.info(alice.accountId, 'file-3'),
     ]);
 
     expect(refreshCalls).toBe(1);
-    expect(results.map((b) => b?.toString())).toEqual(['mp4-bytes', 'mp4-bytes', 'mp4-bytes']);
+    expect(results).toEqual([{ bytes: 9 }, { bytes: 9 }, { bytes: 9 }]);
   });
 
   it('retries 429 and userRateLimitExceeded with Retry-After and backoff', async () => {
@@ -147,28 +147,6 @@ describe('Google Drive reliability & security hardening', () => {
       }),
     ).rejects.toThrow('unexpected upload session');
     expect(seenUrls).toHaveLength(1);
-  });
-
-  it('enforces bounded download size caps for both declared Content-Length and streamed bodies', async () => {
-    const declaredFetch: typeof fetch = async () =>
-      new Response(Buffer.alloc(200), {
-        status: 200,
-        headers: { 'Content-Length': '200' },
-      });
-    const api1 = createDriveApi('https://www.googleapis.com', declaredFetch, {
-      maxDownloadBytes: 100,
-    });
-    await expect(api1.download('tok', 'f1')).rejects.toMatchObject({
-      httpStatus: 413,
-      reason: 'fileTooLarge',
-    });
-
-    const streamedFetch: typeof fetch = async () =>
-      new Response(streamFromChunks([new Uint8Array(60), new Uint8Array(60)]), { status: 200 });
-    const api2 = createDriveApi('https://www.googleapis.com', streamedFetch, {
-      maxDownloadBytes: 100,
-    });
-    await expect(api2.download('tok', 'f2')).rejects.toBeInstanceOf(DriveError);
   });
 });
 

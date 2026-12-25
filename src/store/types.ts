@@ -273,6 +273,8 @@ export interface ClipRecord {
       name: string;
       bytes: number;
       sha256: string;
+      /** What a ZIP needs to know before it gets the video. Older records have none. */
+      crc32?: number;
       savedAt: number;
     }[];
   };
@@ -457,6 +459,8 @@ export interface ManualClipRecord {
   bytes: number;
   /** SHA-256 computed when Everkeep received and uploaded the file to Drive. */
   sha256: string;
+  /** What a ZIP needs to know before it gets the video. Older records have none. */
+  crc32?: number;
   driveFileId: string;
   createdAt: number;
 }

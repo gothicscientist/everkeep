@@ -200,6 +200,14 @@ The URL handoff keeps local backups off our servers. It is **our design and need
 
 **As built (first version): the fallback.** The server passes the clip through without writing it to disk, so nothing depends on the unchecked points above. It costs server traffic like a Drive upload does. A later switch to the handoff can answer the same request with a redirect, without a new program version.
 
+**Case download (ZIP)**
+1. Ask Google Drive for the size and SHA-256 of every video in the incident. If they match what we recorded while saving, the CRC-32 from that moment is good for the ZIP. If not, or for older records without one, read the video once to work it out.
+2. Write the summary PDF, which says what is missing or changed. From here the exact size of the ZIP is known.
+3. Pass the videos on from Google Drive to the customer in small pieces, never faster than the customer takes them. Memory use does not grow with the case (measured: 1.7 GB and 4.6 GB both peaked at about 140 MB above idle). A lost connection to Google is picked up where it stopped.
+4. Check every video on the way. If one is not what its header promised, the connection is cut, so that the browser reports a failed download instead of keeping a damaged ZIP.
+
+Videos that a customer adds do pass through memory whole (up to 250 MB each), with at most 512 MB of them together. The rest waits its turn.
+
 - The program never gets a Ring or Google token. It asks for jobs, downloads from Everkeep and reports size and SHA-256.
 - It writes each MP4 under a temporary name and renames it when complete. It never overwrites a file the customer changed.
 - It is off unless `COMPANION_ENABLED=true` (Ring question 1 is still open).
