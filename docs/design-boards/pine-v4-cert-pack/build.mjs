@@ -44,13 +44,12 @@ const page = (name, title, body, { includeMockupApp = true, extraCss = [] } = {}
 const btn = (label, cls = '') => `<span class="btn ${cls}"><span>${label}</span></span>`;
 const F = (i, options) => land({ w: 1024, h: 1024, from: i * 1024, horizon: 850, grovesize: 110, ...options });
 
-// ---- Real app captures, made by capture-app.mjs. `cut` shows one region of a page. ----
-const shot = (name, cls = '') => `<div class="device shot ${cls}" data-scroll><img src="../captures/${name}.png" alt=""></div>`;
+// ---- Real app captures, made by capture-app.mjs. Each one is a region of a page, enlarged so it can be read small. ----
 const cut = (name, cls) => `<div class="cutout ${cls}"><img src="../captures/${name}.png" alt=""></div>`;
 
 // ---- Real file names from the same run: Everkeep/<camera>/<date>/<time> Motion.mp4 ----
 const files = JSON.parse(readFileSync(new URL('./captures/drive-files.json', import.meta.url), 'utf8'))
-  .map((path) => path.split('/')).map(([, camera, date, name]) => ({ camera, date, name })).slice(1).reverse();
+  .map((path) => path.split('/')).map(([, camera, date, name]) => ({ camera, date, name })).slice(-2).reverse();
 const fileTile = (cls = '') => `<span class="file-tile ${cls}"><svg viewBox="0 0 80 96" aria-hidden="true"><path class="sheet-of" d="M10 0h42l28 28v58a10 10 0 0 1-10 10H10A10 10 0 0 1 0 86V10A10 10 0 0 1 10 0z"/><path class="fold" d="M52 0l28 28H60a8 8 0 0 1-8-8z"/><path class="tri" d="M30 34v28l24-14z"/></svg><b>MP4</b></span>`;
 const fileRows = (where) => `<div class="mp4-stack">${files.map((file, i) => `<div class="mp4-row${i === 0 ? ' lit' : ''}">${fileTile()}<div class="mp4-info"><p class="mp4-name">${file.name}</p><p class="mp4-meta">${where(file)}</p></div></div>`).join('')}</div>`;
 
@@ -61,31 +60,30 @@ const sky = { sky: 'day', horizon: 900, trees: [{ x: 112, y: 1000, scale: 1.3 },
 //    Frame 2 shows clip pictures. Sample ones are marked SAMPLE and must not be submitted: a real clip
 //    carries Ring's watermark. Capture again with --pictures and our own test-camera stills to replace them.
 // =========================================================================
-const { pictures } = JSON.parse(readFileSync(new URL('./captures/source.json', import.meta.url), 'utf8'));
+const { pictures } = JSON.parse(readFileSync(new URL('./captures/source.json', import.meta.url), 'utf8')).clips;
 const listing = {
   '1-plain-mp4': `<div class="fr">${F(0, { moon: [922, 112, 66], horizon: 900 })}
     <h1 class="h-lg">Plain MP4s.<br>Yours to keep.</h1>
     ${fileRows(({ camera, date }) => `${camera} / ${date}`)}
-    <div class="where">${tick()}Google Drive / Everkeep</div>
+    <div class="where">${tick()}In your Google Drive</div>
   </div>`,
 
   '2-saves-itself': `<div class="fr ink">${F(1, sky)}
-    <h1 class="h-center">Saves itself.</h1>
-    ${shot('clips-top', 'at-left')}${shot('clips-list', 'at-right')}
+    <h1 class="h-lg">New clips save<br>themselves.</h1>
+    ${cut('clips-hero', 'clips-hero')}${cut('clips-row', 'clips-row')}
   </div>`,
 
-  '3-past-180-days': `<div class="fr">${F(2, { moon: [884, 150, 92], horizon: 880, tree: { x: 868, y: 772, scale: 1.7 }, glow: [720, 640] })}
-    <h1 class="h-lg">Keep past<br>180 days.</h1>
+  '3-past-180-days': `<div class="fr">${F(2, { moon: [922, 112, 66], horizon: 880, tree: { x: 868, y: 772, scale: 1.7 }, glow: [720, 640] })}
+    <h1 class="h-lg">Keep clips<br>past 180 days.</h1>
     <div class="rail"><i class="rail-before"></i><i class="rail-after"></i><i class="rail-line"></i></div>
     <div class="rail-files">${fileTile('at-1')}${fileTile('at-2')}${fileTile('at-3')}</div>
     <p class="rail-day">180 days</p>
-    <p class="rail-sub">In your own Google Drive.</p>
+    <p class="rail-sub">In your Google Drive.</p>
   </div>`,
 
   '4-whole-case': `<div class="fr ink">${F(3, sky)}
-    <h1 class="h-lg">One tap.<br>Whole case.</h1>
-    ${cut('incident-top', 'case-top')}${cut('incident-top', 'case-lanes')}
-    <p class="case-facts">4 clips<br>3 cameras<br>1 download</p>
+    <h1 class="h-lg">One incident.<br>One download.</h1>
+    ${cut('incident-download', 'case-download')}${cut('incident-lanes', 'case-lanes')}
   </div>`,
 
   '5-price': `<div class="fr">${F(4, { moon: [872, 508, 136], tree: { x: 740, y: 980, scale: 2.6 }, trees: [{ x: 390, y: 950, scale: 0.95 }, { x: 160, y: 972, scale: 1.25 }] })}
@@ -107,7 +105,7 @@ const swapPcNas = {
 
   'swap-2-pc-nas-saves': `<div class="fr ink">${F(1, sky)}
     <h1 class="h-center">PC, NAS &amp; Drive.</h1>
-    ${shot('clips-pc-top', 'at-left')}${shot('clips-pc-list', 'at-right')}
+    ${cut('clips-pc-hero', 'clips-hero pc')}${cut('clips-pc-row', 'clips-row pc')}
   </div>`,
 };
 
@@ -163,7 +161,7 @@ const thumb160 = (html, lbl, sub, ours = true) => `<div class="thumb-160-wrap"><
 
 const storeGridBody = `<div class="board-wrap">
   <div class="board-head">
-    <div><h1>Store grid illustration (54 px, 160 px, 320 px)</h1><p>Our frames at the sizes the Ring Appstore uses, next to made-up neighbours. An illustration, not a test with people and not a store capture.</p></div>
+    <div><h1>Store grid illustration (54 px, 160 px, 320 px)</h1><p>Our frames at the sizes the Ring Appstore uses, next to made-up neighbors. An illustration, not a test with people and not a store capture.</p></div>
     <span class="badge-pill">Illustration</span>
   </div>
 
@@ -178,7 +176,7 @@ const storeGridBody = `<div class="board-wrap">
 
   <section class="grid-sec">
     <h2>2. Frames at 160 × 160 px</h2>
-    <p>At this size only the headline can be read, so each headline has to work alone. The three on the right are common layouts we drew ourselves, not real apps.</p>
+    <p>Each headline has to work alone at this size. The pictures use few, large parts so they can still be read. The three on the right are common layouts we drew ourselves, not real apps.</p>
     <div class="grid-160-row">
       ${thumb160(listing['1-plain-mp4'], 'Everkeep 1', 'Also the main image')}
       ${thumb160(listing['2-saves-itself'], 'Everkeep 2', 'Real Clips page. Do not submit yet, needs our own camera pictures')}
@@ -257,7 +255,7 @@ const motionShowcaseBody = `<div class="motion-board">
     <section class="motion-card">
       <div class="motion-card-head"><h2>4. Case ZIP ready confirmation glow</h2><span class="motion-hook">[data-export-state="ready"]</span></div>
       <p class="sub">Remains hidden while data-export-state="preparing". Fires once ONLY after the last ZIP byte and the file check are confirmed.</p>
-      <div class="case-bar" data-export-state="ready"><div><b>Missing parcel · Clear record</b></div><span class="export-ready-badge">${tick()}Clear record ready</span></div>
+      <div class="case-bar" data-export-state="ready"><div><b>Missing package · Clear record</b></div><span class="export-ready-badge">${tick()}Clear record ready</span></div>
       <div class="export-ready" data-export-state="ready">
         <div class="motion-card-head"><b>Missing_parcel_case.zip (31.4 MB)</b>${tick()}</div>
       </div>
@@ -298,7 +296,7 @@ const motionTestBody = `<main class="motion-test-shell">
   </section>
 
   <section class="motion-card">
-    <div id="case-bar" class="case-bar" data-export-state="preparing"><b>Missing parcel</b><span id="ready-badge" class="export-ready-badge">Clear record ready</span></div>
+    <div id="case-bar" class="case-bar" data-export-state="preparing"><b>Missing package</b><span id="ready-badge" class="export-ready-badge">Clear record ready</span></div>
     <div id="export-ready" class="export-ready" data-export-state="preparing"><b id="export-title">Missing_parcel_case.zip</b>${tick()}</div>
     <button id="btn-primary" type="button" class="btn"><span>Download case bundle (ZIP)</span></button>
   </section>

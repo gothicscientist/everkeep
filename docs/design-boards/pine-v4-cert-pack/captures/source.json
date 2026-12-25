@@ -1,6 +1,14 @@
 {
-  "appCommits": [
-    "55150605ad9bdc2bd14606b3f3d84d31f16834d9"
-  ],
-  "pictures": "sample"
+  "incident": {
+    "appCommits": [
+      "0510e973193015c3eb802b18babcb3242ef1b4f6"
+    ],
+    "pictures": "sample"
+  },
+  "clips": {
+    "appCommits": [
+      "0510e973193015c3eb802b18babcb3242ef1b4f6"
+    ],
+    "pictures": "sample"
+  }
 }
