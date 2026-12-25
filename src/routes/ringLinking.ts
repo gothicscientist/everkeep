@@ -63,7 +63,7 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
       res,
       200,
       'Already linked',
-      '<p>Your Ring account is linked to Everkeep. There is nothing more to do here.</p><div class="act"><a class="btn" href="/ring/linked"><span>Go to your cameras</span></a></div>',
+      '<p>Your Ring account is linked to Everkeep. Your cameras page shows whether anything is left to set up.</p><div class="act"><a class="btn" href="/ring/linked"><span>Go to your cameras</span></a></div>',
     );
     return true;
   }

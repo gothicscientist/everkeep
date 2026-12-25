@@ -19,7 +19,7 @@ import type { CameraRecord, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { GOOGLE_STORAGE, isPaid } from '../ui/nextStep.js';
 import { checkedNotice, NEW_HERE, planSteps, PRICE } from '../ui/plan.js';
-import { MISSING_CLIPS, NO_CAMERAS, OFFLINE_MEANS } from '../ui/ringSettings.js';
+import { MISSING_CLIPS, noCameras, OFFLINE_MEANS } from '../ui/ringSettings.js';
 import {
   CANCEL_STEPS,
   DEFAULT_TIME_ZONE,
@@ -128,12 +128,12 @@ function cameraState(
       ? ['·', 'muted', 'Not saving while Ring is signed out']
       : !paid
         ? ['·', 'muted', 'Not in your plan · Not saved']
-        : camera.online === false
-          ? ['!', 'gap', 'In your plan']
-          : camera.encrypted === undefined
-            ? ['·', 'muted', 'In your plan · Ring did not say whether it is encrypted']
-            : camera.motionOff
-              ? ['!', 'gap', 'In your plan · Motion detection is off in Ring']
+        : camera.motionOff
+          ? ['!', 'gap', 'In your plan · Motion detection is off in Ring']
+          : camera.online === false
+            ? ['!', 'gap', 'In your plan']
+            : camera.encrypted === undefined
+              ? ['·', 'muted', 'In your plan · Ring did not say whether it is encrypted']
               : ['✓', '', 'In your plan'];
   // While Ring is signed out, what it said last may no longer be true.
   const connection =
@@ -289,7 +289,10 @@ ${NEW_HERE}
           }`
         : signedOut
           ? '<p class="sub">Your cameras can be checked after Ring is linked again.</p>'
-          : `${NO_CAMERAS}<p><a href="/ring/linked">Check cameras</a></p>`;
+          : !answered
+            ? '<p class="sub">We could not read your cameras from Ring. Try again in a few minutes.</p>'
+            : // Without a plan, the plan panel above already says how to start in Ring.
+              noCameras(status.planActive ? '/settings' : undefined);
 
     const body = `${signedOut ? RING_SIGNED_OUT : ''}
 <section class="panel">

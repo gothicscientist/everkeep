@@ -26,7 +26,10 @@ async function customer(devices: FakeDevice[], paid = ['d1', 'd2']) {
   const context = setup();
   const cookie = cookieOf(await link(context, alice));
   context.fake.setDevices(alice.accountId, devices);
-  context.fake.setSubscriptions(alice.accountId, [{ devices: paid, expiresAt: NOW + 30 * DAY }]);
+  context.fake.setSubscriptions(
+    alice.accountId,
+    paid.length > 0 ? [{ devices: paid, expiresAt: NOW + 30 * DAY }] : [],
+  );
   await context.maintain();
   const read = async (path: string) =>
     (await request(context.app).get(path).set('Cookie', cookie).expect(200)).text;
@@ -37,7 +40,15 @@ async function customer(devices: FakeDevice[], paid = ['d1', 'd2']) {
       .find((part) => part.includes(`<strong>${name}</strong>`))!
       .split('</li>')[0]!
       .replace(/<[^>]*>/g, ' ');
-  return { ...context, cookie, read, row };
+  /** Ring stops accepting Everkeep's access. */
+  const signOut = async () => {
+    const connection = (await context.stores.connections.get(alice.accountId))!;
+    await context.stores.connections.replace(
+      { ...connection, status: 'needs_relink', version: connection.version + 1 },
+      connection.version,
+    );
+  };
+  return { ...context, cookie, read, row, signOut };
 }
 
 describe('camera status', () => {
@@ -46,12 +57,12 @@ describe('camera status', () => {
     for (const path of ['/ring/linked', '/settings']) {
       expect(await context.row(path, 'Front Door'), path).toContain('Online');
       expect(await context.row(path, 'Garage'), path).toContain('Offline now');
-      expect((await context.read(path)).split('nothing to save until it reconnects'), path).toHaveLength(2);
+      expect((await context.read(path)).split('An offline camera sends'), path).toHaveLength(2);
     }
     context.fake.setDevices(alice.accountId, [DOOR, GARAGE]);
     for (const path of ['/ring/linked', '/settings']) {
       expect(await context.read(path), path).not.toContain('Offline now');
-      expect(await context.read(path), path).not.toContain('until it reconnects');
+      expect(await context.read(path), path).not.toContain('An offline camera sends');
     }
   });
 
@@ -65,15 +76,36 @@ describe('camera status', () => {
   });
 
   it('claims nothing when Ring did not say, or signed Everkeep out', async () => {
-    const context = await customer([{ ...DOOR, missing: ['status'] }, GARAGE]);
-    expect(await context.row('/ring/linked', 'Front Door')).not.toMatch(/Online|Offline/);
-    expect(await context.row('/settings', 'Front Door')).not.toMatch(/Online|Offline/);
-    const connection = (await context.stores.connections.get(alice.accountId))!;
-    await context.stores.connections.replace(
-      { ...connection, status: 'needs_relink', version: connection.version + 1 },
-      connection.version,
+    const context = await customer([
+      { ...DOOR, missing: ['status'] },
+      GARAGE,
+      { id: 'd3', name: 'Shed', offline: true },
+    ]);
+    for (const path of ['/ring/linked', '/settings']) {
+      expect(await context.row(path, 'Front Door'), path).not.toMatch(/Online|Offline/);
+      expect(await context.row(path, 'Garage'), path).toContain('Online');
+    }
+    await context.signOut();
+    for (const path of ['/ring/linked', '/settings']) {
+      expect(await context.row(path, 'Garage'), path).not.toMatch(/Online|Offline/);
+      expect(await context.row(path, 'Shed'), path).not.toMatch(/Online|Offline/);
+      expect(await context.read(path), path).not.toContain('An offline camera sends');
+    }
+  });
+
+  it('promises no saving after a reconnect, which an unpaid or encrypted camera would not get', async () => {
+    const context = await customer(
+      [
+        { ...DOOR, offline: true },
+        { ...GARAGE, offline: true, encrypted: true },
+      ],
+      ['d2'],
     );
-    expect(await context.row('/settings', 'Garage')).not.toMatch(/Online|Offline/);
+    for (const path of ['/ring/linked', '/settings']) {
+      const text = await context.read(path);
+      expect(text, path).toContain('Everkeep gets no new clips from it. Check its power and Wi-Fi.');
+      expect(text, path).not.toContain('reconnects');
+    }
   });
 
   it('says how to connect a camera when Ring shares none', async () => {
@@ -83,6 +115,33 @@ describe('camera status', () => {
       expect(text, path).toContain('Ring shared no cameras with Everkeep.');
       expect(text, path).toContain('Open the Ring app, find Everkeep in the Ring Appstore');
       expect(text, path).not.toMatch(/\bPC\b|\bNAS\b/);
+      expect(text, path).toContain(`<a href="${path}?checked=1">Check again</a>`);
+    }
+    // The link asks Ring again, so a camera shared meanwhile appears.
+    context.fake.setDevices(alice.accountId, [DOOR]);
+    expect(await context.row('/settings?checked=1', 'Front Door')).toContain('In your plan');
+  });
+
+  it('gives the Ring Appstore steps once when there is no plan either', async () => {
+    const context = await customer([], []);
+    for (const path of ['/ring/linked', '/settings']) {
+      const text = await context.read(path);
+      expect(text, path).toContain('<p>Ring shared no cameras with Everkeep.</p>');
+      expect(text, path).toContain('Ring does not share cameras with end-to-end encryption.');
+      expect(text.split('find Everkeep in the Ring Appstore'), path).toHaveLength(2);
+      expect(text.split('Check again'), path).toHaveLength(2);
+    }
+  });
+
+  it('does not blame Ring for sharing no cameras when it was not asked or did not answer', async () => {
+    const context = await customer([]);
+    context.fake.failNext('GET /v1/devices', 400);
+    expect(await context.read('/settings?checked=1')).not.toContain('Ring shared no cameras');
+    await context.signOut();
+    for (const path of ['/ring/linked', '/settings']) {
+      const text = await context.read(path);
+      expect(text, path).not.toContain('Ring shared no cameras');
+      expect(text, path).toContain('can be checked after Ring is linked again');
     }
   });
 });
@@ -125,6 +184,22 @@ describe('Ring settings that stop clips', () => {
     expect(await context.read('/ring/linked')).not.toContain(OFF);
   });
 
+  it('says in Settings that motion is off for a camera that is offline too', async () => {
+    const context = await customer([{ ...DOOR, motion: 'off', offline: true }]);
+    expect(await context.row('/settings', 'Front Door')).toMatch(
+      /In your plan · Motion detection is off in Ring · Offline now/,
+    );
+  });
+
+  it('blames Ring settings for a missing clip only with a plan and Ring signed in', async () => {
+    const unpaid = await customer([DOOR], []);
+    expect(await unpaid.read('/ring/linked')).not.toContain('Is a clip missing?');
+    const context = await customer([DOOR]);
+    expect(await context.read('/ring/linked')).toContain('Is a clip missing?');
+    await context.signOut();
+    expect(await context.read('/ring/linked')).not.toContain('Is a clip missing?');
+  });
+
   it('explains Smart Alerts and Motion Zones where a customer looks for a missing clip', async () => {
     const context = await customer([DOOR]);
     for (const path of ['/ring/linked', '/help']) {
@@ -162,6 +237,9 @@ describe('coming back to a used link', () => {
     const page = await open(context, params, cookie).expect(200);
     expect(page.text).toContain(LINKED);
     expect(page.text).toContain('href="/ring/linked"');
+    // This customer has no plan and no Google Drive yet.
+    expect(page.text).toContain('Your cameras page shows whether anything is left to set up.');
+    expect(page.text).not.toContain('nothing more to do');
     expect((await submit(context, params, cookie).expect(200)).text).toContain(LINKED);
     vi.setSystemTime(NOW + DAY);
     expect((await open(context, params, cookie).expect(200)).text).toContain(LINKED);

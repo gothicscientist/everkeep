@@ -13,7 +13,7 @@ import type { RingConnection, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { GOOGLE_STORAGE } from '../ui/nextStep.js';
 import { checkedNotice, NEW_HERE, planSteps, PRICE, type PlanAnswer } from '../ui/plan.js';
-import { MISSING_CLIPS, motionOffNotice, NO_CAMERAS, OFFLINE_MEANS } from '../ui/ringSettings.js';
+import { MISSING_CLIPS, motionOffNotice, noCameras, OFFLINE_MEANS } from '../ui/ringSettings.js';
 
 export interface AccountRouterDeps {
   sessions: Sessions;
@@ -82,13 +82,16 @@ export function isTimeZone(value: string): boolean {
   }
 }
 
+const CHECK_AFTER_RELINK =
+  '<p>Your cameras and plan can be checked after Ring is linked again.</p>';
+
 type CameraPlanMode = 'active' | 'none' | 'unknown';
 
 function cameraLine(
   camera: Camera,
   accountId: string,
   planMode: CameraPlanMode,
-  allowCheck: boolean,
+  signedOut: boolean,
 ): string {
   const missed = camera.missed === 1 ? '1 event was' : `${camera.missed} events were`;
   const status =
@@ -106,15 +109,16 @@ function cameraLine(
               ? 'In your plan.'
               : 'In your plan. Ring did not say whether video encryption is on.';
   // The label carries the meaning; its color only repeats it.
+  // While Ring is signed out, what it said last may no longer be true.
   const connection =
-    camera.online === undefined
+    signedOut || camera.online === undefined
       ? ''
       : camera.online
         ? '<span class="chip">Online</span>'
         : '<span class="chip off">Offline now</span>';
   const detail = [status, connection].filter(Boolean).join(' ');
   const check =
-    !allowCheck || camera.encrypted === false
+    signedOut || camera.encrypted === false
       ? ''
       : `<form method="post" action="/api/cameras/check">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
@@ -228,7 +232,7 @@ ${timeZoneSelect(savedZone)}
     if (cameras === undefined) {
       return {
         html: signedOut
-          ? '<p>Your cameras and plan can be checked after Ring is linked again.</p>'
+          ? CHECK_AFTER_RELINK
           : '<p>We could not read your cameras from Ring. Reload this page in a few minutes.</p>',
         plan,
         planActive,
@@ -237,7 +241,11 @@ ${timeZoneSelect(savedZone)}
       };
     }
     if (cameras.length === 0) {
-      return { html: NO_CAMERAS, plan, planActive, until, savable: false, signedOut };
+      const html = signedOut
+        ? CHECK_AFTER_RELINK
+        : // Without a plan, the panel above already says how to start in Ring.
+          noCameras(planActive ? '/ring/linked' : undefined);
+      return { html, plan, planActive, until, savable: false, signedOut };
     }
     const planMode: CameraPlanMode =
       signedOut || (!answered && !planActive) ? 'unknown' : planActive ? 'active' : 'none';
@@ -259,8 +267,10 @@ ${timeZoneSelect(savedZone)}
     const html = [
       old ? `<p>Ring is not answering. This is from ${old.date}, ${old.time}.</p>` : '',
       planLine,
-      `<ul>${cameras.map((camera) => cameraLine(camera, accountId, planMode, !signedOut)).join('')}</ul>`,
-      cameras.some((camera) => camera.online === false) ? `<p>${OFFLINE_MEANS}</p>` : '',
+      `<ul>${cameras.map((camera) => cameraLine(camera, accountId, planMode, signedOut)).join('')}</ul>`,
+      !signedOut && cameras.some((camera) => camera.online === false)
+        ? `<p>${OFFLINE_MEANS}</p>`
+        : '',
       // Only what Ring said just now, and only for cameras Everkeep saves.
       answered && planMode === 'active'
         ? motionOffNotice(
@@ -276,7 +286,10 @@ ${timeZoneSelect(savedZone)}
       paidButUnsavable
         ? `<p><strong>You are paying for a camera that cannot be saved.</strong> ${CANCEL_STEPS}</p>`
         : '',
-      `<details><summary>Is a clip missing?</summary><p>${MISSING_CLIPS}</p></details>`,
+      // Without a plan, or signed out of Ring, those are the reason and not the camera's settings.
+      planMode === 'active'
+        ? `<details><summary>Is a clip missing?</summary><p>${MISSING_CLIPS}</p></details>`
+        : '',
       '<p class="sub"><a href="/help">Is a camera missing here?</a></p>',
     ].join('');
     return { html, plan, planActive, until, savable: covered > 0, signedOut };

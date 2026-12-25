@@ -5,19 +5,25 @@
 import { escapeHtml } from '../html.js';
 import { START_IN_RING } from './plan.js';
 
-/** What an offline camera means for the customer. */
+/** Also true for a camera that is encrypted or not paid for: it promises no saving later. */
 export const OFFLINE_MEANS =
-  'An offline camera sends no live video or motion events, so there is nothing to save until it reconnects. Check its power and Wi-Fi.';
+  'An offline camera sends no live video or motion events, so Everkeep gets no new clips from it. Check its power and Wi-Fi.';
 
-/** Ring shared no camera: why, and how to connect one. */
-export const NO_CAMERAS = `<p>Ring shared no cameras with Everkeep. ${START_IN_RING} Then come back here.</p>
-<p>Ring does not share cameras with end-to-end encryption. To use one, turn that off for the camera in the Ring app first.</p>`;
+/**
+ * Ring shared no camera: why, and how to connect one. `page` is where "Check again" leads.
+ * Leave it out where the page already says how to start the plan: those are the same steps.
+ */
+export function noCameras(page?: string): string {
+  return `<p>Ring shared no cameras with Everkeep.${page ? ` ${START_IN_RING} Then come back here.` : ''}</p>
+<p>Ring does not share cameras with end-to-end encryption. To use one, turn that off for the camera in the Ring app first.</p>${
+    page ? `\n<p><a href="${page}?checked=1">Check again</a></p>` : ''
+  }`;
+}
 
 /** Ring does not say whether Smart Alerts filter events, so this cannot be a warning. */
 export const MISSING_CLIPS =
-  'Everkeep can only save what Ring reports, so these Ring settings decide which clips you get. ' +
-  "In the Ring app, open the camera's Device Settings and check that motion detection is on, " +
-  'that Smart Alerts do not filter out what you want saved, and that Motion Zones cover the area.';
+  "Everkeep saves only what Ring reports. In the Ring app, open the camera's Device Settings and " +
+  'check that motion detection is on, Smart Alerts are not filtering clips out, and Motion Zones cover the area.';
 
 /** What is wrong, why it matters, where to fix it. Empty when no camera has it. */
 export function motionOffNotice(names: string[]): string {
