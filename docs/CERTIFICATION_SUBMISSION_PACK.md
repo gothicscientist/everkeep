@@ -5,7 +5,7 @@
 - **Hard External Deadline:** Submit for certification **by Feb 15, 2027 latest** (ship earlier to unlock Beta Rollout before the **March 1, 2027** launch)
 - **Active Submission Mode:** **Google Drive only** (`COMPANION_ENABLED=false` per `DEC-005`) until Ring Developer Support confirms the PC/NAS companion program in writing (Question #1 in `docs/CONNECTORS_AND_INFRA.md`).
 - **Bracketed Placeholders:** Fill `[Company legal name]`, `[Postal address]`, `[Year]` and `[domain]` once Founder completes items 7–9 in `docs/CONNECTORS_AND_INFRA.md`. The public pages take the same values from the server's settings.
-- **Code baseline:** The button names and messages quoted in the reviewer notes (section 4) and the listing pictures (section 1.2) were checked against `main` at `0cfb75d`, which includes the new incident page (#42). Sections 2 and 3 were last checked in full at `0921a6c`, so read them against the code again. Compare everything with the deployed app before submitting (section 5).
+- **Code baseline:** The button names and messages quoted in the reviewer notes (section 4) and the listing pictures (section 1.2) were checked against `main` at `0510e97`, which includes the new incident page (#42) and Clips page (#48). Sections 2 and 3 were last checked in full at `0921a6c`, so read them against the code again. Compare everything with the deployed app before submitting (section 5).
 
 ---
 
@@ -79,9 +79,9 @@ One set, in this order. All files are in `docs/design-boards/pine-v4-cert-pack/p
 |---|---|---|---|
 | **Appstore main image** | `1-plain-mp4.png` | "Plain MP4s. Yours to keep." Drawn list of two files, with names the app wrote in the capture run | Yes, once the file names are compared with a real Drive save from the deployed app |
 | **Additional image 1** | `1-plain-mp4.png` | Same file as the main image | Yes, after the final review in section 5 |
-| **Additional image 2** | `2-saves-itself.png` | "New clips save themselves." Two parts of the real Clips page, app at `6e0f2f6` (#48, not merged yet) | **DO NOT SUBMIT.** The clip picture is a sample, marked SAMPLE. Capture again with watermarked stills from our own test cameras, and whenever the Clips page changes |
+| **Additional image 2** | `2-saves-itself.png` | "New clips save themselves." Two parts of the real Clips page, app at `0510e97` (`main`) | **DO NOT SUBMIT.** The clip picture is a sample, marked SAMPLE. Capture again with watermarked stills from our own test cameras, and whenever the Clips page changes |
 | **Additional image 3** | `3-past-180-days.png` | "Keep clips past 180 days." Drawn picture, no ages and no counts | Yes, after the final review in section 5 |
-| **Additional image 4** | `4-whole-case.png` | "One incident. One download." Two parts of the real incident page, app at `0cfb75d` (`main`) | Yes, after the final review in section 5. Capture again if the page changes |
+| **Additional image 4** | `4-whole-case.png` | "One incident. One download." Two parts of the real incident page, app at `0510e97` (`main`) | Yes, after the final review in section 5. Capture again if the page changes |
 | **Additional image 5** | `5-price.png` | "$2.99 per camera, per month" | Yes, once Ring approves the billing plan at this price |
 | **Video *(optional)*** | 30s Drive-only cut (see `docs/VIDEO_PRODUCTION_GUIDE.md`) | MP4, `1280×720`, ≤ 30s, ≤ 5 MB | Not filmed yet |
 | **Video thumbnail *(optional)*** | `1-plain-mp4.png` | Same file as the main image | Only together with the video |
@@ -310,12 +310,12 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
 
 Complete every row before clicking **Start review process** in the Ring Developer Portal:
 
-- [ ] **Code Deployed:** `main` at `0cfb75d` or later is deployed, and it includes #48 (the Clips page in frame 2).
+- [ ] **Code Deployed:** `main` at `0510e97` or later is deployed.
 - [ ] **Screenshots Match The Product:** Compare every frame with the deployed app, side by side:
   - [ ] **Main image and frame 1:** folder and file names match what the app writes to Google Drive (`Everkeep/<Camera>/<date>/<time> Motion.mp4`), and the date is not in the future on submission day. **Not checked yet:** needs one real save from the deployed app.
-  - [ ] **Frame 2:** matches the deployed Clips page (last captured from `6e0f2f6`, #48 before its merge). **DO NOT SUBMIT yet:** retake it with watermarked stills from our own test cameras, and check that no picture says SAMPLE. Clip count and dates are possible for a new customer.
+  - [ ] **Frame 2:** matches the deployed Clips page (last captured from `0510e97`). **DO NOT SUBMIT yet:** retake it with watermarked stills from our own test cameras, and check that no picture says SAMPLE. Clip count and dates are possible for a new customer.
   - [ ] **Frame 3:** no clip ages, no counts and nothing that suggests a customer already has clips past 180 days.
-  - [ ] **Frame 4:** matches the deployed incident page (last captured from `0cfb75d`). The clip count, the offline gap and the timeline match that page, and the button reads "Download case bundle (ZIP)".
+  - [ ] **Frame 4:** matches the deployed incident page (last captured from `0510e97`). The clip count, the offline gap and the timeline match that page, and the button reads "Download case bundle (ZIP)".
   - [ ] **Frame 5:** price matches the approved billing plan. **Not checked yet:** needs the plan approved by Ring.
   - [ ] **PC and NAS swaps:** not uploaded, unless Ring approved Question #1 in writing. Then check them the same way.
   - [ ] **Any clip picture:** comes from our own test camera and still has Ring's watermark.
