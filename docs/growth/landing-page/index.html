@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Everkeep — Own Your Ring Footage</title>
+  <meta name="description" content="Automatically save every new Ring clip as plain MP4 files to your own Windows PC, NAS, and Google Drive. $2.99 per camera, per month via Native Ring Billing.">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body data-stage="pre-approval" data-compare-mode="named">
+  <!--
+    PRE-APPROVAL COMPLIANCE GUARDRAIL (Ring Appstore Schedule §4):
+    Keep this page unpublished and keep ALL live waitlist ads paused until
+    Ring confirms in writing that a pre-approval waitlist is permitted under
+    Schedule §4 OR Everkeep passes Ring Appstore certification.
+    At launch, switch data-stage="launch", remove the staging notice, and
+    insert the unmodified Ring Appstore badge from RingAppstore_Badge_US_EN.zip.
+    If Ring declines the companion PC/NAS downloader, update elements tagged
+    with data-pc-nas="true" to Google Drive only.
+    If Ring PR asks to omit rival app names under marketing-guidelines.md,
+    switch data-compare-mode="generic" (or append ?compare=generic).
+  -->
+
+  <div class="stage-bar" role="status">
+    <div class="wrap stage-inner">
+      <span class="dot warn" aria-hidden="true"></span>
+      <span><strong>Staged Draft (Not Published):</strong> Pre-approval landing page for internal review. Hold public release and paid ads until Ring written clearance or Appstore launch.</span>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="wrap nav-inner">
+      <a class="wordmark" href="#top" aria-label="Everkeep home">Everkeep</a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#how-it-works">How it works</a>
+        <a href="#incidents">Incidents</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#compare">Compare</a>
+        <a href="#limits">Limits</a>
+      </nav>
+      <a class="btn main small-btn" href="#waitlist">Join launch list</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- HERO: Promise #1 + #2 -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Compatible with Ring cameras · Plain MP4 ownership</p>
+          <h1>Own your Ring footage.</h1>
+          <p class="lead">
+            New clips save themselves as plain MP4 files to
+            <span data-pc-nas="true">your own Windows PC or home NAS and</span>
+            your Google Drive. Zero video library on our servers. Your copies stay yours even if you cancel.
+          </p>
+          <div class="hero-actions">
+            <a class="btn main" href="#waitlist">Get launch notice</a>
+            <a class="btn" href="#pricing">Calculate your cameras</a>
+          </div>
+          <p class="micro sub">
+            $2.99 per camera, per month · Billed by Ring from day one · No free trial · Cancel anytime in Ring My Apps.
+          </p>
+        </div>
+
+        <!-- Calm utility preview matching Design Board v2 (real folder + honest gap) -->
+        <aside class="preview-panel" aria-label="Sample backup folder and status preview">
+          <div class="preview-head">
+            <div>
+              <p class="status-line"><span class="dot" aria-hidden="true"></span><strong>Saving new clips</strong></p>
+              <p class="small sub">Last MP4 verified 6 minutes ago · Sample preview</p>
+            </div>
+            <span class="tag-pill">4 cameras</span>
+          </div>
+
+          <div class="dest-strip" data-pc-nas="true">
+            <div>
+              <p class="small sub">Local folder (PC / NAS)</p>
+              <p class="mono">D:\RingBackup\2027-03\</p>
+            </div>
+            <div>
+              <p class="small sub">Google Drive</p>
+              <p class="mono">/Everkeep/2027-03/</p>
+            </div>
+          </div>
+
+          <ul class="clip-list">
+            <li class="clip-row">
+              <span class="time">2:21 PM</span>
+              <span class="cam">Front Door</span>
+              <span class="file mono">Front-Door_14-21.mp4</span>
+              <span class="where saved"><span class="dot" aria-hidden="true"></span>PC + Drive</span>
+            </li>
+            <li class="clip-row">
+              <span class="time">1:52 PM</span>
+              <span class="cam">Driveway</span>
+              <span class="file mono">Driveway_13-52.mp4</span>
+              <span class="where saved"><span class="dot" aria-hidden="true"></span>PC + Drive</span>
+            </li>
+            <li class="clip-row gap-row">
+              <span class="time warn">1:40 PM</span>
+              <span class="cam warn">Garage</span>
+              <span class="file warn">Not saved — camera offline (15 min gap)</span>
+              <span class="where warn"><span class="dot warn" aria-hidden="true"></span>Gap logged</span>
+            </li>
+            <li class="clip-row">
+              <span class="time">11:04 AM</span>
+              <span class="cam">Backyard</span>
+              <span class="file mono">Backyard_11-04.mp4</span>
+              <span class="where saved"><span class="dot" aria-hidden="true"></span>PC + Drive</span>
+            </li>
+          </ul>
+          <p class="small sub sample-note">Sample data. Real clips include Ring's standard overlay and save without sound.</p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- PROMISES #2 & #3: Automatic saving + No 180-day expiry -->
+    <section id="how-it-works" class="section border-top">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>New clips save themselves. Your copies don't expire.</h2>
+          <p class="sub">Ring deletes cloud recordings after up to 180 days. Everkeep copies each new motion and doorbell clip straight to storage you control.</p>
+        </div>
+
+        <div class="pillars">
+          <article class="pillar">
+            <p class="pillar-num">01</p>
+            <h3>Two copies you control</h3>
+            <p class="sub">
+              Every new clip saves as a standard, playable MP4 in your Google Drive
+              <span data-pc-nas="true">and a plain folder on your Windows PC or home NAS — no router setup or public IP address required</span>.
+            </p>
+          </article>
+          <article class="pillar">
+            <p class="pillar-num">02</p>
+            <h3>Zero video library on our servers</h3>
+            <p class="sub">
+              We do not lock your footage behind a hosted vault. Open your files in Windows Explorer, Mac Finder, VLC, or Google Drive today or five years from now.
+            </p>
+          </article>
+          <article class="pillar">
+            <p class="pillar-num">03</p>
+            <h3>Honest status, including gaps</h3>
+            <p class="sub">
+              If Wi-Fi drops, a battery dies, or a camera is offline, Everkeep logs the missing window right in your timeline so you never discover a gap too late.
+            </p>
+          </article>
+        </div>
+
+        <div class="timeline-strip" aria-label="180-day Ring retention versus permanent local copy">
+          <div class="tl-item">
+            <p class="tl-age">Today</p>
+            <p class="small sub">Motion clip recorded on Front Door → plain MP4 saved to your Drive &amp; PC within minutes.</p>
+          </div>
+          <div class="tl-divider">
+            <span class="warn"><span class="dot warn" aria-hidden="true"></span>Ring cloud limit: up to 180 days</span>
+            <span class="dash-rule" aria-hidden="true"></span>
+          </div>
+          <div class="tl-item">
+            <p class="tl-age saved-text">Day 245+</p>
+            <p class="small sub">Driveway clip still sits in your own folder — searchable, playable, and yours even if you cancel Everkeep.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PROMISE #4: Incident download -->
+    <section id="incidents" class="section surface-band border-top">
+      <div class="wrap incident-grid">
+        <div>
+          <h2>The whole incident in one download.</h2>
+          <p class="sub body-gap">
+            When a package goes missing, a car clips your fence, or a guest damages a rental property, you should not have to download clips one by one from three cameras.
+          </p>
+          <ul class="check-list">
+            <li><span class="dot" aria-hidden="true"></span>Pick a time window across multiple cameras and group clips into a lightweight incident folder.</li>
+            <li><span class="dot" aria-hidden="true"></span>Add plain notes in your own words — Everkeep never invents AI guesses about who did what.</li>
+            <li><span class="dot" aria-hidden="true"></span>Export one clean ZIP with numbered MP4 clips and a one-page summary for insurers, landlords, or police.</li>
+            <li class="warn"><span class="dot warn" aria-hidden="true"></span>Any missing camera window is listed plainly in the summary, never hidden.</li>
+          </ul>
+        </div>
+
+        <div class="incident-card" aria-label="Sample incident export package">
+          <div class="incident-top">
+            <div>
+              <p class="small sub">Sample incident folder</p>
+              <h3>Front Porch Delivery · Mar 14, 1:30–2:30 PM</h3>
+            </div>
+            <span class="tag-pill">1 ZIP download</span>
+          </div>
+          <div class="lane-wrap" aria-label="Sample multi-camera timeline">
+            <div class="lane">
+              <span class="lane-label">Front Door</span>
+              <div class="lane-track"><i style="left: 14%; width: 12%"></i><i style="left: 58%; width: 16%"></i></div>
+            </div>
+            <div class="lane">
+              <span class="lane-label">Driveway</span>
+              <div class="lane-track"><i style="left: 48%; width: 22%"></i></div>
+            </div>
+            <div class="lane">
+              <span class="lane-label warn">Garage</span>
+              <div class="lane-track"><i class="no" style="left: 22%; width: 26%"></i></div>
+            </div>
+          </div>
+          <div class="zip-files">
+            <p class="small sub">Included in <span class="mono">Incident_2027-03-14.zip</span></p>
+            <ul>
+              <li><span class="mono">01_Front-Door_13-52.mp4</span><span class="small sub">14.2 MB</span></li>
+              <li><span class="mono">02_Driveway_14-15.mp4</span><span class="small sub">19.8 MB</span></li>
+              <li><span class="mono">03_Front-Door_14-21.mp4</span><span class="small sub">11.6 MB</span></li>
+              <li><span class="mono">incident-summary.txt</span><span class="small sub">Includes 1 logged gap</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PROMISE #5: Interactive $2.99/camera/month calculator -->
+    <section id="pricing" class="section border-top">
+      <div class="wrap pricing-grid">
+        <div class="pricing-copy">
+          <h2>$2.99 per camera, per month.</h2>
+          <p class="sub body-gap">
+            One simple monthly price per selected Ring camera or doorbell via Native Ring Billing.
+            Ring sensors, plugs, and switches are included free. Cancel anytime inside Ring My Apps.
+          </p>
+
+          <div class="calc-box">
+            <div class="calc-header">
+              <label for="camera-slider"><strong>How many Ring cameras do you want backed up?</strong></label>
+              <div class="stepper" role="group" aria-label="Camera count">
+                <button type="button" class="step-btn" id="cam-minus" aria-label="Decrease cameras">−</button>
+                <span class="cam-count" id="cam-count-display" aria-live="polite">4</span>
+                <button type="button" class="step-btn" id="cam-plus" aria-label="Increase cameras">+</button>
+              </div>
+            </div>
+
+            <input
+              type="range"
+              id="camera-slider"
+              min="1"
+              max="10"
+              step="1"
+              value="4"
+              aria-label="Number of Ring cameras from 1 to 10"
+            >
+            <div class="slider-ticks" aria-hidden="true">
+              <span>1 cam</span>
+              <span>4 cams</span>
+              <span>8 cams</span>
+              <span>10 cams</span>
+            </div>
+
+            <div class="calc-result">
+              <div>
+                <p class="small sub">Estimated monthly total billed by Ring</p>
+                <p class="price-big" id="monthly-total">$11.96<span class="per-unit"> / month</span></p>
+              </div>
+              <div class="calc-meta">
+                <p class="small"><strong id="calc-breakdown">4 cameras × $2.99</strong></p>
+                <p class="small sub" id="annual-total">$143.52 / year · Sensors $0</p>
+              </div>
+            </div>
+
+            <p class="small sub calc-note" id="calc-tip">
+              Tip: Select all key angles (Front Door, Driveway, Backyard, Garage) in the Ring Appstore so incident downloads cover the full timeline.
+            </p>
+          </div>
+        </div>
+
+        <aside class="billing-facts" aria-label="Native Ring Billing facts">
+          <div class="dark-price-card">
+            <p class="dark-amount">$2.99</p>
+            <p class="dark-label">per camera, per month</p>
+            <p class="dark-sub">Billed by Ring from day one. No free trial. Cancel anytime in Ring My Apps and keep every file already saved.</p>
+          </div>
+          <dl class="fact-list">
+            <div>
+              <dt>Checkout &amp; billing</dt>
+              <dd>Native Ring Billing — managed directly in your Ring account.</dd>
+            </div>
+            <div>
+              <dt>Free trial</dt>
+              <dd>None (0-day hard paywall). Review all limits below before subscribing.</dd>
+            </div>
+            <div>
+              <dt>Sensors</dt>
+              <dd>Included free with any selected camera or doorbell.</dd>
+            </div>
+            <div>
+              <dt>Your files if you cancel</dt>
+              <dd>Every saved MP4 stays on your PC, NAS, and Google Drive permanently.</dd>
+            </div>
+          </dl>
+        </aside>
+      </div>
+    </section>
+
+    <!-- FACTUAL COMPARISON TABLE (Grounded strictly in pubstoop.com/index.md) -->
+    <section id="compare" class="section surface-band border-top">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>How Everkeep compares to Ring cloud storage and backup apps</h2>
+          <p class="sub">
+            Factual comparison grounded in published Ring Appstore listings via
+            <a href="https://pubstoop.com/index.md" target="_blank" rel="noopener noreferrer">Pubstoop</a>
+            (verified Dec 25, 2026). "Not advertised" means the feature is not stated on the app's public listing.
+          </p>
+        </div>
+
+        <div class="table-scroll">
+          <table class="compare-table" id="compare-table">
+            <thead>
+              <tr>
+                <th scope="col">Capability</th>
+                <th scope="col" class="col-everkeep">Everkeep</th>
+                <th scope="col">Ring Cloud Alone</th>
+                <th scope="col" data-named="Footage Forever" data-generic="Hosted Archive App">Footage Forever</th>
+                <th scope="col" data-named="Vault" data-generic="Cloud / S3 Backup App">Vault</th>
+                <th scope="col" data-named="Save To Google Drive" data-generic="Drive-Only Backup App">Save To Google Drive</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Published price / camera</th>
+                <td class="col-everkeep"><strong>$2.99 / mo</strong></td>
+                <td>Included with Ring plan</td>
+                <td>$2.99 / mo</td>
+                <td>$1.99 / mo</td>
+                <td>$1.99 / mo</td>
+              </tr>
+              <tr>
+                <th scope="row">Retention past 180 days</th>
+                <td class="col-everkeep"><span class="dot" aria-hidden="true"></span><strong>Permanent (your drive)</strong></td>
+                <td class="warn">Deletes at up to 180 days</td>
+                <td>Hosted archive</td>
+                <td>Your cloud / S3 NAS</td>
+                <td>Your Google Drive</td>
+              </tr>
+              <tr data-pc-nas="true">
+                <th scope="row">Plain Windows PC / NAS folder (no public IP)</th>
+                <td class="col-everkeep"><span class="dot" aria-hidden="true"></span><strong>Yes</strong></td>
+                <td>Manual download only</td>
+                <td>Not advertised</td>
+                <td>NAS via public HTTPS S3 only</td>
+                <td>Not advertised</td>
+              </tr>
+              <tr>
+                <th scope="row">Google Drive plain MP4 copy</th>
+                <td class="col-everkeep"><span class="dot" aria-hidden="true"></span><strong>Yes (dual copy)</strong></td>
+                <td>No</td>
+                <td>Not advertised (hosted)</td>
+                <td>Yes</td>
+                <td>Yes</td>
+              </tr>
+              <tr>
+                <th scope="row">Searchable archive (camera, date, event)</th>
+                <td class="col-everkeep"><span class="dot" aria-hidden="true"></span><strong>Yes</strong></td>
+                <td>Up to 180 days in Ring</td>
+                <td>Yes</td>
+                <td>Not advertised</td>
+                <td>Not advertised</td>
+              </tr>
+              <tr>
+                <th scope="row">Honest gap log (shows unsaved windows)</th>
+                <td class="col-everkeep"><span class="dot" aria-hidden="true"></span><strong>Yes</strong></td>
+                <td>No</td>
+                <td>Not advertised</td>
+                <td>Not advertised</td>
+                <td>Transfer status</td>
+              </tr>
+              <tr>
+                <th scope="row">Multi-camera incident folder &amp; ZIP</th>
+                <td class="col-everkeep"><span class="dot" aria-hidden="true"></span><strong>Yes, built-in</strong></td>
+                <td>No</td>
+                <td>Time-span MP4</td>
+                <td>Claim Kit</td>
+                <td>Not advertised</td>
+              </tr>
+              <tr>
+                <th scope="row">Free trial</th>
+                <td class="col-everkeep">None (0-day paywall)</td>
+                <td>Ring plan dependent</td>
+                <td>7 days</td>
+                <td>7 days</td>
+                <td>7 days</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- HONEST LIMITS & COMPLIANCE DISCLOSURES -->
+    <section id="limits" class="section border-top">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Before you subscribe: honest limits</h2>
+          <p class="sub">Because Everkeep has no free trial, we spell out every Ring platform limit upfront so there are zero surprises.</p>
+        </div>
+
+        <div class="limits-grid">
+          <div class="limit-item">
+            <h3><span class="dot warn" aria-hidden="true"></span>Video Encryption (E2EE / TAKE) excluded</h3>
+            <p class="sub">
+              Ring Appstore apps cannot access clips from cameras using Ring Video Encryption (TAKE or End-to-End Encryption).
+              Do not select encrypted cameras at checkout so you never pay $2.99/mo for a camera that cannot be backed up.
+            </p>
+          </div>
+          <div class="limit-item">
+            <h3><span class="dot warn" aria-hidden="true"></span>Forward-only from the day you link</h3>
+            <p class="sub">
+              Everkeep automatically saves every new motion and doorbell clip starting today. It cannot recover deleted, expired, or historical clips from before you connect.
+            </p>
+          </div>
+          <div class="limit-item">
+            <h3><span class="dot warn" aria-hidden="true"></span>Audio off &amp; Ring watermark retained</h3>
+            <p class="sub">
+              Clips save up to 1080p without sound (audio off by default) and retain Ring's standard overlay/watermark. Areas masked by your Ring privacy zones stay hidden in saved clips.
+            </p>
+          </div>
+          <div class="limit-item">
+            <h3><span class="dot warn" aria-hidden="true"></span>Requires an active paid Ring plan</h3>
+            <p class="sub">
+              Works with US Ring accounts on an active paid Ring Protect plan. Cancelling your Ring plan stops Ring recording and automatically deactivates Ring Appstore add-ons.
+            </p>
+          </div>
+        </div>
+
+        <div class="cancel-note">
+          <p>
+            <strong>Cancelling &amp; keeping your files:</strong> Subscriptions are billed and cancelled inside <strong>Ring My Apps</strong>.
+            Deleting your Everkeep account removes your Everkeep settings, but does not cancel Ring billing — always cancel in Ring My Apps first.
+            Every MP4 already saved to your PC, NAS, or Google Drive remains yours forever.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- PRE-LAUNCH WAITLIST FORM STUB (Ready for domain + ESP webhook hookup) -->
+    <section id="waitlist" class="section surface-band border-top">
+      <div class="wrap waitlist-grid">
+        <div>
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Launch notification list</p>
+          <h2>Get notified when Everkeep opens in the Ring Appstore.</h2>
+          <p class="sub body-gap">
+            Leave your email and camera setup below. We will send one plain-text launch email when Everkeep goes live — no spam, one-click unsubscribe.
+          </p>
+          <p class="small sub">
+            Note: Everkeep is an independent app compatible with Ring cameras, not endorsed or built by Ring.
+            <!-- LAUNCH-ONLY SLOT: Insert unmodified Ring Appstore badge from RingAppstore_Badge_US_EN.zip here with ≥100px width (200px @2x), ≥1/4 height margin, and UTM link once certified. Never add a "Connect Ring" button. -->
+          </p>
+        </div>
+
+        <form
+          class="waitlist-form"
+          id="waitlist-form"
+          data-waitlist-endpoint=""
+          novalidate
+        >
+          <div class="field">
+            <label for="wl-email">Email address</label>
+            <input id="wl-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="wl-cams">Ring cameras to back up</label>
+              <select id="wl-cams" name="camera_count">
+                <option value="1">1 camera ($2.99/mo)</option>
+                <option value="2">2 cameras ($5.98/mo)</option>
+                <option value="3">3 cameras ($8.97/mo)</option>
+                <option value="4" selected>4 cameras ($11.96/mo)</option>
+                <option value="5">5 cameras ($14.95/mo)</option>
+                <option value="6">6 cameras ($17.94/mo)</option>
+                <option value="7">7 cameras ($20.93/mo)</option>
+                <option value="8">8 cameras ($23.92/mo)</option>
+                <option value="9">9 cameras ($26.91/mo)</option>
+                <option value="10">10+ cameras ($29.90+/mo)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="wl-storage">Where you want copies saved</label>
+              <select id="wl-storage" name="storage_pref">
+                <option value="pc_nas_and_drive" selected>Windows PC / NAS + Google Drive</option>
+                <option value="google_drive">Google Drive only</option>
+                <option value="pc_nas_only">Windows PC / NAS only</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="wl-ready" name="paid_ring_standard" value="yes">
+            <span class="small">I have an active US paid Ring plan and understand encrypted (E2EE/TAKE) cameras are excluded.</span>
+          </label>
+
+          <!-- Hidden UTM capture fields populated by app.js -->
+          <input type="hidden" name="utm_source" id="utm_source">
+          <input type="hidden" name="utm_medium" id="utm_medium">
+          <input type="hidden" name="utm_campaign" id="utm_campaign">
+          <input type="hidden" name="utm_content" id="utm_content">
+          <input type="hidden" name="utm_term" id="utm_term">
+
+          <button type="submit" class="btn main full-btn">Join launch notification list</button>
+          <p class="form-status small" id="waitlist-status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer border-top">
+    <div class="wrap footer-inner">
+      <div>
+        <p class="wordmark-sm">Everkeep</p>
+        <p class="small sub">Compatible with Ring cameras. Independent software — not affiliated with, sponsored by, or endorsed by Ring LLC or Amazon.</p>
+      </div>
+      <div class="footer-links small sub">
+        <a href="#limits">Pricing &amp; limits</a>
+        <a href="#compare">Compare</a>
+        <a href="mailto:support@everkeep.app">support@everkeep.app</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
