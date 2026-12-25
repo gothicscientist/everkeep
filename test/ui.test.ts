@@ -1045,12 +1045,90 @@ describe('from first opening the app to a paid camera', () => {
   it('answers "Check again" in Settings', async () => {
     const context = await unpaid();
     expect(await read(context, '/settings')).toContain('href="/settings?checked=1"');
-    expect(await read(context, '/settings?checked=1')).toContain('Checked just now. Ring shows no active plan yet.');
+    const still = await read(context, '/settings?checked=1');
+    expect(still).toContain('Checked just now. Ring shows no active plan yet.');
+    expect(still.match(/Ring shows no active plan/g)).toHaveLength(1);
     pay(context);
     const paid = await read(context, '/settings?checked=1');
     expect(paid).toContain('Your plan is active.');
     expect(paid).toContain('Paid through Jan 24, 2027');
     expect(paid).not.toContain('Check again');
+  });
+
+  it('keeps the plan card, step count and Check again on /ring/linked when Ring does not answer', async () => {
+    const fresh = await unpaid();
+    fresh.fake.failNext(SUBSCRIPTIONS, 403);
+    const start = await read(fresh, '/ring/linked?checked=1');
+    expect(start).toContain('<h1>Two steps left</h1>');
+    expect(start).toContain('Start your plan');
+    expect(start).toContain('Ring did not answer. Try again in a few minutes.');
+    expect(start).toContain('href="/ring/linked?checked=1"');
+    expect(start).toContain('We could not check your plan.');
+    expect(start).not.toContain('cameras covered');
+    expect(start).not.toContain('Not in your Everkeep plan');
+    expect(start).not.toContain('To add a camera, open Ring My Apps');
+
+    const lapsed = await linked(false);
+    await connectDrive(lapsed);
+    await endPlan(lapsed);
+    lapsed.fake.failNext(SUBSCRIPTIONS, 403);
+    const restart = await read(lapsed, '/ring/linked?checked=1');
+    expect(restart).toContain('Restart your plan');
+    expect(restart).toContain('Ring did not answer. Try again in a few minutes.');
+    expect(restart).toContain('href="/ring/linked?checked=1"');
+    expect(restart).toContain('We could not check your plan.');
+    expect(restart).not.toContain('cameras covered');
+    expect(restart).not.toContain('Not in your Everkeep plan');
+    expect(restart).not.toContain('To add a camera, open Ring My Apps');
+
+    // Setup also notes that Ring did not answer alongside the ended date.
+    lapsed.fake.failNext(SUBSCRIPTIONS, 403);
+    const setupEnded = await read(lapsed, '/onboarding');
+    expect(setupEnded).toContain('Your plan ended Dec 27, 2026.');
+    expect(setupEnded).toContain('Ring did not answer');
+  });
+
+  it('hides plan actions and unpaid camera lines while Ring is signed out', async () => {
+    const signOut = async (context: Context) => {
+      context.fake.revokeAccessTokens();
+      context.fake.revokeRefreshTokens();
+      const connection = (await context.stores.connections.get(alice.accountId))!;
+      await context.stores.connections.replace(
+        { ...connection, status: 'needs_relink', version: connection.version + 1 },
+        connection.version,
+      );
+    };
+
+    // Unpaid and signed out.
+    const fresh = await unpaid();
+    await signOut(fresh);
+    for (const path of ['/settings', '/settings?checked=1', '/ring/linked', '/ring/linked?checked=1']) {
+      const text = await read(fresh, path);
+      expect(text, path).toContain('Ring is signed out');
+      expect(text, path).toContain('Your plan can be checked after Ring is linked again.');
+      expect(text, path).not.toContain('Start your plan');
+      expect(text, path).not.toContain('Restart your plan');
+      expect(text, path).not.toContain('Check again');
+      expect(text, path).not.toContain('Ring did not answer');
+      expect(text, path).not.toContain('Not in your Everkeep plan');
+      expect(text, path).not.toContain('Not in your plan');
+      expect(text, path).not.toContain('cameras covered');
+    }
+
+    // Ended plan and signed out: never claim the plan ended when it may have renewed.
+    const lapsed = await linked(false);
+    await connectDrive(lapsed);
+    await endPlan(lapsed);
+    await signOut(lapsed);
+    for (const path of ['/settings', '/settings?checked=1', '/ring/linked']) {
+      const text = await read(lapsed, path);
+      expect(text, path).toContain('Ring is signed out');
+      expect(text, path).toContain('Your plan can be checked after Ring is linked again.');
+      expect(text, path).not.toContain('Your plan ended');
+      expect(text, path).not.toContain('Restart your plan');
+      expect(text, path).not.toContain('Check again');
+      expect(text, path).not.toContain('Not in your Everkeep plan');
+    }
   });
 
   it('ticks a setup step only when it is really done, and offers one button', async () => {
@@ -1100,15 +1178,28 @@ describe('from first opening the app to a paid camera', () => {
     expect(now.text).toContain('Open Everkeep from the Ring app.');
   });
 
-  it('counts no steps when Ring shares no camera to save', async () => {
+  it('counts no steps when Ring shares no camera to save, and puts the reason first', async () => {
     const context = await linked(false);
     context.fake.setDevices(alice.accountId, []);
     await context.maintain();
     const cameras = await read(context, '/ring/linked');
     expect(cameras).toContain('<h1>Your cameras</h1>');
     expect(cameras).toContain('Ring shared no cameras with Everkeep.');
+    expect(cameras.indexOf('Ring shared no cameras with Everkeep.')).toBeLessThan(
+      cameras.indexOf('Connect Google Drive'),
+    );
+    expect(cameras).not.toContain('btn gold');
     const clips = await read(context, '/clips');
     expect(clips).toContain('No camera to save');
     expect(clips).not.toContain('One step left');
+    const setupText = await read(context, '/onboarding');
+    expect(setupText).toContain('Everkeep has no camera from Ring right now.');
+    expect(setupText).not.toContain('Press your doorbell or walk past a camera');
+
+    // Connected Drive + active plan, still no savable camera: Setup points to Review cameras.
+    await connectDrive(context);
+    const setupConnected = await read(context, '/onboarding');
+    expect(setupConnected).toContain('Review cameras');
+    expect(setupConnected).not.toContain('Press your doorbell or walk past a camera');
   });
 });

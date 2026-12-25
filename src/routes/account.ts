@@ -81,31 +81,39 @@ export function isTimeZone(value: string): boolean {
   }
 }
 
-function cameraLine(camera: Camera, accountId: string, noPlan: boolean): string {
+type CameraPlanMode = 'active' | 'none' | 'unknown';
+
+function cameraLine(
+  camera: Camera,
+  accountId: string,
+  planMode: CameraPlanMode,
+  allowCheck: boolean,
+): string {
   const missed = camera.missed === 1 ? '1 event was' : `${camera.missed} events were`;
   const status =
     camera.encrypted === true
       ? 'Video encryption is on, so Everkeep cannot save this camera.'
       : !camera.inPlan && !camera.isCamera
         ? 'Ring did not say whether this is a camera.'
-        : !camera.inPlan
-? `${noPlan ? 'Not saved.' : 'Not in your Everkeep plan, so it is not being saved.'}${
-              camera.missed ? ` ${missed} not saved in the past 7 days.` : ''
-            }`
-          : camera.encrypted === false
-            ? 'In your plan.'
-            : 'In your plan. Ring did not say whether video encryption is on.';
+        : planMode === 'unknown'
+          ? ''
+          : !camera.inPlan
+            ? `${planMode === 'none' ? 'Not saved.' : 'Not in your Everkeep plan, so it is not being saved.'}${
+                camera.missed ? ` ${missed} not saved in the past 7 days.` : ''
+              }`
+            : camera.encrypted === false
+              ? 'In your plan.'
+              : 'In your plan. Ring did not say whether video encryption is on.';
+  const detail = [status, camera.online === false ? 'Offline now.' : ''].filter(Boolean).join(' ');
   const check =
-    camera.encrypted === false
+    !allowCheck || camera.encrypted === false
       ? ''
       : `<form method="post" action="/api/cameras/check">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
 <input type="hidden" name="deviceId" value="${escapeHtml(camera.id)}">
 <button class="btn soft sm" type="submit"><span>Check ${escapeHtml(camera.name)} again</span></button>
 </form>`;
-  return `<li><strong>${escapeHtml(camera.name)}</strong>: ${status}${
-    camera.online === false ? ' Offline now.' : ''
-  }${check}</li>`;
+  return `<li><strong>${escapeHtml(camera.name)}</strong>${detail ? `: ${detail}` : ''}${check}</li>`;
 }
 
 /** Never suggest paying for a sensor, or for a camera that may turn out to be encrypted. */
@@ -182,8 +190,15 @@ ${timeZoneSelect(savedZone)}
   async function cameraSection(
     accountId: string,
     timeZone: string,
-  ): Promise<{ html: string; plan: PlanAnswer; until?: number; savable?: boolean }> {
-    let cameras: Camera[];
+  ): Promise<{
+    html: string;
+    plan: PlanAnswer;
+    planActive: boolean;
+    until?: number;
+    savable?: boolean;
+    signedOut: boolean;
+  }> {
+    let cameras: Camera[] | undefined;
     let asOf: number | undefined;
     try {
       ({ cameras, asOf } = await deps.coverage.list(accountId));
@@ -192,38 +207,53 @@ ${timeZoneSelect(savedZone)}
         accountId,
         error: error instanceof Error ? error.name : 'unknown',
       });
-      return {
-        html: '<p>We could not read your cameras from Ring. Reload this page in a few minutes.</p>',
-        plan: 'no_answer',
-      };
     }
+    // Asking Ring above is what tells us whether it still accepts us.
+    const signedOut = (await deps.stores.connections.get(accountId))?.status === 'needs_relink';
     const coverage = (await deps.stores.billing.get(accountId))?.coverage ?? [];
     const until = coverage.length
       ? Math.max(...coverage.map((entry) => entry.expiresAt))
       : undefined;
-    const plan: PlanAnswer =
-      asOf !== undefined
-        ? 'no_answer'
-        : until !== undefined && until > now()
-          ? 'active'
-          : 'none';
-    const noPlan = plan === 'none';
+    const planActive = until !== undefined && until > now();
+    const answered = cameras !== undefined && asOf === undefined;
+    const plan: PlanAnswer = !answered ? 'no_answer' : planActive ? 'active' : 'none';
+    if (cameras === undefined) {
+      return {
+        html: signedOut
+          ? '<p>Your cameras and plan can be checked after Ring is linked again.</p>'
+          : '<p>We could not read your cameras from Ring. Reload this page in a few minutes.</p>',
+        plan,
+        planActive,
+        until,
+        signedOut,
+      };
+    }
     if (cameras.length === 0) {
       const html =
         '<p>Ring shared no cameras with Everkeep. Ring does not share cameras with end-to-end encryption.</p>';
-      return { html, plan, until };
+      return { html, plan, planActive, until, savable: false, signedOut };
     }
+    const planMode: CameraPlanMode =
+      signedOut || (!answered && !planActive) ? 'unknown' : planActive ? 'active' : 'none';
     // Only what Ring confirmed counts, and only that is worth paying for.
     const covered = cameras.filter((camera) => camera.inPlan && camera.encrypted === false).length;
     const total = cameras.filter((camera) => camera.inPlan || camera.isCamera).length;
-    // Without a plan, the panel above says what to do.
-    const canAdd = !noPlan && cameras.some(isWorthAdding);
-    const paidButUnsavable = cameras.some((camera) => camera.inPlan && camera.encrypted);
-    const old = asOf === undefined ? undefined : dateAndTime(asOf, timeZone);
+    // Without a confirmed active plan, the panel above (or the signed-out banner) says what to do.
+    const canAdd = planMode === 'active' && cameras.some(isWorthAdding);
+    const paidButUnsavable =
+      planMode === 'active' && cameras.some((camera) => camera.inPlan && camera.encrypted);
+    const old = !signedOut && asOf !== undefined ? dateAndTime(asOf, timeZone) : undefined;
+    const planLine = signedOut
+      ? '<p>Your plan can be checked after Ring is linked again.</p>'
+      : planMode === 'unknown'
+        ? '<p>We could not check your plan.</p>'
+        : total > 0 && planMode === 'active'
+          ? `<p>${covered} of ${total} cameras covered.</p>`
+          : '';
     const html = [
       old ? `<p>Ring is not answering. This is from ${old.date}, ${old.time}.</p>` : '',
-      total > 0 && !noPlan ? `<p>${covered} of ${total} cameras covered.</p>` : '',
-      `<ul>${cameras.map((camera) => cameraLine(camera, accountId, noPlan)).join('')}</ul>`,
+      planLine,
+      `<ul>${cameras.map((camera) => cameraLine(camera, accountId, planMode, !signedOut)).join('')}</ul>`,
       canAdd
         ? '<p>To add a camera, open Ring My Apps in the Ring app and change your Everkeep plan.</p>'
         : '',
@@ -233,14 +263,19 @@ ${timeZoneSelect(savedZone)}
         : '',
       '<p class="sub"><a href="/help">Is a camera missing here?</a></p>',
     ].join('');
-    return { html, plan, until, savable: covered > 0 };
+    return { html, plan, planActive, until, savable: covered > 0, signedOut };
   }
 
   /** The first thing to do: nothing is saved before it is done. */
-  function planPanel(until: number | undefined, timeZone: string, checked: boolean): string {
+  function planPanel(
+    until: number | undefined,
+    timeZone: string,
+    checked: boolean,
+    answer: PlanAnswer,
+  ): string {
     const ended = until === undefined ? undefined : dateAndTime(until, timeZone).date;
     return `<div class="panel todo"><h2>${ended ? 'Restart your plan' : 'Start your plan'}</h2>
-${checked ? checkedNotice('none') : ''}
+${checked || answer === 'no_answer' ? checkedNotice(answer) : ''}
 <p>${ended ? `Your plan ended ${ended}. New clips are not saved. ` : ''}<strong>${PRICE}.</strong> Billed by Ring.</p>
 ${planSteps(ended !== undefined, '/ring/linked')}</div>`;
   }
@@ -259,31 +294,47 @@ ${planSteps(ended !== undefined, '/ring/linked')}</div>`;
     let toConnect = false;
     let ready = connections.length > 0;
     let noCamera = false;
+    let signedOut = false;
+    let showedPlanPanel = false;
     let answer: PlanAnswer = 'active';
     let paidUntil: number | undefined;
     for (const connection of connections) {
       const cameras = await cameraSection(connection.accountId, timeZone);
-      const noPlan = cameras.plan === 'none';
-      const drive = await driveSection(connection.accountId, user.timeZone, !noPlan);
+      signedOut ||= cameras.signedOut;
+      const needsPlan = !cameras.signedOut && !cameras.planActive;
+      const noSavableCamera = !cameras.signedOut && cameras.planActive && !cameras.savable;
+      const drive = await driveSection(
+        connection.accountId,
+        user.timeZone,
+        !needsPlan && !cameras.signedOut && !noSavableCamera,
+      );
       const computer = (await deps.companionSection?.(connection, timeZone)) ?? '';
-      toStart ||= noPlan && cameras.until === undefined;
+      toStart ||= needsPlan && cameras.until === undefined;
       toConnect ||= drive.isNew && !deps.companionSection;
       // Then the title counts no steps: Google Drive alone would save nothing.
-      noCamera ||= cameras.plan === 'active' && !cameras.savable;
-      ready &&= cameras.plan === 'active' && !drive.todo && !noCamera;
+      noCamera ||= noSavableCamera;
+      ready &&= cameras.planActive && !drive.todo && !noSavableCamera && !cameras.signedOut;
       if (cameras.plan !== 'active') answer = cameras.plan;
       paidUntil = cameras.until;
       // What needs the customer comes first and stands alone. One thing at a time is marked.
-      if (noPlan) panels.push(planPanel(cameras.until, timeZone, checked));
-      if (drive.todo) panels.push(`<div class="panel${noPlan ? '' : ' todo'}">${drive.html}</div>`);
-      panels.push(
-        `<div class="panel">${cameras.html}${drive.todo ? '' : drive.html}${computer}</div>`,
-      );
+      if (needsPlan) {
+        panels.push(planPanel(cameras.until, timeZone, checked, cameras.plan));
+        showedPlanPanel = true;
+      }
+      if (noSavableCamera && drive.isNew) {
+        panels.push(`<div class="panel todo">${cameras.html}${computer}</div>`);
+        if (drive.html) panels.push(`<div class="panel">${drive.html}</div>`);
+      } else {
+        if (drive.todo) {
+          panels.push(
+            `<div class="panel${needsPlan || cameras.signedOut ? '' : ' todo'}">${drive.html}</div>`,
+          );
+        }
+        panels.push(
+          `<div class="panel">${cameras.html}${drive.todo ? '' : drive.html}${computer}</div>`,
+        );
+      }
     }
-    // Asking for the cameras above is what tells us whether Ring still accepts us.
-    const signedOut = (await deps.stores.connections.listByUser(user.id)).some(
-      ({ status }) => status === 'needs_relink',
-    );
     if (deps.drive) {
       // The Drive form redirects to Google, which browsers check against form-action.
       res.set(
@@ -299,9 +350,9 @@ ${planSteps(ended !== undefined, '/ring/linked')}</div>`;
     const left = signedOut || noCamera ? 0 : Number(toStart) + Number(toConnect);
     // What is already done, while there is more to do.
     const done =
-      left > 0 && connections.length === 1 && answer !== 'no_answer'
+      left > 0 && connections.length === 1
         ? `<div class="row"><span class="chip">✓ Ring linked</span>${
-            answer === 'active' && paidUntil !== undefined
+            paidUntil !== undefined && paidUntil > now()
               ? `<span class="chip">✓ Paid through ${dateAndTime(paidUntil, timeZone).date}</span>`
               : ''
           }</div>`
@@ -311,7 +362,7 @@ ${planSteps(ended !== undefined, '/ring/linked')}</div>`;
       200,
       ['Your cameras', 'One step left', 'Two steps left'][left]!,
       `${signedOut ? RING_SIGNED_OUT : ''}
-${checked && !signedOut && answer !== 'none' ? checkedNotice(answer) : ''}
+${checked && !signedOut && !showedPlanPanel ? checkedNotice(answer) : ''}
 ${done}
 ${panels.join('')}
 <div class="panel">

@@ -217,62 +217,6 @@ export function renderSavingStoppedEmail(input: {
   return { subject, html, text, headers: unsubscribeHeaders(input.stopUrl) };
 }
 
-/** Ring no longer accepts our access. Only the Ring app can fix it, so there is no button. */
-export function renderRingLinkEndedEmail(input: {
-  emailsUrl: string;
-  stopUrl: string;
-  companyName: string;
-  postalAddress: string;
-  pc: boolean;
-}): RenderedEmail {
-  const subject = 'Everkeep: Ring is signed out, saving has stopped';
-  const headline = 'Ring is signed out';
-  const subline = 'New clips are not saved until you link Ring again.';
-  const steps = ['Open the Ring app.', 'Open Everkeep from there.', 'Tap Finish linking.'];
-  const savedNote = input.pc
-    ? 'Clips already saved stay in your Google Drive and on your computer.'
-    : 'Clips already saved stay in your Google Drive.';
-
-  const html = wrapHtml({
-    title: subject,
-    preview: subline,
-    bannerTone: 'warn',
-    headline,
-    subline,
-    bodyHtml: `<p style="margin:0;"><strong>To start saving again:</strong></p>
-<ol style="margin:12px 0 16px 0;padding-left:20px;">${steps
-      .map((s) => `<li style="margin:6px 0;">${s}</li>`)
-      .join('')}</ol>
-<p style="margin:0;color:#55665E;">${savedNote}</p>`,
-    footer: {
-      emailsUrl: input.emailsUrl,
-      stopUrl: input.stopUrl,
-      stopLabel: 'Stop saving alerts',
-      companyName: input.companyName,
-      postalAddress: input.postalAddress,
-    },
-  });
-
-  const legal = [input.companyName, input.postalAddress].filter(Boolean).join(', ');
-  const text = [
-    'EVERKEEP',
-    '',
-    headline,
-    subline,
-    '',
-    'To start saving again:',
-    ...steps.map((s, i) => `${i + 1}. ${s}`),
-    '',
-    savedNote,
-    '',
-    `Change emails: ${input.emailsUrl}`,
-    `Stop saving alerts: ${input.stopUrl}`,
-    ...(legal ? [legal] : []),
-  ].join('\n');
-
-  return { subject, html, text, headers: unsubscribeHeaders(input.stopUrl) };
-}
-
 /** Sent once per account, for the first clip in Google Drive. Says what happened, sells nothing. */
 export function renderFirstClipSavedEmail(input: {
   camera: string;

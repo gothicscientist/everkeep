@@ -116,16 +116,22 @@ export async function readLiveStatus(
 }
 
 /** One camera in Settings: a mark, its name and what Everkeep does with it. */
-function cameraState(camera: CameraRecord & { online?: boolean }, paid: boolean): string {
+function cameraState(
+  camera: CameraRecord & { online?: boolean },
+  paid: boolean,
+  signedOut = false,
+): string {
   const [mark, look, words] = camera.encrypted
     ? ['!', 'gap', 'Encrypted · Cannot save while encryption is on']
-    : !paid
-      ? ['·', 'muted', 'Not in your plan · Not saved']
-      : camera.online === false
-        ? ['!', 'gap', 'In your plan · Offline now']
-        : camera.encrypted === undefined
-          ? ['·', 'muted', 'In your plan · Ring did not say whether it is encrypted']
-          : ['✓', '', 'In your plan'];
+    : signedOut
+      ? ['·', 'muted', 'Not saving while Ring is signed out']
+      : !paid
+        ? ['·', 'muted', 'Not in your plan · Not saved']
+        : camera.online === false
+          ? ['!', 'gap', 'In your plan · Offline now']
+          : camera.encrypted === undefined
+            ? ['·', 'muted', 'In your plan · Ring did not say whether it is encrypted']
+            : ['✓', '', 'In your plan'];
   return `<span class="tick ${look}" aria-hidden="true">${mark}</span><div class="grow"><strong>${escapeHtml(camera.name)}</strong><div class="sub">${words}</div></div>`;
 }
 
@@ -208,6 +214,7 @@ ${NEW_HERE}
       status = await readLiveStatus(deps, accountIds, now());
     }
     const connections = await stores.connections.listByUser(user.id);
+    const signedOut = connections.some((c) => c.status === 'needs_relink');
     const cameras = (await stores.cameras.list(accountIds)).filter((c) => !c.removedAt);
 
     const billing = new Map(
@@ -220,19 +227,30 @@ ${NEW_HERE}
     let planCopy: string;
     let steps = `<h3>Change or cancel</h3>
   <p>${CANCEL_STEPS} Saved clips stay where they are.</p>`;
-    if (status.planActive && status.paidThrough) {
+    if (signedOut) {
+      planCopy =
+        '<span class="chip off">Saving is paused</span> Your plan can be checked after Ring is linked again.';
+    } else if (status.planActive && status.paidThrough) {
       const until = dateAndTime(status.paidThrough, timeZone).date;
       planCopy = `<span class="chip">Active</span> <strong>Paid through ${escapeHtml(until)}</strong>`;
     } else if (status.planActive) {
       planCopy = '<span class="chip">Active</span>';
     } else if (status.paidThrough && status.paidThrough <= now()) {
       const ended = dateAndTime(status.paidThrough, timeZone).date;
-      planCopy = `<span class="chip warn">Saving is paused</span> Your plan ended ${escapeHtml(ended)}.`;
+      planCopy = `<span class="chip warn">Saving is paused</span> Your plan ended ${escapeHtml(ended)}.${
+        !answered && !checked ? ' Ring did not answer, so a restart may be missing here.' : ''
+      }`;
       steps = `<h3>Restart your plan in Ring My Apps</h3>
   ${planSteps(true, '/settings')}
   <p class="sub">Saved clips stay where they are.</p>`;
     } else {
-      planCopy = `<span class="chip off">Saving is paused</span> ${answered ? 'Ring shows no active plan.' : 'Ring did not answer, so your plan may be missing here.'}`;
+      planCopy = `<span class="chip off">Saving is paused</span>${
+        checked
+          ? ''
+          : answered
+            ? ' Ring shows no active plan.'
+            : ' Ring did not answer, so your plan may be missing here.'
+      }`;
       steps = `<h3>Start your plan in the Ring Appstore</h3>
   ${planSteps(false, '/settings')}
   ${answered ? '' : steps}`;
@@ -256,18 +274,17 @@ ${NEW_HERE}
         ? `<ul class="rows">${cameras
             .map(
               (c) =>
-                `<li>${cameraState(c, paid(c))}<a href="/ring/linked">Details</a></li>`,
+                `<li>${cameraState(c, paid(c), signedOut)}<a href="/ring/linked">Details</a></li>`,
             )
             .join('')}</ul>`
         : '<p class="sub">No cameras synced yet. <a href="/ring/linked">Check cameras</a></p>';
 
-    const signedOut = connections.some((c) => c.status === 'needs_relink');
     const body = `${signedOut ? RING_SIGNED_OUT : ''}
 <section class="panel">
   <h2>Plan · Automatic backup</h2>
-  ${checked ? checkedNotice(!answered ? 'no_answer' : status.planActive ? 'active' : 'none') : ''}
+  ${checked && !signedOut ? checkedNotice(!answered ? 'no_answer' : status.planActive ? 'active' : 'none') : ''}
   <p>${planCopy}</p>
-  <p class="sub">${paidCount ? `${paidCount} ${paidCount === 1 ? 'camera' : 'cameras'} in your plan. ` : ''}${PRICE}. Billed by Ring.</p>
+  <p class="sub">${!signedOut && paidCount ? `${paidCount} ${paidCount === 1 ? 'camera' : 'cameras'} in your plan. ` : ''}${PRICE}. Billed by Ring.</p>
   ${steps}
 </section>
 
@@ -499,6 +516,14 @@ ${NEW_HERE}
     }
     // Asking Ring is what tells us whether it still accepts us.
     const connections = await stores.connections.listByUser(user.id);
+    const cameras = (await stores.cameras.list(accountIds)).filter((c) => !c.removedAt);
+    const billing = new Map(
+      await Promise.all(accountIds.map(async (id) => [id, await stores.billing.get(id)] as const)),
+    );
+    const savable = cameras.filter(
+      (c) => c.encrypted !== true && isPaid(c, billing.get(c.accountId), now()),
+    );
+    const noSavableCamera = status.planActive && savable.length === 0;
     const until =
       status.paidThrough === undefined
         ? undefined
@@ -518,9 +543,13 @@ ${NEW_HERE}
         done: status.planActive,
         words: status.planActive
           ? `Paid through ${until}.`
-          : !answered && !until
-            ? 'Ring did not answer. Try again in a few minutes.'
-            : `${until ? `Your plan ended ${until}. ` : ''}${PRICE}, billed by Ring.`,
+          : !linked
+            ? 'Your plan can be checked after Ring is linked again.'
+            : !answered
+              ? until
+                ? `Your plan ended ${until}. Ring did not answer, so a restart may be missing here.`
+                : 'Ring did not answer. Try again in a few minutes.'
+              : `${until ? `Your plan ended ${until}. ` : ''}${PRICE}, billed by Ring.`,
         action: [until ? 'How to restart' : 'How to start', '/settings'],
       },
       {
@@ -541,8 +570,12 @@ ${NEW_HERE}
         words:
           kept > 0
             ? `${kept.toLocaleString('en-US')} ${kept === 1 ? 'clip' : 'clips'} saved.`
-            : 'Press your doorbell or walk past a camera. It takes a few minutes.',
-        action: ['Open Clips', '/clips'],
+            : noSavableCamera
+              ? cameras.length === 0
+                ? 'Everkeep has no camera from Ring right now.'
+                : 'None of your cameras can be saved right now.'
+              : 'Press your doorbell or walk past a camera. It takes a few minutes.',
+        action: noSavableCamera ? ['Review cameras', '/ring/linked'] : ['Open Clips', '/clips'],
       },
     ];
     const left = steps.filter(({ done }) => !done).length;

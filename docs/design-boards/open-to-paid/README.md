@@ -25,24 +25,24 @@ Ring sells the plan: customers start it in the Ring Appstore and manage it in Ri
 ![After: landing, signed out, how it works, linked without a plan, plan ended](png/after-1.png)
 ![Before: Clips and Settings without a plan, setup without a plan, setup done, link expired](png/before-2.png)
 ![After: Clips and Settings without a plan, setup without a plan, setup done, link expired](png/after-2.png)
-![The return: checked with no plan, checked and paid, ready](png/return.png)
+![The return: checked with no plan, checked with no answer, checked and paid, ready, Settings while Ring is signed out](png/return.png)
 
 ## Desktop
 
 ![Linked without a plan, checked and paid](png/desktop.png)
 
-## Two emails
+## First-clip email
 
-![Ring link ended, first clip saved](png/emails.png)
+![First clip saved](png/email-first-clip.png)
 
-The templates are in `src/email/templates.ts`. **Nothing sends them yet.** Rules for sending:
+The template is in `src/email/templates.ts`. **Nothing sends it yet.** Rules for sending:
 
-| | Ring link ended | First clip saved |
-|---|---|---|
-| When | Ring stops accepting our access (`needs_relink`) | The first clip is in Google Drive |
-| How often | Once each time the link ends | Once per account, ever |
-| Kind | Service alert, stopped with "Saving stopped" | Routine, counts toward Ring's limit of one a day. Not sent if every email is off |
-| Never | When the customer removed Everkeep: their data is erased | Prices, offers or anything to buy |
+| | First clip saved |
+|---|---|
+| When | The first clip is in Google Drive |
+| How often | Once per account, ever |
+| Kind | Routine, counts toward Ring's limit of one a day. Not sent if every email is off |
+| Never | Prices, offers or anything to buy |
 
 ## Make them again
 

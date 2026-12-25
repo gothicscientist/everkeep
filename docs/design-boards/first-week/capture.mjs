@@ -41,7 +41,7 @@ const vite = await createVite({
   server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
 });
 const { setup, link, linkParams, ORIGIN } = await vite.ssrLoadModule('/test/helpers/setup.ts');
-const { renderRingLinkEndedEmail, renderFirstClipSavedEmail } = await vite.ssrLoadModule('/src/email/templates.ts');
+const { renderFirstClipSavedEmail } = await vite.ssrLoadModule('/src/email/templates.ts');
 const { deliver, ringPayload } = await vite.ssrLoadModule('/test/helpers/webhooks.ts');
 
 const SECOND = 1000;
@@ -250,8 +250,22 @@ const scenes = {
     house.ctx.fake.setSubscriptions(customer.accountId, [{ devices: CAMERAS.map(({ id }) => id), expiresAt: planEnds }]);
     return { ...house, path: '/ring/linked?checked=1' };
   },
-  // The two emails. The templates are real; the values are samples.
-  '40-email-ring-link-ended': async () => email(renderRingLinkEndedEmail({ ...letter, pc: false })),
+  '38-checked-no-answer': async () => {
+    const house = await linked({ plan: false });
+    house.ctx.fake.failNext('GET /v1/accounts/me/subscriptions', 403);
+    return { ...house, path: '/ring/linked?checked=1' };
+  },
+  '39-settings-ring-signed-out': async () => {
+    planEnds = at('15', '09:00:00');
+    const house = await firstDays();
+    now = planEnds + 60 * MINUTE;
+    house.ctx.fake.revokeAccessTokens();
+    house.ctx.fake.revokeRefreshTokens();
+    const conn = await house.ctx.stores.connections.get(customer.accountId);
+    await house.ctx.stores.connections.replace({ ...conn, status: 'needs_relink', version: conn.version + 1 }, conn.version);
+    return { ...house, path: '/settings' };
+  },
+  // The first-clip email. The template is real; the values are samples.
   '41-email-first-clip': async () =>
     email(renderFirstClipSavedEmail({ ...letter, camera: 'Front Door', timeText: 'Dec 1, 2026, 9:12 AM', openUrl: `${ORIGIN}/clips` })),
 };
