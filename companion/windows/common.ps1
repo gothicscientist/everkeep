@@ -35,8 +35,9 @@ function Stop-Everkeep([string]$NodePath, [string]$Entry, [string]$ConfigDir, [s
     if ($code -ne 0) { Write-Warning 'Everkeep did not end by itself.' }
   }
   if (-not $AppRoot) { return }
-  # Only the copy of node.exe that belongs to Everkeep.
-  $own = Join-Path $AppRoot 'node.exe'
+  # Only the copy of node.exe that belongs to Everkeep. In full, because Windows can give a
+  # short form such as USERNA~1, and lists programs by the long one.
+  $own = [System.IO.Path]::GetFullPath((Join-Path $AppRoot 'node.exe'))
   Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
     Where-Object { $_.ExecutablePath -eq $own } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

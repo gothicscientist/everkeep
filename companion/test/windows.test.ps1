@@ -5,7 +5,8 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $id = 'Everkeep Test ' + [guid]::NewGuid().ToString('N').Substring(0, 6)
 $task = "$id Companion"
-$tmp = Join-Path $env:TEMP $id
+# In full: Windows can give a short form such as RUNNER~1, and programs report the long one.
+$tmp = [System.IO.Path]::GetFullPath((Join-Path $env:TEMP $id))
 $clips = Join-Path $tmp "Ring Clips & more"
 $config = Join-Path $tmp 'settings'
 $install = Join-Path $tmp 'installed app'
