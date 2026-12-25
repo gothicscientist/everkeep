@@ -179,7 +179,9 @@ Base cost is about **30 to 36 USD a month**. A macOS build would add Apple's yea
 **Account linking**
 1. `POST /oauth/token`: exchange code, call `/v1/users/me`, store tokens **unclaimed** (encrypted, 15 min expiry), then return 200. Any failure returns non-2xx.
 2. `GET /ring/link`: reject `time` older than 600 s or in the future. A link that already linked an account of the signed-in customer shows "Already linked" at any age (preflight UX-07); nobody else sees that, and a link Ring made later still shows the form.
-3. `POST /api/link` with only `nonce` and `time`: re-check freshness, constant-time match, read email, create or find the account.
+3. `POST /api/link` with only `nonce` and `time`: re-check freshness, constant-time match, read the email from Ring, create or find the account. If that read fails, use the email Ring gave with the token, or the one on file when this Ring account was linked before.
+   - Ring shares no email at all (preflight UX-06): the customer types one, and `POST /api/link/email` sends a 6-digit code to it. `POST /api/link/verify` checks the code and finishes the link. The code is asked for every time, also for a new customer, so a typed email never signs anyone in by itself and never shows who is a customer. It ends with the link (10 minutes) or after 5 wrong tries. A link sends at most 5 codes, an address gets at most 5 an hour, and both steps have an IP limit. The typed email is stored encrypted and the code as a keyed hash, inside the waiting token. Needs SES; without it the page says so and offers another try.
+   - Ring fails during a step: a page with "Try again", not an error code.
 4. Ring `POST` then `PATCH`. Only after both succeed: claim the token and set a secure, http-only session cookie.
 5. Show a confirmation screen with the linked email and devices.
 6. Returning sign-in: emailed one-time code, with attempt cap, resend cooldown and IP rate limit.

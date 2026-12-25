@@ -87,7 +87,10 @@ describe('account linking', () => {
   it('retries only the final step when Ring fails it', async () => {
     const context = setup();
     context.fake.failNext(`PATCH ${INTEGRATIONS}`, 503);
-    expect((await link(context, alice)).status).toBe(500);
+    const failed = await link(context, alice);
+    expect(failed.status).toBe(502);
+    expect(failed.text).toContain('Your Ring account is not linked yet');
+    expect(failed.text).toContain('Try again');
     expect(await context.stores.connections.get(alice.accountId)).toBeUndefined();
 
     await request(context.app)

@@ -106,6 +106,11 @@ function unsubscribeHeaders(stopUrl?: string): Record<string, string> | undefine
   };
 }
 
+function codeBlock(code: string): string {
+  const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
+  return `<p style="margin:0 0 18px 0;padding:16px 20px;background:#F4F1E8;border-radius:10px;text-align:center;font-size:30px;letter-spacing:6px;font-weight:700;color:#0B1F17;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(spaced)}</p>`;
+}
+
 export function renderSignInEmail(input: {
   code: string;
   magicUrl: string;
@@ -114,9 +119,8 @@ export function renderSignInEmail(input: {
   postalAddress: string;
 }): RenderedEmail {
   const subject = `Your Everkeep sign-in code: ${input.code}`;
-  const spaced = `${input.code.slice(0, 3)} ${input.code.slice(3)}`;
   const bodyHtml = `<p style="margin:0 0 16px 0;">Enter this 6-digit code in Everkeep, or tap the button below to sign in right away.</p>
-<p style="margin:0 0 18px 0;padding:16px 20px;background:#F4F1E8;border-radius:10px;text-align:center;font-size:30px;letter-spacing:6px;font-weight:700;color:#0B1F17;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(spaced)}</p>
+${codeBlock(input.code)}
 <p style="margin:0;color:#55665E;font-size:14px;">This code and link expire in ${input.expiresMinutes} minutes and can only be used once. If you did not ask to sign in, you can safely ignore this email.</p>`;
 
   const html = wrapHtml({
@@ -143,6 +147,41 @@ export function renderSignInEmail(input: {
     ...(legal ? ['', legal] : []),
   ].join('\n');
 
+  return { subject, html, text };
+}
+
+/** Proves an email typed while linking Ring. No link: the code belongs to that open page. */
+export function renderLinkCodeEmail(input: {
+  code: string;
+  expiresMinutes: number;
+  companyName: string;
+  postalAddress: string;
+}): RenderedEmail {
+  const subject = `Your Everkeep code: ${input.code}`;
+  const expires = `Expires in ${input.expiresMinutes} ${input.expiresMinutes === 1 ? 'minute' : 'minutes'}`;
+  const warning =
+    'Entering it links a Ring account to Everkeep under this email address. If you did not ask for it, ignore this email and do not share the code.';
+  const html = wrapHtml({
+    title: subject,
+    preview: `Your Everkeep code is ${input.code}. ${expires}.`,
+    bannerTone: 'live',
+    headline: 'Finish linking Ring',
+    subline: `${expires}.`,
+    bodyHtml: `<p style="margin:0 0 16px 0;">Enter this 6-digit code on the Everkeep page you have open.</p>
+${codeBlock(input.code)}
+<p style="margin:0;color:#55665E;font-size:14px;">${warning}</p>`,
+    footer: { companyName: input.companyName, postalAddress: input.postalAddress },
+  });
+  const legal = [input.companyName, input.postalAddress].filter(Boolean).join(', ');
+  const text = [
+    'EVERKEEP',
+    '',
+    `Your code to finish linking Ring: ${input.code}`,
+    '',
+    `Enter it on the Everkeep page you have open. ${expires} and works once.`,
+    warning,
+    ...(legal ? ['', legal] : []),
+  ].join('\n');
   return { subject, html, text };
 }
 
