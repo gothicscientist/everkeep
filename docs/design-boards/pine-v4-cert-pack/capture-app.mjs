@@ -84,6 +84,8 @@ async function household(companion) {
   const ctx = setup({ companion });
   answerPictures(ctx.fake);
   const cookie = (await link(ctx, customer)).headers['set-cookie'][0].split(';')[0];
+  // Keep any first-visit tour out of listing captures.
+  await ctx.stores.users.setTourSeen((await ctx.stores.users.findByEmail(customer.email)).id);
   const post = (path, body = {}) => request(ctx.app).post(path).set('Cookie', cookie).set('Origin', ORIGIN).type('form').send(body);
   ctx.fake.setDevices(customer.accountId, CAMERAS);
   ctx.fake.setSubscriptions(customer.accountId, [{ devices: CAMERAS.map(({ id }) => id), expiresAt: at('12-25', '09:00:00') }]);

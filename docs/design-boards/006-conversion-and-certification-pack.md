@@ -11,7 +11,7 @@ All visual assets below follow **Pine v4 Aurora**, **zero gamification**, **zero
 
 ## 1. Pubstoop Ring Appstore Conversion Benchmark
 
-Reviewed live against `https://pubstoop.com/index.md` and `https://pubstoop.com/llms.txt` (106-app Ring Appstore catalog; click and link figures reflect Ring's last published 30-day window as of Dec 1, 2026 — linked accounts are not confirmed paying subscribers):
+Reviewed live against `https://pubstoop.com/index.md` and `https://pubstoop.com/llms.txt` (110-app Ring Appstore catalog as of Dec 25, 2026; click and link figures reflect Ring's last published 30-day window as of Dec 1, 2026 — linked accounts are not confirmed paying subscribers):
 
 *The last column is our design judgment, not measured data.*
 
@@ -20,7 +20,7 @@ Reviewed live against `https://pubstoop.com/index.md` and `https://pubstoop.com/
 | **Footage Forever** | `$2.99` | 1,219 | 88 | **7.22%** | Small sample, but suggests `$2.99` can link about as well as `$1.99`. Leads with busy laptop/browser mockups and small copy that collapses at 160 px. |
 | **Vault** | `$1.99` | 425 | 31 | **7.29%** | Cloud/NAS storage at `$1.99`; lower click volume; generic dark-tech presentation without incident clear-record differentiation. |
 | **VideoArchiver** | `$2.99` | 183 | 4 | **2.19%** | Weak conversion: leads with a list of storage providers ("Drive, Dropbox, OneDrive, S3") instead of an unmistakable emotional promise. |
-| **Save To Google Drive** | `$1.99` | — | — | — | Drive-only rival. Metrics not reported; its features were not compared. |
+| **Save To Google Drive** | `$1.99` | — | — | — | Drive-only rival ("Automatically back up Ring camera events to your own Google Drive"). Metrics not reported; reinforces why our `$2.99` listing highlights incident ZIP + PDF clear records and offline-gap visibility alongside plain Google Drive MP4s. |
 
 **Key Takeaway (`docs/DESIGN_PLAYBOOK.md`):** On Ring, the Appstore listing *is* the paywall (customers pay before Everkeep opens). Ring browse cards display only the **54 px icon** + title + 1-sentence short description + price, and detail thumbnails render around **160–171 px wide**. Therefore:
 1. **Icon separation** (deep evergreen + crisp white moon + aurora glow) beats generic blue clouds and flat gray camera icons on both light and dark store surfaces.
@@ -60,7 +60,7 @@ One set, in store order. Frame 1 is the main image; frames 2 to 5 are additional
 
 These are our own judgments. Nobody outside the team has been asked, and the pictures have not been seen in the live store.
 
-**Where frames 2 and 4 come from:** [`capture-app.mjs`](pine-v4-cert-pack/capture-app.mjs) runs the real app code, sends it Ring-shaped events and photographs the pages. Ring and Google are stand-ins, so the household, the cameras and the 153 clips are sample data. [`source.json`](pine-v4-cert-pack/captures/source.json) lists the app commit: both show `main` at `0510e97`, with the new incident page (#42) and Clips page (#48). **Retake frame 2 if the Clips page changes, and frame 4 if the incident page changes.**
+**Where frames 2 and 4 come from:** [`capture-app.mjs`](pine-v4-cert-pack/capture-app.mjs) runs the real app code, sends it Ring-shaped events and photographs the pages. Ring and Google are stand-ins, so the household, the cameras and the 153 clips are sample data. [`source.json`](pine-v4-cert-pack/captures/source.json) lists the app commit: both show `main` at `0ebf219` (including the 44 px touch-target pass #70, Clips scroll stability #63, incident offline wording/timeline updates #62/#66, and first-visit tour #55). **Retake frame 2 if the Clips page changes, and frame 4 if the incident page changes.**
 
 **Ring's watermark:** real clip pictures carry it, and our sample photos do not. So each sample is marked SAMPLE, and `check.mjs` fails if the sheet calls frame 2 ready while it uses them. To finish frame 2, put 320 × 180 stills from our own test cameras in a folder (file names start with `front`, `drive` or `garage`), leave Ring's watermark in place, and run `node capture-app.mjs clips <app checkout> --pictures <folder>`, then build, render and check. For frame 4, run `node capture-app.mjs incident <app checkout>`.
 
@@ -115,7 +115,7 @@ Standalone strict-CSP stylesheet, built on the design kit class names, at [`docs
 
 ## 6. Verification & Remaining Pre-Launch Checks
 
-**Product gaps listed here before are fixed on `main` (`0510e97`):** links to email sign-in and email settings, the old Alerts page, Drive disconnect, privacy and terms links, the plain wording for the summary PDF, and its almost empty last page.
+**Product gaps listed here before are fixed on `main` (`0ebf219`):** links to email sign-in and email settings, the old Alerts page, Drive disconnect, privacy and terms links, the plain wording for the summary PDF, its almost empty last page, and all six certification build gaps tracked in `docs/CERTIFICATION_SUBMISSION_PACK.md` section 6 (plus the 44 px touch-target sweep in #70).
 
 **Still open:** no emails go out until Amazon SES and a postal address are set up. Real SES has not been tested.
 
