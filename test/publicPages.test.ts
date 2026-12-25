@@ -86,6 +86,21 @@ describe('public pages', () => {
     expect(privacy).toContain('deleted within 14 days');
     expect(privacy).toContain('once when your first clip is saved');
     expect(privacy).toContain('in business since 2026');
+    // Everything the app reads from Ring about a camera and an event.
+    const [ring] = privacy.split('<li>').filter((item) => item.includes('From your Ring account'));
+    for (const kept of [
+      'the identifier of the Ring location it is at (not the address)',
+      'the names and identifiers of its camera modules',
+      'whether it is online',
+      'whether motion detection is turned off',
+      'whether its video encryption is on',
+      'such as a person, a vehicle or a package',
+      'the cameras and locations it covers',
+    ]) {
+      expect(ring).toContain(kept);
+    }
+    expect(privacy).toContain('notes you write on incidents');
+    expect(privacy).not.toContain('on clips or cases');
     // The customer types it before linking, so it is not Ring data.
     const [typed] = privacy.split('<li>').filter((item) => item.includes('confirm it with a code'));
     expect(typed).toMatch(/^<strong>From you directly:/);

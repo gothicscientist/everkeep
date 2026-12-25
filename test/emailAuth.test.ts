@@ -45,6 +45,7 @@ describe('returning-customer passwordless email sign-in', () => {
       .send({ email: '  alex@example.com ' })
       .expect(200);
     expect(reqRes.text).toContain('Check your email');
+    expect(reqRes.text).toContain('Check your spam folder, or open Everkeep from the Ring app.');
     expect(mail.sent).toHaveLength(1);
     expect(mail.sent[0]!.to).toBe('alex@example.com');
 
@@ -226,7 +227,7 @@ describe('returning-customer passwordless email sign-in', () => {
     const off = setup();
     await link(off, { accountId: 'acct-off', email: 'off@example.com' });
     const known = await ask(off, 'off@example.com');
-    expect(known.status).toBe(200);
+    expect(known.status).toBe(503);
     expect(known).toEqual(await ask(off, 'nobody@example.com'));
     expect(await off.emailAuth.requestSignIn('off@example.com')).toEqual({
       accepted: true,
@@ -265,6 +266,30 @@ describe('returning-customer passwordless email sign-in', () => {
     // Another client is not affected.
     await ask('192.0.2.8', 'ip@example.com');
     expect(mail.sent).toHaveLength(1);
+  });
+
+  it('says so when this server cannot send sign-in emails, the same for everyone', async () => {
+    const ctx = setup();
+    await link(ctx, { accountId: 'acct-5', email: 'known@example.com' });
+
+    const signIn = await request(ctx.app).get('/auth/sign-in?expired=1').expect(200);
+    expect(signIn.text).toContain('Your session expired.');
+    expect(signIn.text).toContain('open Everkeep from the Ring app');
+    expect(signIn.text).not.toMatch(/<form|<input|We will send/);
+
+    const ask = async (email: string) =>
+      (
+        await request(ctx.app)
+          .post('/auth/email')
+          .set('Origin', ORIGIN)
+          .type('form')
+          .send({ email })
+          .expect(503)
+      ).text;
+    const known = await ask('known@example.com');
+    expect(known).toContain('open Everkeep from the Ring app');
+    expect(known).not.toMatch(/we sent|Check your email/i);
+    expect(await ask('nobody@example.com')).toBe(known);
   });
 
   it('wipes pending auth challenges on account deletion so pre-erasure codes cannot sign in', async () => {

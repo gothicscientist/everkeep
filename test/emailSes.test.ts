@@ -43,6 +43,15 @@ describe('email config and SES v2 transport', () => {
     ).toThrow('AWS_REGION');
   });
 
+  it('does not start a live server without an address to send sign-in codes from', () => {
+    for (const SES_FROM_EMAIL of [undefined, '', ' ']) {
+      const live = { NODE_ENV: 'production', SES_FROM_EMAIL };
+      expect(() => loadEmailConfig(live)).toThrow('SES_FROM_EMAIL is required on a live server');
+      expect(loadEmailConfig({ ...live, APP_STAGE: 'staging' })).toBeUndefined();
+      expect(loadEmailConfig({ SES_FROM_EMAIL })).toBeUndefined();
+    }
+  });
+
   it('signs AWS SES v2 requests with deterministic Signature Version 4 headers', async () => {
     const fixedDate = new Date('2026-12-25T12:00:00.000Z');
     const sig1 = signAwsV4({
