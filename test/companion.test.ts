@@ -1,10 +1,25 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { checkFolder, claimFolder, FolderError, isMounted, MARKER } from '../src/companion/folder.js';
+import { askStatus, claimInstance } from '../src/companion/instance.js';
+import { run, type RunOptions, type Status } from '../src/companion/run.js';
+import { type Protector, SettingsStore, windowsProtector } from '../src/companion/settings.js';
 import {
   NotPairedError,
   pair,
@@ -352,4 +367,322 @@ describe('the program on the computer', () => {
     expect(safeSegment('CON')).toBe('_CON');
     expect(safeSegment('Front Door')).toBe('Front Door');
   });
+});
+
+describe('the program running unattended', () => {
+  /** Hides nothing, but shows whether the store used it. */
+  const protector: Protector = {
+    protect: async (token) => `sealed:${Buffer.from(token).toString('base64')}`,
+    unprotect: async (stored) => Buffer.from(stored.slice(7), 'base64').toString(),
+  };
+
+  function tempFolder(): string {
+    const folder = mkdtempSync(join(tmpdir(), 'everkeep-pc-'));
+    folders.push(folder);
+    return folder;
+  }
+
+  /**
+   * Runs the program with `steps` in place of its waiting: each wait does the next
+   * step, and the program stops after the last.
+   */
+  async function play(
+    context: Context,
+    home: string,
+    steps: (() => unknown)[],
+    options: Partial<RunOptions> = {},
+  ) {
+    const stop = new AbortController();
+    const log: string[] = [];
+    const codes: string[] = [];
+    const waits: number[] = [];
+    const statuses: Status[] = [];
+    const left = [...steps];
+    await run({
+      store: new SettingsStore(home, protector),
+      server: context.url,
+      folder: context.folder,
+      name: 'Home NAS',
+      signal: stop.signal,
+      log: (message) => log.push(message),
+      onCode: (start) => codes.push(start.code),
+      onStatus: (status) => statuses.push(status),
+      sleep: async (ms) => {
+        waits.push(ms);
+        await left.shift()?.();
+        if (left.length === 0) stop.abort();
+      },
+      ...options,
+    });
+    return { log, codes, waits, statuses, last: statuses.at(-1)! };
+  }
+
+  const settingsText = (home: string) => readFileSync(join(home, 'companion.json'), 'utf8');
+
+  /** Paired and idle, with the program stopped. */
+  async function installed(context: Context) {
+    const home = tempFolder();
+    const codes: string[] = [];
+    await play(context, home, [() => approve(context, codes[0]!).expect(200), () => {}], {
+      onCode: (start) => codes.push(start.code),
+    });
+    return home;
+  }
+
+  it('pairs once, saves clips, and carries on after a restart without a new code', async () => {
+    const context = await linked();
+    const home = await installed(context);
+    expect(settingsText(home)).toContain('sealed:');
+    expect(JSON.parse(settingsText(home))).not.toHaveProperty('token');
+
+    await motion(context);
+    const { codes, last, log } = await play(context, home, [() => {}]);
+    expect(codes).toEqual([]);
+    expect(last).toMatchObject({ phase: 'saving', saved: 1, lastSavedAt: NOW });
+    expect(readFileSync(join(context.folder, expected))).toEqual(content());
+    expect(log).toEqual([
+      `Saving new clips in ${context.folder}`,
+      'Saved Front Door/2026-12-25/13-59-35 Motion.mp4',
+    ]);
+  });
+
+  it('saves nothing while the drive is unplugged, and catches up when it is back', async () => {
+    const context = await linked();
+    const home = await installed(context);
+    await motion(context);
+    const drive = `${context.folder}-unplugged`;
+    folders.push(drive);
+    renameSync(context.folder, drive);
+    mkdirSync(context.folder); // what an unmounted share leaves behind
+
+    const { statuses, last } = await play(context, home, [
+      () => {
+        expect(readdirSync(context.folder)).toEqual([]);
+        rmSync(context.folder, { recursive: true });
+      },
+      () => {
+        expect(existsSync(context.folder)).toBe(false);
+        renameSync(drive, context.folder);
+      },
+      () => {},
+    ]);
+    expect(statuses[0]).toMatchObject({ phase: 'folder_missing' });
+    expect(last).toMatchObject({ phase: 'saving', saved: 1 });
+    expect(files(context.folder)).toEqual([MARKER, '13-59-35 Motion.mp4']);
+  });
+
+  it('moves to another folder only when asked, and keeps the pairing', async () => {
+    const context = await linked();
+    const home = await installed(context);
+    rmSync(join(context.folder, MARKER));
+    expect((await play(context, home, [() => {}])).last.phase).toBe('folder_missing');
+    expect((await play(context, home, [() => {}], { newFolder: true })).last.phase).toBe('saving');
+
+    const folder = join(tempFolder(), 'new place');
+    const moved = await play(context, home, [() => {}], { folder });
+    expect(moved.codes).toEqual([]);
+    expect(moved.last).toMatchObject({ phase: 'saving', folder });
+    expect(existsSync(join(folder, MARKER))).toBe(true);
+  });
+
+  it('waits longer while Everkeep is away, says so once, and recovers', async () => {
+    const context = await linked();
+    const home = await installed(context);
+    let away = true;
+    const { log, waits, last } = await play(
+      context,
+      home,
+      [() => {}, () => {}, () => {}, () => (away = false), () => {}],
+      {
+        fetch: (...request) =>
+          away ? Promise.reject(new TypeError('fetch failed')) : fetch(...request),
+      },
+    );
+    expect(log.filter((line) => line.startsWith('Cannot reach'))).toHaveLength(1);
+    expect(last.phase).toBe('saving');
+    const longest = [30, 60, 120, 240].map((seconds) => seconds * SECOND);
+    longest.forEach((most, index) => {
+      expect(waits[index]).toBeLessThanOrEqual(most);
+      expect(waits[index]).toBeGreaterThanOrEqual(most * 0.75);
+    });
+    expect(waits[4]).toBe(30 * SECOND); // back to normal
+  });
+
+  it('asks for no new codes after the customer removes the computer', async () => {
+    const context = await linked();
+    const home = await installed(context);
+    const [computer] = await context.stores.companions.listByAccount(account.accountId);
+    await context.stores.companions.delete(computer!.id);
+
+    const removed = await play(context, home, [() => {}, () => {}, () => {}]);
+    expect(removed.last.phase).toBe('removed');
+    expect(removed.codes).toEqual([]);
+    expect(existsSync(join(home, 'companion.json'))).toBe(false);
+
+    const again = await play(context, home, [() => {}]);
+    expect(again.codes).toHaveLength(1); // started again by the customer
+  });
+
+  it('stops asking for codes that nobody types', async () => {
+    const context = await linked();
+    const { codes, last } = await play(
+      context,
+      tempFolder(),
+      Array.from({ length: 8 }, () => () => later(11 * MINUTE)),
+    );
+    expect(codes).toHaveLength(3);
+    expect(last.phase).toBe('not_paired');
+  });
+
+  it('keeps the same code when the connection drops while it waits', async () => {
+    const context = await linked();
+    const home = tempFolder();
+    const codes: string[] = [];
+    let dropped = 0;
+    const { last } = await play(
+      context,
+      home,
+      [() => {}, () => approve(context, codes[0]!).expect(200), () => {}],
+      {
+        onCode: (start) => codes.push(start.code),
+        fetch: (...request) => {
+          if (String(request[0]).endsWith('/poll') && dropped++ === 0) {
+            return Promise.reject(new TypeError('fetch failed'));
+          }
+          return fetch(...request);
+        },
+      },
+    );
+    expect(codes).toHaveLength(1);
+    expect(last.phase).toBe('saving');
+  });
+
+  it('leaves no unfinished file when it is stopped in the middle of a download', async () => {
+    const context = await linked();
+    const home = await installed(context);
+    await motion(context);
+    const stop = new AbortController();
+    await play(context, home, [() => {}], {
+      signal: stop.signal,
+      fetch: async (...request) => {
+        const response = await fetch(...request);
+        if (!String(request[0]).includes('/parts/')) return response;
+        await response.body?.cancel();
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(content().subarray(0, 12));
+            setTimeout(() => stop.abort(), 50); // and the rest never comes
+          },
+        });
+        return new Response(body, { headers: response.headers });
+      },
+    });
+    expect(files(context.folder)).toEqual([MARKER]);
+    expect((await records(context))[0]).toMatchObject({ status: 'waiting' });
+  });
+
+  it('clears what a power cut left, and no file of the customer', async () => {
+    const context = await linked();
+    const home = await installed(context);
+    writeFileSync(join(context.folder, '.0123456789ab.part'), 'half a clip');
+    writeFileSync(join(context.folder, 'mine.part'), 'keep');
+    await play(context, home, [() => {}]);
+    expect(files(context.folder)).toEqual([MARKER, 'mine.part']);
+  });
+
+  it('treats damaged settings as not paired, and damaged state as none', async () => {
+    const context = await linked();
+    const home = await installed(context);
+    const store = new SettingsStore(home, protector);
+    expect(await store.load()).toMatchObject({ server: context.url, folder: context.folder });
+    writeFileSync(join(home, 'companion-state.json'), '{"clips":{"a"');
+    expect(await store.loadState()).toEqual({ clips: {} });
+    writeFileSync(join(home, 'companion.json'), '');
+    expect(await store.load()).toBeUndefined();
+  });
+
+  it('will not fill the disk to the last byte', async () => {
+    const folder = tempFolder();
+    const id = await claimFolder(folder);
+    await expect(checkFolder(folder, id, 0)).resolves.toBeUndefined();
+    const error = await checkFolder(folder, id, Number.MAX_SAFE_INTEGER).catch((e) => e);
+    expect(error).toBeInstanceOf(FolderError);
+    expect(error).toMatchObject({ issue: 'full' });
+  });
+
+  it('runs once per settings folder and answers how it is doing', async () => {
+    const home = tempFolder();
+    expect(await askStatus(home)).toBeUndefined();
+    const status: Status = { phase: 'saving', message: 'Saving', folder: 'D:\\Clips', saved: 2 };
+    const release = await claimInstance(home, () => status);
+    expect(await claimInstance(home, () => status)).toBeUndefined();
+    expect(await askStatus(home)).toEqual(status);
+    release!();
+    await vi.waitFor(async () => expect(await askStatus(home)).toBeUndefined());
+  });
+
+  it.runIf(process.platform === 'win32')('seals the token with Windows itself', async () => {
+    const sealed = await windowsProtector.protect('a-secret-token');
+    expect(Buffer.from(sealed, 'base64').toString('latin1')).not.toContain('a-secret-token');
+    expect(await windowsProtector.unprotect(sealed)).toBe('a-secret-token');
+    await expect(windowsProtector.unprotect('bm90IHNlYWxlZA==')).rejects.toThrow('Windows');
+  }, 60_000);
+
+  it('detects unmounted subdirectories on the same filesystem', async () => {
+    const root = tempFolder();
+    const child = join(root, 'clips');
+    mkdirSync(child);
+    expect(await isMounted(child)).toBe(false);
+    expect(await isMounted(join(root, 'does-not-exist'))).toBe(false);
+  });
+
+  it('ships hardened NAS container and Windows startup packaging', () => {
+    const root = resolve(import.meta.dirname, '..');
+    const dockerfile = readFileSync(join(root, 'companion', 'Dockerfile'), 'utf8');
+    expect(dockerfile).toContain('EVERKEEP_CONTAINER=1');
+    expect(dockerfile).toContain('USER node');
+    expect(dockerfile).toContain('HEALTHCHECK');
+    expect(dockerfile).not.toContain('COPY --from=build /app/node_modules');
+
+    const compose = readFileSync(join(root, 'companion', 'compose.yaml'), 'utf8');
+    expect(compose).toContain('read_only: true');
+    expect(compose).toContain('no-new-privileges:true');
+    expect(compose).toContain(':/config');
+    expect(compose).toContain(':/clips');
+
+    const installPs1 = readFileSync(
+      join(root, 'companion', 'windows', 'install-task.ps1'),
+      'utf8',
+    );
+    expect(installPs1).toContain('ExecutionTimeLimit ([TimeSpan]::Zero)');
+    expect(installPs1).toContain('-RunLevel Limited');
+    expect(installPs1).toContain('https://');
+  });
+
+  it.runIf(process.platform === 'win32')(
+    'parses the Windows task scripts with zero PowerShell syntax errors',
+    async () => {
+      const execFileAsync = promisify(execFile);
+      const root = resolve(import.meta.dirname, '..');
+      const ps = join(
+        process.env.SystemRoot ?? 'C:\\Windows',
+        'System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+      );
+      for (const name of ['install-task.ps1', 'uninstall-task.ps1']) {
+        const scriptPath = join(root, 'companion', 'windows', name);
+        const { stdout } = await execFileAsync(
+          ps,
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            `$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('${scriptPath.replace(/'/g, "''")}', [ref]$null, [ref]$errors); if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }; Write-Output 'OK'`,
+          ],
+          { timeout: 30_000, windowsHide: true },
+        );
+        expect(stdout.trim()).toBe('OK');
+      }
+    },
+    60_000,
+  );
 });
