@@ -148,6 +148,7 @@ async function start() {
       Promise.all([
         services.queue.idle(),
         services.connections.idle(),
+        services.maintainIdle(),
         databaseBackup?.idle(),
         deletionRecords?.idle().then(storeDeletions),
       ]),

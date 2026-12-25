@@ -35,11 +35,13 @@ export interface RingBillingOptions {
    * test accounts are let through without paying, and get a made-up plan of 30 days.
    */
   testAccountIds?: string[];
+  /** Called after deactivation reconciliation so pending jobs for revoked devices can be stopped. */
+  onRevoked?: (accountId: string, deviceIds: string[]) => Promise<void>;
   now?: () => number;
 }
 
 export function createRingBilling(options: RingBillingOptions): Billing {
-  const { store, client, connections, testAccountIds = [] } = options;
+  const { store, client, connections, testAccountIds = [], onRevoked } = options;
   const now = options.now ?? Date.now;
 
   async function reconcile(accountId: string): Promise<BillingRecord> {
@@ -97,13 +99,24 @@ export function createRingBilling(options: RingBillingOptions): Billing {
       // restores anything another subscription still covers.
       const record = await store.get(accountId);
       if (type === 'subscription_deactivated' && record) {
-        record.coverage = record.coverage.map((entry) => ({
-          ...entry,
-          deviceIds: entry.deviceIds.filter((id) => !deviceIds.includes(id)),
-        }));
+        if (deviceIds.length === 0) {
+          // Location-wide or unscoped deactivation: expire active coverage immediately until reconciled.
+          record.coverage = record.coverage.map((entry) => ({
+            ...entry,
+            expiresAt: Math.min(entry.expiresAt, now()),
+          }));
+        } else {
+          record.coverage = record.coverage.map((entry) => ({
+            ...entry,
+            deviceIds: entry.deviceIds.filter((id) => !deviceIds.includes(id)),
+          }));
+        }
         await store.put(record);
       }
       await reconcile(accountId);
+      if (type === 'subscription_deactivated') {
+        await onRevoked?.(accountId, deviceIds);
+      }
     },
   };
 }

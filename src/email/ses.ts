@@ -4,6 +4,7 @@
 import { createAwsCredentials } from '../aws/credentials.js';
 import { signAwsV4 } from '../aws/sign.js';
 import type { EmailConfig } from '../config.js';
+import { parseRetryAfterMs } from '../ring/http.js';
 
 export interface EmailMessage {
   to: string;
@@ -17,6 +18,10 @@ export interface EmailTransport {
   send(message: EmailMessage): Promise<{ messageId: string }>;
 }
 
+export interface EmailTransportOptions {
+  sleep?: (ms: number) => Promise<void>;
+}
+
 export class EmailSendError extends Error {
   constructor(
     message: string,
@@ -28,6 +33,8 @@ export class EmailSendError extends Error {
 }
 
 const TIMEOUT_MS = 15_000;
+const MAX_ATTEMPTS = 3;
+const MAX_RETRY_WAIT_MS = 5_000;
 
 function formatFrom(fromName: string, fromEmail: string): string {
   const safeName = fromName.replace(/[\r\n"<>]/g, '').trim();
@@ -39,8 +46,10 @@ export function createEmailTransport(
   config: EmailConfig,
   fetchImpl: typeof fetch = fetch,
   now: () => Date = () => new Date(),
+  options: EmailTransportOptions = {},
 ): EmailTransport {
   const fromAddress = formatFrom(config.fromName, config.fromEmail);
+  const sleep = options.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms)));
 
   if (config.simulatorUrl) {
     const endpoint = `${config.simulatorUrl.replace(/\/$/, '')}/send`;
@@ -86,28 +95,42 @@ export function createEmailTransport(
         ...(ses.configurationSet ? { ConfigurationSetName: ses.configurationSet } : {}),
       };
       const body = JSON.stringify(payload);
-      const headers = signAwsV4({
-        method: 'POST',
-        url: endpoint,
-        region: ses.region,
-        service: 'ses',
-        ...(await credentials()),
-        contentType: 'application/json',
-        body,
-        now: now(),
-      });
 
-      const res = await fetchImpl(endpoint, {
-        method: 'POST',
-        headers,
-        body,
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-      if (!res.ok) {
-        throw new EmailSendError(`AWS SES returned ${res.status}`, res.status);
+      for (let attempt = 1; ; attempt++) {
+        const current = now();
+        const headers = signAwsV4({
+          method: 'POST',
+          url: endpoint,
+          region: ses.region,
+          service: 'ses',
+          ...(await credentials()),
+          contentType: 'application/json',
+          body,
+          now: current,
+        });
+
+        const res = await fetchImpl(endpoint, {
+          method: 'POST',
+          headers,
+          body,
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        if (res.ok) {
+          const parsed = (await res.json().catch(() => ({}))) as { MessageId?: string };
+          return { messageId: parsed.MessageId ?? 'ses-ok' };
+        }
+        const retryable = res.status === 429 || res.status >= 500;
+        if (!retryable || attempt >= MAX_ATTEMPTS) {
+          throw new EmailSendError(`AWS SES returned ${res.status}`, res.status);
+        }
+        const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'), current.getTime());
+        const waitMs = retryAfterMs ?? 500 * 2 ** (attempt - 1);
+        if (waitMs > MAX_RETRY_WAIT_MS) {
+          throw new EmailSendError(`AWS SES returned ${res.status}`, res.status);
+        }
+        await res.body?.cancel();
+        await sleep(waitMs);
       }
-      const parsed = (await res.json().catch(() => ({}))) as { MessageId?: string };
-      return { messageId: parsed.MessageId ?? 'ses-ok' };
     },
   };
 }
