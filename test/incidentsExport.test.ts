@@ -175,6 +175,15 @@ describe('incident timeline lanes', () => {
     }
   });
 
+  it('keeps the end of a block open when the end of one of its gaps is not known', () => {
+    const gap = (from: number, to: number, open: boolean) => ({ ...clip('gap', from, to), open });
+    const size = { min: 1, step: 1 };
+    const open = (items: LaneItem<string>[]) => layoutLane(items, size).blocks.map((b) => b.open);
+    expect(open([gap(0.1, 0.2, false), gap(0.5, 1, true)])).toEqual([false, true]);
+    expect(open([gap(0.1, 0.5, false), gap(0.5, 1, true)])).toEqual([true]);
+    expect(open([gap(0.1, 0.5, false), clip('saved', 0.7)])).toEqual([false, false]);
+  });
+
   it('has a style for each place that the page can use', () => {
     const css = readFileSync(new URL('../assets/ui/pine-v4.css', import.meta.url), 'utf8');
     for (let i = 0; i <= 92; i++) expect(css).toContain(`.l-${i} { left: ${i}%; }`);
@@ -299,6 +308,13 @@ describe('case summary PDF words', () => {
       // The bar on the timeline has its own label.
       expect(texts[0]).toContain(words.replace('Door', 'Door:'));
       expect(texts[0]).not.toContain(not.replace('Door', 'Door:'));
+      // The bar fades out, and the key says why, only while the end is not known.
+      const open = words === unknown;
+      expect(/class="lane-seg gap open /.test(texts[0]!)).toBe(open);
+      expect(texts[0]!.includes('Fading = offline, end not known')).toBe(open);
+      for (const pdf of texts.slice(1)) {
+        expect(pdf.includes('Fading orange = offline, end not known')).toBe(open);
+      }
     };
     await says(goesOn, unknown);
 

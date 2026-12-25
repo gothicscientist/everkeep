@@ -312,6 +312,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
   border-radius: 0;
   background: repeating-linear-gradient(135deg, #d5582a 0 6px, #b43c14 6px 12px);
 }
+/* The end is not known: the color fades out, while the sign and the focus ring stay clear. */
+.lane-seg.gap.open, .leg-swatch.gap.open { isolation: isolate; background: none; }
+.leg-swatch.gap.open { position: relative; }
+.lane-seg.gap.open::after, .leg-swatch.gap.open::after {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: repeating-linear-gradient(135deg, #d5582a 0 6px, #b43c14 6px 12px);
+  -webkit-mask: linear-gradient(90deg, #000 35%, transparent 95%); mask: linear-gradient(90deg, #000 35%, transparent 95%);
+}
 
 /* Pointing at a segment lifts it, so its name is easy to match. Offline gaps stay flat. */
 .lane-seg:not(.gap) {

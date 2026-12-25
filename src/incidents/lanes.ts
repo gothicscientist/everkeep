@@ -10,6 +10,8 @@ export interface LaneItem<T> {
   /** Start and end as a share of the timeline, from 0 to 1. */
   from: number;
   to: number;
+  /** The end is not known: `to` is only where the timeline stops. */
+  open?: boolean;
   item: T;
 }
 
@@ -20,6 +22,8 @@ export interface LaneBlock<T> {
   width: number;
   /** 0 is the top row. */
   row: number;
+  /** The end of the block is not known. */
+  open: boolean;
   items: T[];
 }
 
@@ -34,10 +38,10 @@ export function layoutLane<T>(
   const clamp = (share: number) => Math.max(0, Math.min(1, share)) * total;
   const placed = [...items]
     .sort((a, b) => a.from - b.from)
-    .map(({ status, from, to, item }) => {
+    .map(({ status, from, to, open = false, item }) => {
       const start = Math.min(total - smallest, Math.floor(clamp(from)));
       const end = Math.min(total, Math.max(start + smallest, Math.ceil(clamp(to))));
-      return { status, start, end, items: [item] };
+      return { status, start, end, open, items: [item] };
     });
 
   const merged: typeof placed = [];
@@ -46,6 +50,7 @@ export function layoutLane<T>(
     const last = lastOf.get(block.status);
     if (last && block.start <= last.end) {
       last.end = Math.max(last.end, block.end);
+      last.open ||= block.open;
       last.items.push(...block.items);
     } else {
       lastOf.set(block.status, block);
@@ -54,11 +59,11 @@ export function layoutLane<T>(
   }
 
   const rowEnds: number[] = [];
-  const blocks = merged.map(({ status, start, end, items: held }) => {
+  const blocks = merged.map(({ status, start, end, open, items: held }) => {
     let row = rowEnds.findIndex((rowEnd) => rowEnd <= start);
     if (row < 0) row = rowEnds.length;
     rowEnds[row] = end;
-    return { status, left: start * step, width: (end - start) * step, row, items: held };
+    return { status, left: start * step, width: (end - start) * step, row, open, items: held };
   });
   return { blocks, rows: Math.max(1, rowEnds.length) };
 }

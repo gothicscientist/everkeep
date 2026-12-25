@@ -15,7 +15,7 @@ import PDFDocument from 'pdfkit';
 import { gapTimes } from '../routes/archive.js';
 import { dateAndTime } from '../time.js';
 import { layoutLane, type LaneItem } from './lanes.js';
-import type { IncidentTimeline, TimelineRingClip } from './timeline.js';
+import { endNotKnown, type IncidentTimeline, type TimelineRingClip } from './timeline.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FONTS = {
@@ -316,7 +316,9 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
   ) {
     sectionHeading(
       'Multi-camera timeline',
-      'Dark green = saved · Dashed = copying · Gold = Added by the owner · Light gray = not saved · Hatched orange = offline gap',
+      `Dark green = saved · Dashed = copying · Gold = Added by the owner · Light gray = not saved · Hatched orange = offline gap${
+        timeline.gaps.some(endNotKnown) ? ' · Fading orange = offline, end not known' : ''
+      }`,
       40,
     );
     const span = Math.max(timeline.windowEnd - timeline.windowStart, 60_000);
@@ -343,10 +345,12 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
 
     for (const lane of timeline.cameras) {
       const items: LaneItem<string>[] = [];
-      const add = (status: LaneItem<string>['status'], from: number, to: number) =>
-        items.push({ status, from: pct(from), to: pct(to), item: lane });
-      for (const { gap, cameraName } of timeline.gaps) {
-        if (cameraName === lane) add('gap', gap.startedAt, gap.endedAt ?? timeline.windowEnd!);
+      const add = (status: LaneItem<string>['status'], from: number, to: number, open = false) =>
+        items.push({ status, from: pct(from), to: pct(to), open, item: lane });
+      for (const timelineGap of timeline.gaps) {
+        const { gap, cameraName } = timelineGap;
+        if (cameraName !== lane) continue;
+        add('gap', gap.startedAt, gap.endedAt ?? timeline.windowEnd!, endNotKnown(timelineGap));
       }
       for (const c of timeline.ringClips) {
         if (c.cameraName !== lane) continue;
@@ -395,6 +399,12 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
           }
           doc.restore();
           doc.rect(x + 0.3, top + 0.3, w - 0.6, 10.4).strokeColor(COLORS.gapStroke).lineWidth(0.6).stroke();
+          if (block.open) {
+            // The end is not known, so the block fades into the track instead of ending in a line.
+            const fade = doc.linearGradient(x, top, x + w, top);
+            fade.stop(0.35, COLORS.track, 0).stop(0.95, COLORS.track, 1);
+            doc.rect(x, top, w, 11).fill(fade);
+          }
         } else if (block.status === 'waiting') {
           doc.save();
           clipBox().dash(2.5, { space: 1.5 }).strokeColor(COLORS.pine).lineWidth(0.9).stroke();
