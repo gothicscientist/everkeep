@@ -110,16 +110,15 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
       expect(body).toContain('Ring is signed out');
       expect(body).toContain('New clips are not saved until you link Ring again.');
       expect(body).toContain('Open Everkeep from the Ring app to link it again.');
-      expect(body).toContain('Do not remove Everkeep in Ring. That deletes your Everkeep account.');
+      expect(body).toContain(
+        'Do not remove Everkeep in the Ring app. If this is your last linked Ring account, removal deletes your Everkeep account.',
+      );
       expect(body).toContain('Clips already saved stay in your Google Drive.');
       expect(body).not.toContain('To start saving again');
       expect(body).not.toContain('Finish linking');
       expect(body).not.toContain('/ring/link');
     }
-    expect(email!.text).toContain('1. Open Everkeep from the Ring app to link it again.');
-    expect(email!.text).toContain(
-      '2. Do not remove Everkeep in Ring. That deletes your Everkeep account.',
-    );
+    expect(email!.text).toContain('Open Everkeep from the Ring app to link it again.');
     expect(email!.html).not.toContain('display:inline-block;background:#1B6B4F');
 
     // Linked again, and that link ends too: a new email.
@@ -639,6 +638,60 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect((await ctx.alerts.runDue()).sent).toBe(1);
     expect(mail.sent[1]!.subject).toBe('1 clip saved in October');
     expect(mail.sent[1]!.text).toContain('past 180 days');
+    expect(mail.sent[1]!.text).not.toContain('in your plan'); // it ended in June
+
+    // Five offline times in November: three are named, the rest are counted.
+    const nov10 = Date.parse('2027-11-10T15:00:00Z');
+    for (let day = 0; day < 5; day++) {
+      const at = nov10 + day * 86_400_000;
+      const event = { accountId: 'acct-dig', deviceId: 'cam-a', source: 'event' } as const;
+      await ctx.stores.cameras.observe({ ...event, at, state: 'offline' });
+      await ctx.stores.cameras.observe({ ...event, at: at + 3600_000, state: 'online' });
+    }
+    clock = Date.parse('2027-12-02T14:00:00Z');
+    await ctx.alerts.runDue();
+    const november = mail.sent.at(-1)!;
+    expect(november.subject).toBe('No clips saved in November');
+    expect(november.text.match(/Front Door was offline for/g)).toHaveLength(3);
+    expect(november.text).toContain('There were 2 more offline times.');
+
+    // Several times on one day are one line, and only days that are not shown are counted.
+    const dec9 = Date.parse('2027-12-09T15:00:00Z');
+    const offline = async (deviceId: string, at: number, minutes: number) => {
+      const event = { accountId: 'acct-dig', deviceId, source: 'event' } as const;
+      await ctx.stores.cameras.observe({ ...event, at, state: 'offline' });
+      await ctx.stores.cameras.observe({ ...event, at: at + minutes * 60_000, state: 'online' });
+    };
+    for (let i = 0; i < 4; i++) await offline('cam-a', dec9 + i * 3600_000, 30);
+    await offline('cam-a', dec9 + 86_400_000, 45);
+    clock = Date.parse('2028-01-02T15:00:00Z');
+    await ctx.alerts.runDue();
+    const december = mail.sent.at(-1)!;
+    expect(december.subject).toBe('No clips saved in December');
+    for (const body of [december.html, december.text]) {
+      expect(body.split('Front Door was offline')).toHaveLength(3);
+      expect(body).toContain('Front Door was offline 4 times on Dec 9, 2027, 2 hr in total.');
+      expect(body).toContain('Front Door was offline for 45 min on Dec 10, 2027.');
+      expect(body).not.toContain('more offline time');
+    }
+
+    // An outage over midnight at the end of a month: each summary counts only its own hours.
+    await offline('cam-a', Date.parse('2028-11-30T05:00:00-05:00'), 16 * 60);
+    await offline('cam-a', Date.parse('2028-11-30T22:00:00-05:00'), 10 * 60);
+    clock = Date.parse('2028-12-02T15:00:00Z');
+    await ctx.alerts.runDue();
+    const before = mail.sent.at(-1)!;
+    expect(before.subject).toBe('No clips saved in November');
+    clock = Date.parse('2029-01-02T15:00:00Z');
+    await ctx.alerts.runDue();
+    const after = mail.sent.at(-1)!;
+    expect(after.subject).toBe('No clips saved in December');
+    for (const kind of ['html', 'text'] as const) {
+      expect(before[kind].split('Front Door was offline')).toHaveLength(2);
+      expect(before[kind]).toContain('Front Door was offline 2 times on Nov 30, 2028, 18 hr in total.');
+      expect(after[kind].split('Front Door was offline')).toHaveLength(2);
+      expect(after[kind]).toContain('Front Door was offline for 8 hr on Dec 1, 2028, continuing from the day before.');
+    }
   });
 
   it('supports granular email preferences and scanner-safe / RFC 8058 one-click unsubscribe', async () => {

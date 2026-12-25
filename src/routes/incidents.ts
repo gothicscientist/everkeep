@@ -249,7 +249,7 @@ function newIncidentForm(buttonLabel: string): string {
   return `<form class="stack-sm" method="post" action="/api/incidents">
 <label>Incident title <input name="title" maxlength="${MAX_TITLE_LEN}" placeholder="e.g. Porch parcel taken" required></label>
 <label>Notes (optional) <textarea name="note" rows="3" maxlength="${MAX_NOTE_LEN}" placeholder="What happened and when"></textarea></label>
-<div><button class="btn" type="submit"><span>${buttonLabel}</span></button></div>
+<button class="btn" type="submit"><span>${buttonLabel}</span></button>
 </form>`;
 }
 

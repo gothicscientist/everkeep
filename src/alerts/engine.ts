@@ -32,6 +32,7 @@ import type {
   User,
 } from '../store/types.js';
 import { dateAndTime, timeRanges } from '../time.js';
+import { formatDuration, offlineNotes } from './offlineNotes.js';
 import type { UnsubscribeCategory, UnsubscribeTokens } from './unsubscribe.js';
 
 const MINUTE_MS = 60_000;
@@ -59,14 +60,6 @@ export interface AlertEngineDeps {
 
 export interface AlertRunResult {
   sent: number;
-}
-
-function formatDuration(ms: number): string {
-  const totalMin = Math.max(1, Math.round(ms / MINUTE_MS));
-  if (totalMin < 60) return `${totalMin} min`;
-  const hours = Math.floor(totalMin / 60);
-  const mins = totalMin % 60;
-  return mins > 0 ? `${hours} hr ${mins} min` : `${hours} hr`;
 }
 
 function formatGapWindow(gap: OfflineGap, timeZone: string): string {
@@ -229,7 +222,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     for (const id of accountIds) {
       if (await deps.stores.alerts.latestDelivery(id, 'first_clip_saved')) return 0;
     }
-    // It says that new clips save themselves, so that has to be true now.
+    // It says that new clips are saved automatically, so that has to be true now.
     if ((await deps.stores.drive.get(accountId))?.status !== 'active') return 0;
     if (await deps.stores.clips.waitingForSpace(accountId, at - 3 * DAY_MS)) return 0;
 
@@ -529,17 +522,16 @@ export function createAlertEngine(deps: AlertEngineDeps) {
             ? dateAndTime(earliestSaved + RING_KEEPS_MS, timeZone).date
             : undefined;
 
-        // Notable offline gaps (>= 15 min) during that month.
-        const monthGaps = await deps.stores.archive.gaps(accountId, monthStart, monthEnd);
-        const gapNotes = monthGaps
-          .filter((g) => (g.endedAt ?? monthEnd) - g.startedAt >= OFFLINE_CONFIRM_MS)
-          .slice(0, 3)
-          .map((g) => {
-            const name = byId.get(g.deviceId)?.name ?? 'Camera';
-            const dur = formatDuration((g.endedAt ?? monthEnd) - g.startedAt);
-            const onDate = dateAndTime(g.startedAt, timeZone).date;
-            return `${name} was offline for ${dur} on ${onDate}.`;
-          });
+        // Offline times of 15 minutes or more. One can begin before the month or end after it.
+        const longGaps = (await deps.stores.archive.gaps(accountId, monthStart, monthEnd)).filter(
+          (g) => (g.endedAt ?? at) - g.startedAt >= OFFLINE_CONFIRM_MS,
+        );
+        const gapNotes = offlineNotes(
+          longGaps,
+          { from: monthStart, before: monthEnd },
+          timeZone,
+          (deviceId) => byId.get(deviceId)?.name ?? 'Camera',
+        );
 
         if (savedMonth.length > 0 || failedMonth.length > 0 || counts.kept > 0) {
           const activeCameras = cameras.filter((c) => isCameraInPlan(c, activeCoverage, at)).length;
@@ -549,7 +541,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
             totalSaved: counts.kept,
             past180Days: counts.older,
             first180Date,
-            activeCameras: activeCameras || cameraCounts.length,
+            activeCameras,
             failedCount: failedMonth.length,
             failedNote: explainFailure(failedMonth, timeZone),
             cameraCounts,

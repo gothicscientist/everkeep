@@ -5,6 +5,7 @@ import { createEmailTransport, EmailSendError } from '../src/email/ses.js';
 import {
   renderBackOnlineEmail,
   renderFirstClipSavedEmail,
+  renderLinkCodeEmail,
   renderMonthlyDigestEmail,
   renderOfflineGapEmail,
   renderRingLinkEndedEmail,
@@ -332,6 +333,128 @@ describe('email config and SES v2 transport', () => {
     }
   });
 
+  describe('says each thing once', () => {
+    const footer = {
+      openUrl: 'https://everkeep.test/clips',
+      emailsUrl: 'https://everkeep.test/settings/emails',
+      stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
+      companyName: 'Everkeep LLC',
+      postalAddress: '123 Pine St',
+      pc: false,
+    };
+    const month = (more: Partial<Parameters<typeof renderMonthlyDigestEmail>[0]> = {}) =>
+      renderMonthlyDigestEmail({
+        ...footer,
+        monthLabel: 'November',
+        monthCount: 412,
+        totalSaved: 412,
+        past180Days: 0,
+        activeCameras: 1,
+        failedCount: 0,
+        cameraCounts: [{ camera: 'Front Door', clips: 412 }],
+        notes: [],
+        failedUrl: 'https://everkeep.test/clips?show=not_saved',
+        ...more,
+      });
+    const times = (text: string, part: string) => text.split(part).length - 1;
+    /** The green, quiet or ember line under the banner. */
+    const LIVE = '4px solid #34A877';
+
+    it('gives the first month its number once, with one camera', () => {
+      const mail = month();
+      expect(mail.subject).toBe('412 clips saved in November');
+      expect(times(mail.text, '412')).toBe(1);
+      expect(mail.text).toContain('1 camera in your plan');
+      expect(mail.text).not.toContain('1 cameras');
+      expect(mail.text).not.toContain('Front Door');
+      expect(mail.html).toContain(LIVE);
+    });
+
+    it('keeps four- and five-digit numbers whole in a busy month', () => {
+      const mail = month({
+        monthCount: 12_480,
+        totalSaved: 98_214,
+        past180Days: 31_406,
+        activeCameras: 2,
+        failedCount: 14,
+        failedNote: 'Google Drive was full.',
+        cameraCounts: [
+          { camera: 'Front Door', clips: 12_000 },
+          { camera: 'Garage', clips: 480 },
+        ],
+      });
+      for (const once of ['12,480', '98,214', '31,406', "14 clips weren't saved."]) {
+        expect(times(mail.text, once)).toBe(1);
+      }
+      expect(mail.text).toContain('Garage: 480');
+      expect(mail.html).toMatch(/white-space:nowrap;">98,214</);
+      expect(mail.text).not.toMatch(/^0 not saved$/m);
+    });
+
+    it('does not cheer when nothing was saved', () => {
+      const quiet = month({ monthCount: 0, cameraCounts: [] });
+      expect(quiet.subject).toBe('No clips saved in November');
+      expect(quiet.text).toContain('412 saved so far');
+      expect(quiet.html).not.toContain(LIVE);
+
+      const failed = month({ monthCount: 0, totalSaved: 0, failedCount: 3, cameraCounts: [] });
+      expect(failed.text).toContain("3 clips weren't saved.");
+      expect(failed.html).not.toContain(LIVE);
+      expect(failed.html).toContain('background:#3B1E12');
+    });
+
+    it('does not count cameras after the plan ended', () => {
+      expect(month({ activeCameras: 0 }).text).not.toContain('in your plan');
+    });
+
+    it('says in both versions how long the linking code lasts and that it works once', () => {
+      const mail = renderLinkCodeEmail({
+        code: '482913',
+        expiresMinutes: 9,
+        companyName: 'Everkeep LLC',
+        postalAddress: '123 Pine St',
+      });
+      const seen = mail.html.replace(/<div style="display:none.*?<\/div>/s, '');
+      for (const body of [seen, mail.text]) {
+        expect(times(body, 'Expires in 9 minutes and works once.')).toBe(1);
+      }
+    });
+
+    it('puts the sign-in time and button in once, and the code copies as six digits', () => {
+      const mail = renderSignInEmail({
+        code: '482913',
+        magicUrl: 'https://everkeep.test/auth/magic?token=t',
+        expiresMinutes: 10,
+        companyName: 'Everkeep LLC',
+        postalAddress: '123 Pine St',
+      });
+      const seen = mail.html.replace(/<div style="display:none.*?<\/div>/s, '');
+      expect(times(seen, 'Expires in 10 minutes')).toBe(1);
+      expect(times(seen, '>Sign in to Everkeep<')).toBe(1);
+      expect(seen.replace(/<[^>]+>/g, '')).toContain('482913');
+      for (const part of ['The code and the link work once.', 'Enter this code in Everkeep']) {
+        expect(mail.html).toContain(part);
+        expect(mail.text).toContain(part);
+      }
+    });
+
+    it('names a single camera that is back once, and lists several', () => {
+      const front = { camera: 'Front Door', times: '1:40 PM to 2:20 PM', duration: '40 min' };
+      const one = renderBackOnlineEmail({ ...footer, cameras: [front] });
+      const body = one.html.slice(one.html.indexOf('<h1'));
+      expect(times(body, 'Front Door')).toBe(1);
+      expect(times(body, 'New clips are being saved again.')).toBe(1);
+      expect(body).toContain('Offline 1:40 PM to 2:20 PM (40 min)');
+
+      const two = renderBackOnlineEmail({
+        ...footer,
+        cameras: [front, { ...front, camera: 'Garage' }],
+      });
+      expect(two.html).toContain('<strong>Garage</strong>');
+      expect(two.text).toContain('Garage offline, 1:40 PM to 2:20 PM (40 min)');
+    });
+  });
+
   it('sells nothing in the one-time first clip email', () => {
     const footer = {
       emailsUrl: 'https://everkeep.test/settings/emails',
@@ -348,6 +471,8 @@ describe('email config and SES v2 transport', () => {
     expect(first.text).toContain('Front Door, Dec 1, 2026, 9:12 AM');
     for (const body of [first.html, first.text]) {
       expect(body).toContain('You get this email once.');
+      // Not every camera in a plan can be saved: an encrypted one cannot.
+      expect(body).toContain('Everkeep automatically saves eligible clips from cameras in your plan.');
       expect(body).not.toMatch(/\$|upgrade|add (a|another) camera/i);
     }
     expect(first.headers?.['List-Unsubscribe']).toBe(`<${footer.stopUrl}>`);

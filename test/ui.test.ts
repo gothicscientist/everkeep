@@ -754,6 +754,14 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     return context;
   }
 
+  it('draws no chart for a week without clips', async () => {
+    const context = await linkedBefore(NOW);
+    expect(await week(context)).toEqual([]);
+    const page = await read(context, '/activity');
+    expect(page).toContain('No clips saved.');
+    expect(page).toContain('Nothing yet.');
+  });
+
   it('counts every clip of the past week, on a busy week too', async () => {
     const context = await linkedBefore(NOW);
     const busy = (id: string, time: number, more: Partial<ClipRecord> = {}) =>
