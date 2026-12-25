@@ -286,6 +286,8 @@ export interface CameraRecord {
   isCamera: boolean;
   /** Undefined when Ring did not tell us. */
   encrypted?: boolean;
+  /** Set only when Ring said motion detection is off, so it reports no motion. */
+  motionOff?: boolean;
   /** The camera modules of a multi-camera device. */
   components?: { id: string; name: string }[];
   /** When we asked Ring. */

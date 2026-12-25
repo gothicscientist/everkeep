@@ -13,6 +13,7 @@ import type { RingConnection, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { GOOGLE_STORAGE } from '../ui/nextStep.js';
 import { checkedNotice, NEW_HERE, planSteps, PRICE, type PlanAnswer } from '../ui/plan.js';
+import { MISSING_CLIPS, motionOffNotice, noCameras, OFFLINE_MEANS } from '../ui/ringSettings.js';
 
 export interface AccountRouterDeps {
   sessions: Sessions;
@@ -81,13 +82,18 @@ export function isTimeZone(value: string): boolean {
   }
 }
 
+const CHECK_AFTER_RELINK =
+  '<p>Your cameras and plan can be checked after Ring is linked again.</p>';
+
 type CameraPlanMode = 'active' | 'none' | 'unknown';
 
 function cameraLine(
   camera: Camera,
   accountId: string,
   planMode: CameraPlanMode,
-  allowCheck: boolean,
+  signedOut: boolean,
+  /** Ring answered just now. */
+  answered: boolean,
 ): string {
   const missed = camera.missed === 1 ? '1 event was' : `${camera.missed} events were`;
   const status =
@@ -104,9 +110,17 @@ function cameraLine(
             : camera.encrypted === false
               ? 'In your plan.'
               : 'In your plan. Ring did not say whether video encryption is on.';
-  const detail = [status, camera.online === false ? 'Offline now.' : ''].filter(Boolean).join(' ');
+  // The label carries the meaning; its color only repeats it.
+  // While Ring is signed out or not answering, what it said last may no longer be true.
+  const connection =
+    signedOut || !answered || camera.online === undefined
+      ? ''
+      : camera.online
+        ? '<span class="chip">Online</span>'
+        : '<span class="chip off">Offline now</span>';
+  const detail = [status, connection].filter(Boolean).join(' ');
   const check =
-    !allowCheck || camera.encrypted === false
+    signedOut || camera.encrypted === false
       ? ''
       : `<form method="post" action="/api/cameras/check">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
@@ -220,7 +234,7 @@ ${timeZoneSelect(savedZone)}
     if (cameras === undefined) {
       return {
         html: signedOut
-          ? '<p>Your cameras and plan can be checked after Ring is linked again.</p>'
+          ? CHECK_AFTER_RELINK
           : '<p>We could not read your cameras from Ring. Reload this page in a few minutes.</p>',
         plan,
         planActive,
@@ -229,8 +243,10 @@ ${timeZoneSelect(savedZone)}
       };
     }
     if (cameras.length === 0) {
-      const html =
-        '<p>Ring shared no cameras with Everkeep. Ring does not share cameras with end-to-end encryption.</p>';
+      const html = signedOut
+        ? CHECK_AFTER_RELINK
+        : // Without a plan, the panel above already says how to start in Ring.
+          noCameras(planActive ? '/ring/linked' : undefined);
       return { html, plan, planActive, until, savable: false, signedOut };
     }
     const planMode: CameraPlanMode =
@@ -253,13 +269,28 @@ ${timeZoneSelect(savedZone)}
     const html = [
       old ? `<p>Ring is not answering. This is from ${old.date}, ${old.time}.</p>` : '',
       planLine,
-      `<ul>${cameras.map((camera) => cameraLine(camera, accountId, planMode, !signedOut)).join('')}</ul>`,
+      `<ul>${cameras.map((camera) => cameraLine(camera, accountId, planMode, signedOut, answered)).join('')}</ul>`,
+      !signedOut && answered && cameras.some((camera) => camera.online === false)
+        ? `<p>${OFFLINE_MEANS}</p>`
+        : '',
+      // Only what Ring said just now, and only for cameras Everkeep saves.
+      answered && planMode === 'active'
+        ? motionOffNotice(
+            cameras
+              .filter((camera) => camera.motionOff && camera.inPlan && !camera.encrypted)
+              .map((camera) => camera.name),
+          )
+        : '',
       canAdd
         ? '<p>To add a camera, open Ring My Apps in the Ring app and change your Everkeep plan.</p>'
         : '',
       cameras.some((camera) => camera.encrypted) ? ENCRYPTION_STEPS : '',
       paidButUnsavable
         ? `<p><strong>You are paying for a camera that cannot be saved.</strong> ${CANCEL_STEPS}</p>`
+        : '',
+      // Without a plan, or signed out of Ring, those are the reason and not the camera's settings.
+      planMode === 'active'
+        ? `<details><summary>Is a clip missing?</summary><p>${MISSING_CLIPS}</p></details>`
         : '',
       '<p class="sub"><a href="/help">Is a camera missing here?</a></p>',
     ].join('');
