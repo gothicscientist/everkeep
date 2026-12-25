@@ -1,9 +1,31 @@
 import { createApp } from './app.js';
-import { loadConfig } from './config.js';
+import { compose } from './compose.js';
+import { loadConfig, loadRingConfig } from './config.js';
 import { consoleLogger } from './log.js';
+import { createMemoryStores } from './store/memory.js';
 
 const config = loadConfig(process.env);
-const app = createApp({ logger: consoleLogger });
+const ring = loadRingConfig(process.env);
+
+// Losing tokens on restart would silently unlink every customer.
+if (config.nodeEnv === 'production') {
+  throw new Error('No durable store exists yet, so this build cannot run in production');
+}
+
+let app;
+if (ring) {
+  const services = compose({
+    config,
+    ring,
+    stores: createMemoryStores(),
+    logger: consoleLogger,
+  });
+  app = services.app;
+  setInterval(() => void services.connections.refreshStale(), 60 * 60_000).unref();
+} else {
+  consoleLogger.info('ring is not configured: only the health check is served');
+  app = createApp({ logger: consoleLogger });
+}
 
 app.listen(config.port, () => {
   consoleLogger.info('listening', { port: config.port });
