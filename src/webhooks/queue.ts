@@ -43,8 +43,12 @@ export function createQueue<T>(options: QueueOptions<T>): Queue<T> {
         error: error instanceof Error ? error.name : 'unknown',
       });
       if (mustFinish(job) || now() - receivedAt < GIVE_UP_AFTER) {
-        const delay = RETRY_DELAYS[Math.min(attempts, RETRY_DELAYS.length - 1)]!;
-        await inbox.retry(id, now() + delay);
+        const baseDelay = RETRY_DELAYS[Math.min(attempts, RETRY_DELAYS.length - 1)]!;
+        const retryAfterMs =
+          typeof (error as { retryAfterMs?: unknown } | null)?.retryAfterMs === 'number'
+            ? (error as { retryAfterMs: number }).retryAfterMs
+            : 0;
+        await inbox.retry(id, now() + Math.max(baseDelay, retryAfterMs));
         return;
       }
       logger.error('job dropped after a day of failures');

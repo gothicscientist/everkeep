@@ -1,4 +1,4 @@
-import { RingApiError, type RingFetch, type RingRequest } from './http.js';
+import { parseRetryAfterMs, RingApiError, type RingFetch, type RingRequest } from './http.js';
 
 export interface RingTokens {
   accessToken: string;
@@ -135,9 +135,17 @@ export function createRingClient(options: RingClientOptions) {
   const now = options.now ?? Date.now;
   const integrationsUrl = `${options.apiBaseUrl}/v1/accounts/me/app-integrations`;
 
+  function apiError(operation: string, response: Response): RingApiError {
+    const retryAfterMs =
+      response.status === 429 || response.status === 503
+        ? parseRetryAfterMs(response.headers.get('retry-after'), now())
+        : undefined;
+    return new RingApiError(operation, response.status, retryAfterMs);
+  }
+
   async function request(details: RingRequest): Promise<Response> {
     const response = await options.http(details);
-    if (!response.ok) throw new RingApiError(details.operation, response.status);
+    if (!response.ok) throw apiError(details.operation, response);
     return response;
   }
 
@@ -196,9 +204,15 @@ export function createRingClient(options: RingClientOptions) {
       ...auth,
       json,
     });
-    if (redirect.status !== 303) throw new RingApiError(operation, redirect.status);
+    if (redirect.status !== 303) throw apiError(operation, redirect);
     const location = redirect.headers.get('location');
-    if (!location?.startsWith('https://')) {
+    let target: URL;
+    try {
+      target = new URL(location ?? '');
+    } catch {
+      throw new Error(`Ring ${operation} returned an unexpected redirect`);
+    }
+    if (target.protocol !== 'https:' || target.username || target.password || target.hash) {
       throw new Error(`Ring ${operation} returned an unexpected redirect`);
     }
 
@@ -206,12 +220,12 @@ export function createRingClient(options: RingClientOptions) {
     const response = await options.http({
       operation,
       method: 'GET',
-      url: location,
+      url: target.toString(),
       hardwareId: auth.hardwareId,
       timeoutMs,
     });
     if (response.status !== 200 && response.status !== 206) {
-      throw new RingApiError(operation, response.status);
+      throw apiError(operation, response);
     }
     return response;
   }

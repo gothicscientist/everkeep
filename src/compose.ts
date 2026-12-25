@@ -68,8 +68,13 @@ export interface ComposeDeps {
 export function compose(deps: ComposeDeps) {
   const { config, ring, stores, logger } = deps;
   const cipher = createTokenCipher(deps.tokenKey);
-  const http = createRingHttp({ userAgent: ring.userAgent, fetch: deps.fetch });
-  const client = createRingClient({ ...ring, http });
+  const http = createRingHttp({
+    userAgent: ring.userAgent,
+    fetch: deps.fetch,
+    logger,
+    now: deps.now,
+  });
+  const client = createRingClient({ ...ring, http, now: deps.now });
   const connections = createRingConnections({ stores, cipher, client, logger });
   const linking = createRingLinking({
     stores,
