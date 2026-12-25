@@ -1,87 +1,159 @@
+import { createS3Upload } from './aws/s3.js';
+import { openTokenKey } from './aws/kms.js';
 import { createApp } from './app.js';
 import { compose } from './compose.js';
 import {
   loadBillingConfig,
   loadCompanionEnabled,
   loadConfig,
+  loadDatabaseBackupConfig,
   loadDatabasePath,
   loadDriveConfig,
   loadEmailConfig,
   loadRingConfig,
+  loadTokenKeyConfig,
 } from './config.js';
 import { createTokenCipher } from './crypto.js';
-import { consoleLogger } from './log.js';
+import { createStop } from './lifecycle.js';
+import { createLogger, secretSettings } from './log.js';
+import { createDatabaseBackup } from './ops/databaseBackup.js';
 import { openSqliteStores } from './store/sqlite.js';
 
-const config = loadConfig(process.env);
-const ring = loadRingConfig(process.env);
-const databasePath = loadDatabasePath(process.env);
-
-/** How long a shutdown waits for work in progress. */
-const SHUTDOWN_WAIT_MS = 10_000;
+const env = process.env;
+const logger = createLogger({ secrets: secretSettings(env) });
 
 function every(ms: number, work: () => Promise<unknown>, failure: string): NodeJS.Timeout {
   return setInterval(() => {
-    work().catch(() => consoleLogger.error(failure));
+    work().catch(() => logger.error(failure));
   }, ms).unref();
 }
 
-let app;
-let stop = async (): Promise<void> => {};
-if (ring) {
+/** Everything behind the HTTP server. Without Ring keys there is nothing to run. */
+async function start() {
+  const config = loadConfig(env);
+  const ring = loadRingConfig(env);
+  if (!ring) {
+    logger.info('ring is not configured: only the health check is served');
+    return {
+      config,
+      app: createApp({ logger, notReady: () => 'not_configured' }),
+      begin: () => {},
+      clips: async () => {},
+      rest: async () => {},
+      close: () => {},
+    };
+  }
+
+  const databasePath = loadDatabasePath(env);
+  const backups = databasePath === ':memory:' ? undefined : loadDatabaseBackupConfig(env, databasePath);
+  const tokenKey = await openTokenKey(loadTokenKeyConfig(env));
   const database = openSqliteStores(databasePath);
-  database.checkKey(createTokenCipher(ring.tokenEncryptionKey));
+  database.checkKey(createTokenCipher(tokenKey));
+
+  let stopping = false;
   const services = compose({
     config,
     ring,
-    billing: loadBillingConfig(process.env),
-    drive: loadDriveConfig(process.env),
-    email: loadEmailConfig(process.env),
-    companion: loadCompanionEnabled(process.env),
+    tokenKey,
+    billing: loadBillingConfig(env),
+    drive: loadDriveConfig(env),
+    email: loadEmailConfig(env),
+    companion: loadCompanionEnabled(env),
     stores: database,
-    logger: consoleLogger,
+    logger,
+    notReady: () => {
+      if (stopping) return 'stopping';
+      try {
+        database.ping();
+        return undefined;
+      } catch {
+        return 'database';
+      }
+    },
   });
-  app = services.app;
+  const databaseBackup =
+    backups &&
+    createDatabaseBackup({
+      databasePath,
+      folder: backups.folder,
+      key: tokenKey,
+      upload: backups.s3 && createS3Upload(backups.s3),
+      logger,
+    });
 
   const maintain = async () => {
     await services.maintain();
     database.checkpoint();
+  };
+  const backUpDatabase = async () => {
+    try {
+      await databaseBackup?.runIfDue();
+    } catch (error) {
+      // The message says which step failed: the logger removes anything private.
+      logger.error('database backup failed', {
+        reason: error instanceof Error ? error.message : 'unknown',
+      });
+    }
   };
   const work = async () => {
     await services.queue.resume();
     await services.backup.runDue();
   };
   // Also at startup: a server that restarts often must still refresh tokens.
-  maintain().catch(() => consoleLogger.error('scheduled work failed'));
+  maintain().catch(() => logger.error('scheduled work failed'));
+  void backUpDatabase();
   const timers = [
     every(6 * 60 * 60_000, maintain, 'scheduled work failed'),
+    every(60 * 60_000, backUpDatabase, 'database backup failed'),
     every(5 * 60_000, services.alerts.runDue, 'alert pass failed'),
     every(5_000, work, 'backup pass failed'),
   ];
 
-  stop = async () => {
-    timers.forEach(clearInterval);
-    await Promise.race([
-      Promise.all([services.queue.idle(), services.backup.idle(), services.connections.idle()]),
-      new Promise((done) => setTimeout(done, SHUTDOWN_WAIT_MS).unref()),
-    ]);
-    database.close();
+  return {
+    config,
+    app: services.app,
+    begin: () => {
+      stopping = true;
+      timers.forEach(clearInterval);
+    },
+    clips: services.backup.stop,
+    rest: () =>
+      Promise.all([
+        services.queue.idle(),
+        services.connections.idle(),
+        databaseBackup?.idle(),
+      ]),
+    close: database.close,
   };
-} else {
-  consoleLogger.info('ring is not configured: only the health check is served');
-  app = createApp({ logger: consoleLogger });
 }
 
-const server = app.listen(config.port, () => {
-  consoleLogger.info('listening', { port: config.port });
-});
-
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => {
-    server.close();
-    stop().then(
-      () => process.exit(0),
-      () => process.exit(1),
-    );
+/** Where it happened, but not the message: that can quote customer data. */
+function crash(error: unknown): never {
+  const frames = error instanceof Error ? (error.stack ?? '').match(/^\s+at .+$/gm) : null;
+  logger.error('crashed', {
+    error: error instanceof Error ? error.name : 'unknown',
+    at: (frames ?? []).slice(0, 5).map((line) => line.trim()).join(' | '),
   });
+  process.exit(1);
+}
+
+try {
+  const { app, config, ...steps } = await start();
+  process.on('uncaughtException', crash);
+  process.on('unhandledRejection', crash);
+
+  const server = app.listen(config.port, (error?: Error) => {
+    if (error) crash(error);
+    logger.info('listening', { port: config.port });
+  });
+  const stop = createStop({ server, logger, ...steps });
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, () => {
+      stop().then(() => process.exit(0), crash);
+    });
+  }
+} catch (error) {
+  // These messages are ours: they name the setting that is missing or wrong.
+  logger.error('could not start', { reason: error instanceof Error ? error.message : 'unknown' });
+  process.exitCode = 1;
 }

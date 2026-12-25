@@ -1,3 +1,5 @@
+import { dirname, join } from 'node:path';
+
 export interface Config {
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
@@ -59,7 +61,6 @@ export interface RingConfig {
   userAgent: string;
   tokenUrl: string;
   apiBaseUrl: string;
-  tokenEncryptionKey: Buffer;
   sessionSecret: string;
 }
 
@@ -80,8 +81,76 @@ export function loadRingConfig(env: Env): RingConfig | undefined {
     userAgent: 'Everkeep/0.1.0',
     tokenUrl: env.RING_TOKEN_URL ?? 'https://oauth.ring.com/oauth/token',
     apiBaseUrl: env.RING_API_BASE_URL ?? 'https://api.amazonvision.com',
-    tokenEncryptionKey: Buffer.from(required(env, 'TOKEN_ENCRYPTION_KEY'), 'base64'),
     sessionSecret: required(env, 'SESSION_SECRET'),
+  };
+}
+
+/** A hosted test server runs with NODE_ENV=production and APP_STAGE=staging. */
+const isLive = (env: Env) => env.NODE_ENV === 'production' && env.APP_STAGE !== 'staging';
+
+/** Without the two keys, the credentials come from the role of the EC2 machine. */
+export interface AwsConfig {
+  region: string;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  sessionToken?: string;
+}
+
+export function loadAwsConfig(env: Env): AwsConfig {
+  const region = required(env, 'AWS_REGION').trim();
+  if (!/^[a-z]{2}-[a-z]+-\d+$/.test(region)) {
+    throw new Error('AWS_REGION must be an AWS region such as us-east-1');
+  }
+  if (!env.AWS_ACCESS_KEY_ID !== !env.AWS_SECRET_ACCESS_KEY) {
+    throw new Error('Set both AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or neither');
+  }
+  return {
+    region,
+    accessKeyId: env.AWS_ACCESS_KEY_ID || undefined,
+    secretAccessKey: env.AWS_SECRET_ACCESS_KEY || undefined,
+    sessionToken: env.AWS_SESSION_TOKEN || undefined,
+  };
+}
+
+/** The key that encrypts stored sign-ins and database backups. */
+export type TokenKeyConfig =
+  | { key: Buffer }
+  | { wrappedKey: string; kmsKeyId: string; aws: AwsConfig };
+
+/** Live servers keep only a copy that AWS KMS has to unlock. */
+export function loadTokenKeyConfig(env: Env): TokenKeyConfig {
+  if (env.TOKEN_ENCRYPTION_KEY && env.TOKEN_ENCRYPTION_KEY_WRAPPED) {
+    throw new Error('Set TOKEN_ENCRYPTION_KEY or TOKEN_ENCRYPTION_KEY_WRAPPED, not both');
+  }
+  if (env.TOKEN_ENCRYPTION_KEY_WRAPPED) {
+    return {
+      wrappedKey: env.TOKEN_ENCRYPTION_KEY_WRAPPED.trim(),
+      kmsKeyId: required(env, 'KMS_KEY_ID').trim(),
+      aws: loadAwsConfig(env),
+    };
+  }
+  if (isLive(env)) {
+    throw new Error('TOKEN_ENCRYPTION_KEY_WRAPPED is required in production (see deploy/README.md)');
+  }
+  return { key: Buffer.from(required(env, 'TOKEN_ENCRYPTION_KEY'), 'base64') };
+}
+
+export interface DatabaseBackupConfig {
+  folder: string;
+  /** Keeps a copy off this machine. */
+  s3?: { bucket: string; aws: AwsConfig };
+}
+
+export function loadDatabaseBackupConfig(env: Env, databasePath: string): DatabaseBackupConfig {
+  const bucket = env.BACKUP_S3_BUCKET?.trim();
+  if (bucket && !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket)) {
+    throw new Error('BACKUP_S3_BUCKET must be a bucket name: small letters, digits and hyphens');
+  }
+  // A lost machine would otherwise take every customer's link with it.
+  if (!bucket && isLive(env)) throw new Error('BACKUP_S3_BUCKET is required in production');
+  return {
+    folder: env.BACKUP_DIR || join(dirname(databasePath), 'backups'),
+    s3: bucket ? { bucket, aws: loadAwsConfig(env) } : undefined,
   };
 }
 
@@ -90,14 +159,11 @@ export interface BillingConfig {
 }
 
 export function loadBillingConfig(env: Env): BillingConfig {
-  // APP_STAGE=staging marks a hosted test server that runs with NODE_ENV=production.
-  const live = env.NODE_ENV === 'production' && env.APP_STAGE !== 'staging';
-
   const testAccountIds = (env.BILLING_TEST_ACCOUNT_IDS ?? '')
     .split(',')
     .map((id) => id.trim())
     .filter(Boolean);
-  if (live && testAccountIds.length > 0) {
+  if (isLive(env) && testAccountIds.length > 0) {
     throw new Error('BILLING_TEST_ACCOUNT_IDS is for staging only');
   }
 
@@ -146,12 +212,8 @@ export interface EmailConfig {
   fromName: string;
   companyName: string;
   postalAddress: string;
-  /** Real AWS SES v2 credentials, absent when using a local simulator. */
-  ses?: {
-    region: string;
-    accessKeyId: string;
-    secretAccessKey: string;
-    sessionToken?: string;
+  /** AWS SES v2, absent when using a local simulator. */
+  ses?: AwsConfig & {
     endpoint: string;
     configurationSet?: string;
   };
@@ -181,21 +243,15 @@ export function loadEmailConfig(env: Env): EmailConfig | undefined {
     return { fromEmail, fromName, companyName, postalAddress, simulatorUrl };
   }
 
-  const region = required(env, 'AWS_REGION').trim();
-  if (!/^[a-z]{2}-[a-z]+-\d+$/.test(region)) {
-    throw new Error('AWS_REGION must be an AWS region such as us-east-1');
-  }
+  const aws = loadAwsConfig(env);
   return {
     fromEmail,
     fromName,
     companyName,
     postalAddress,
     ses: {
-      region,
-      accessKeyId: required(env, 'AWS_ACCESS_KEY_ID'),
-      secretAccessKey: required(env, 'AWS_SECRET_ACCESS_KEY'),
-      sessionToken: env.AWS_SESSION_TOKEN || undefined,
-      endpoint: `https://email.${region}.amazonaws.com`,
+      ...aws,
+      endpoint: `https://email.${aws.region}.amazonaws.com`,
       configurationSet: env.SES_CONFIGURATION_SET || undefined,
     },
   };

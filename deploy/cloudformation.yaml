@@ -1,0 +1,370 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Everkeep - one server with a fixed address, its keys, backups and alarms. See deploy/README.md.
+
+Parameters:
+  Host:
+    Type: String
+    Description: Address of the server, without https://
+    AllowedPattern: ^[a-z0-9-]+(\.[a-z0-9-]+)+$
+  EmailDomain:
+    Type: String
+    Description: Domain that emails are sent from, for example the part after support@
+    AllowedPattern: ^[a-z0-9-]+(\.[a-z0-9-]+)+$
+  HostedZoneId:
+    Type: String
+    Default: ""
+    Description: Route 53 hosted zone ID, if the domain is there. The DNS records are then made for you.
+    AllowedPattern: ^(Z[A-Z0-9]+)?$
+  AlarmEmail:
+    Type: String
+    Description: Gets a message when the server is down or a backup is missing
+    AllowedPattern: ^[^@\s]+@[^@\s]+$
+  Image:
+    Type: AWS::EC2::Image::Id
+    Default: ami-050145456d4dd0a15
+    Description: Ubuntu 24.04 for arm64 in us-east-1. Do not change it later - that would replace the server.
+
+Conditions:
+  HasZone: !Not [!Equals [!Ref HostedZoneId, ""]]
+
+Rules:
+  Region:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, us-east-1]
+        AssertDescription: Create this stack in us-east-1 (N. Virginia).
+
+Resources:
+  # --- Keys and backups. Both stay when the stack is deleted. ---
+  Key:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Unlocks the key that encrypts Everkeep's stored sign-ins and backups
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccountDecidesThroughIam
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root" }
+            Action: kms:*
+            Resource: "*"
+
+  Backups:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      # Deleted customers must be gone within 14 days, so there are no versions, and 12
+      # days leaves room: S3 counts from the next midnight and deletes a little later.
+      LifecycleConfiguration:
+        Rules:
+          - Id: privacy-page-promise
+            Status: Enabled
+            ExpirationInDays: 12
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+
+  BackupsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Backups
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: HttpsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt Backups.Arn, !Sub "${Backups.Arn}/*"]
+            Condition: { Bool: { aws:SecureTransport: "false" } }
+
+  # --- What the server may do. No AWS keys are stored anywhere. ---
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: everkeep
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: UnlockTheTokenKey
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: !GetAtt Key.Arn
+                Condition:
+                  StringEquals:
+                    kms:EncryptionContext:app: everkeep
+                    kms:EncryptionContext:purpose: token-encryption
+              - Sid: Backups
+                Effect: Allow
+                Action: [s3:PutObject, s3:GetObject]
+                Resource: !Sub "${Backups.Arn}/*"
+              - Sid: ListBackups
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Backups.Arn
+              - Sid: Settings
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/everkeep/*"
+              - Sid: Email
+                Effect: Allow
+                Action: ses:SendEmail
+                Resource: !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:*"
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+
+  Profile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref Role]
+
+  # --- The server ---
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Web traffic only. There is no SSH - use Session Manager.
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: Redirect and certificates }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTPS }
+
+  Server:
+    Type: AWS::EC2::Instance
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      InstanceType: t4g.small
+      ImageId: !Ref Image
+      IamInstanceProfile: !Ref Profile
+      SecurityGroupIds: [!GetAtt Firewall.GroupId]
+      DisableApiTermination: true
+      # Two hops, because the app runs in a container.
+      MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 2 }
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs: { VolumeSize: 20, VolumeType: gp3, Encrypted: true, DeleteOnTermination: false }
+      Tags: [{ Key: Name, Value: everkeep }]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euxo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y docker.io docker-buildx docker-compose-v2 git
+          snap wait system seed.loaded
+          snap install aws-cli --classic
+
+          # Building the app needs more memory than the server has free.
+          fallocate -l 2G /swapfile
+          chmod 600 /swapfile
+          mkswap /swapfile
+          swapon /swapfile
+          echo '/swapfile none swap sw 0 0' >>/etc/fstab
+
+          # Security updates install themselves; some need a restart (05:00 in New York).
+          cat >/etc/apt/apt.conf.d/52everkeep <<'EOF'
+          Unattended-Upgrade::Automatic-Reboot "true";
+          Unattended-Upgrade::Automatic-Reboot-Time "10:00";
+          EOF
+
+          install -d -m 700 /etc/everkeep
+          install -d -m 700 -o 1000 -g 1000 /srv/everkeep
+          cat >/etc/everkeep/server.env <<'EOF'
+          AWS_REGION=${AWS::Region}
+          PUBLIC_BASE_URL=https://${Host}
+          SETTINGS_PARAMETER=/everkeep/settings
+          KMS_KEY_ID=${Key.Arn}
+          BACKUP_S3_BUCKET=${Backups}
+          EOF
+
+          # Lets this server, and only this server, read the private repository.
+          install -d -m 700 /root/.ssh
+          ssh-keygen -q -t ed25519 -N '' -C everkeep-server -f /root/.ssh/id_ed25519
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >/root/.ssh/known_hosts
+
+          cat >/usr/local/bin/everkeep-release <<'EOF'
+          #!/bin/bash
+          # everkeep-release [commit]: puts a commit live, by default the newest on main.
+          set -euo pipefail
+          export HOME=/root
+          app=/opt/everkeep
+          [ -d $app/.git ] || git clone --quiet git@github.com:gothicscientist/everkeep.git $app
+          git -C $app fetch --quiet origin
+          commit=$(git -C $app rev-parse --verify "${!1:-origin/main}^{commit}")
+          git -C $app checkout --quiet --detach "$commit"
+          exec $app/deploy/release.sh
+          EOF
+          chmod 755 /usr/local/bin/everkeep-release
+
+  Address:
+    Type: AWS::EC2::EIP
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Domain: vpc
+      Tags: [{ Key: Name, Value: everkeep }]
+
+  AddressOfServer:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt Address.AllocationId
+      InstanceId: !Ref Server
+
+  # --- Email ---
+  EmailIdentity:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: !Ref EmailDomain
+
+  # --- DNS, when the domain is in Route 53 ---
+  HostRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasZone
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref Host
+      Type: A
+      TTL: "300"
+      ResourceRecords: [!GetAtt Address.PublicIp]
+  Dkim1:
+    Type: AWS::Route53::RecordSet
+    Condition: HasZone
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !GetAtt EmailIdentity.DkimDNSTokenName1
+      Type: CNAME
+      TTL: "300"
+      ResourceRecords: [!GetAtt EmailIdentity.DkimDNSTokenValue1]
+  Dkim2:
+    Type: AWS::Route53::RecordSet
+    Condition: HasZone
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !GetAtt EmailIdentity.DkimDNSTokenName2
+      Type: CNAME
+      TTL: "300"
+      ResourceRecords: [!GetAtt EmailIdentity.DkimDNSTokenValue2]
+  Dkim3:
+    Type: AWS::Route53::RecordSet
+    Condition: HasZone
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !GetAtt EmailIdentity.DkimDNSTokenName3
+      Type: CNAME
+      TTL: "300"
+      ResourceRecords: [!GetAtt EmailIdentity.DkimDNSTokenValue3]
+  Dmarc:
+    Type: AWS::Route53::RecordSet
+    Condition: HasZone
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Sub _dmarc.${EmailDomain}
+      Type: TXT
+      TTL: "300"
+      ResourceRecords: ['"v=DMARC1; p=none"']
+
+  # --- Logs and alarms ---
+  Logs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: everkeep
+      RetentionInDays: 14
+
+  BackupDone:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref Logs
+      FilterPattern: '{ ($.message = "database backed up") || ($.message = "database backup sent") }'
+      MetricTransformations:
+        - { MetricNamespace: Everkeep, MetricName: DatabaseBackups, MetricValue: "1" }
+
+  Alarms:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription: [{ Protocol: email, Endpoint: !Ref AlarmEmail }]
+
+  NoBackup:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: No database backup has left the server for 12 hours. See "When an alarm arrives" in deploy/README.md.
+      Namespace: Everkeep
+      MetricName: DatabaseBackups
+      Statistic: Sum
+      Period: 21600
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alarms]
+      OKActions: [!Ref Alarms]
+
+  Uptime:
+    Type: AWS::Route53::HealthCheck
+    Properties:
+      HealthCheckConfig:
+        Type: HTTPS
+        FullyQualifiedDomainName: !Ref Host
+        ResourcePath: /readyz
+        RequestInterval: 30
+        FailureThreshold: 3
+
+  Down:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Everkeep does not answer. See "When an alarm arrives" in deploy/README.md.
+      Namespace: AWS/Route53
+      MetricName: HealthCheckStatus
+      Dimensions: [{ Name: HealthCheckId, Value: !Ref Uptime }]
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alarms]
+      OKActions: [!Ref Alarms]
+
+Outputs:
+  IpAddress:
+    Description: The fixed address, for the DNS record and for Ring support
+    Value: !GetAtt Address.PublicIp
+  Terminal:
+    Description: Opens a terminal on the server
+    Value: !Sub https://${AWS::Region}.console.aws.amazon.com/systems-manager/session-manager/${Server}?region=${AWS::Region}
+  WrappedKeyCommand:
+    Description: Run once in CloudShell. Prints the value of TOKEN_ENCRYPTION_KEY_WRAPPED.
+    Value: !Sub aws kms generate-data-key-without-plaintext --region ${AWS::Region} --key-id ${Key} --key-spec AES_256 --encryption-context app=everkeep,purpose=token-encryption --query CiphertextBlob --output text
+  BackupBucket:
+    Value: !Ref Backups
+  EmailDns1:
+    Description: CNAME record for email, when the domain is not in Route 53
+    Value: !Sub "${EmailIdentity.DkimDNSTokenName1} -> ${EmailIdentity.DkimDNSTokenValue1}"
+  EmailDns2:
+    Description: CNAME record for email
+    Value: !Sub "${EmailIdentity.DkimDNSTokenName2} -> ${EmailIdentity.DkimDNSTokenValue2}"
+  EmailDns3:
+    Description: CNAME record for email
+    Value: !Sub "${EmailIdentity.DkimDNSTokenName3} -> ${EmailIdentity.DkimDNSTokenValue3}"

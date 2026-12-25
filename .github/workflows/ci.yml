@@ -41,3 +41,13 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm audit --audit-level=high
+  release:
+    # The server's own processor, so the image is the one that goes live.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Play releases, a restore and a failed release
+        run: sudo --preserve-env=CI deploy/test/release.test.sh
+      - name: Check the server template
+        run: pipx run cfn-lint==1.64.0 --region us-east-1 --template deploy/cloudformation.yaml

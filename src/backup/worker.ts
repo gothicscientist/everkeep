@@ -56,6 +56,7 @@ export function createBackup(options: BackupOptions) {
   const { stores, client, connections, billing, destination, logger } = options;
   const now = options.now ?? Date.now;
   let running: Promise<void> | undefined;
+  let stopped = false;
 
   const recordId = (...parts: string[]) =>
     createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 32);
@@ -339,6 +340,7 @@ export function createBackup(options: BackupOptions) {
   async function pass(): Promise<void> {
     const deviceLists = new Map<string, Promise<RingDevice[]>>();
     for (const record of await stores.clips.listDue(now())) {
+      if (stopped) return; // still due, so the next start picks it up
       // One device list per account per pass.
       const devices = () => {
         let list = deviceLists.get(record.accountId);
@@ -388,6 +390,12 @@ export function createBackup(options: BackupOptions) {
 
     /** Resolves when the pass in progress, if any, is over. */
     async idle(): Promise<void> {
+      await running;
+    },
+
+    /** Finishes the recording in progress, if any, and starts no other. */
+    async stop(): Promise<void> {
+      stopped = true;
       await running;
     },
   };

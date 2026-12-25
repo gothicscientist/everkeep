@@ -1,0 +1,60 @@
+# The whole server. `release.sh` writes .env: IMAGE, PUBLIC_BASE_URL and AWS_REGION.
+name: everkeep
+
+services:
+  app:
+    image: ${IMAGE:?run everkeep-release first}
+    env_file:
+      - /etc/everkeep/server.env
+      - /etc/everkeep/settings.env
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?}
+      TRUSTED_PROXY_COUNT: 1
+      DATABASE_PATH: /data/everkeep.db
+    volumes:
+      - /srv/everkeep:/data
+    tmpfs:
+      - /tmp
+    init: true
+    restart: unless-stopped
+    # Longer than CLIP_WAIT_MS + FINISH_WAIT_MS in src/lifecycle.ts.
+    stop_grace_period: 2m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:?}
+        awslogs-group: everkeep
+        tag: app/{{.ID}}
+        mode: non-blocking
+
+  # HTTPS certificates and the public ports.
+  caddy:
+    image: caddy:2.11-alpine
+    environment:
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?}
+    ports:
+      - 80:80
+      - 443:443
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  caddy_data:
+  caddy_config:

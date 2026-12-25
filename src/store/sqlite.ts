@@ -204,6 +204,8 @@ export interface SqliteStores extends Stores {
   checkKey(cipher: TokenCipher): void;
   /** Clears the write log, so deleted data does not linger on disk. */
   checkpoint(): void;
+  /** Throws if the database cannot be read. */
+  ping(): void;
   close(): void;
 }
 
@@ -1386,6 +1388,10 @@ export function openSqliteStores(path: string): SqliteStores {
     },
 
     checkpoint,
+
+    ping() {
+      db.prepare('SELECT 1 FROM meta LIMIT 1').get();
+    },
 
     close() {
       db.close();
