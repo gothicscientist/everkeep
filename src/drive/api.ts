@@ -1,4 +1,5 @@
 /** The few Google Drive calls we make: find, make a folder, upload, delete. */
+import { readBody } from '../readBody.js';
 import { parseRetryAfterMs } from '../ring/http.js';
 
 export class DriveError extends Error {
@@ -34,6 +35,7 @@ const MAX_ATTEMPTS = 3;
 const MAX_RESUMES = 3;
 const MAX_WAIT_MS = 10_000;
 const DEFAULT_MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
+const UPLOAD_PIECE_BYTES = 256 * 1024;
 const RATE_LIMIT_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded']);
 
 const isTimeoutError = (error: unknown): boolean =>
@@ -50,35 +52,22 @@ async function failure(response: Response, now: number): Promise<DriveError> {
   return new DriveError(response.status, body.error?.errors?.[0]?.reason ?? 'unknown', retryAfterMs);
 }
 
-async function readBounded(response: Response, maxBytes: number): Promise<Buffer> {
-  const declared = Number(response.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    await response.body?.cancel();
-    throw new DriveError(413, 'fileTooLarge');
-  }
-  if (!response.body) {
-    const data = Buffer.from(await response.arrayBuffer());
-    if (data.length > maxBytes) throw new DriveError(413, 'fileTooLarge');
-    return data;
-  }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        throw new DriveError(413, 'fileTooLarge');
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return Buffer.concat(chunks, total);
+/**
+ * The video in small pieces. Given a whole buffer, fetch makes copies of it: measured on
+ * Node 22 and 24, two to three times the video on top of the video itself.
+ */
+function inPieces(data: Buffer): ReadableStream<Uint8Array> {
+  let at = 0;
+  return new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        if (at >= data.length) return controller.close();
+        controller.enqueue(data.subarray(at, at + UPLOAD_PIECE_BYTES));
+        at += UPLOAD_PIECE_BYTES;
+      },
+    },
+    { highWaterMark: 0 },
+  );
 }
 
 export function createDriveApi(
@@ -228,8 +217,12 @@ export function createDriveApi(
             session,
             {
               method: 'PUT',
-              headers: offset ? { 'Content-Range': `bytes ${offset}-${total - 1}/${total}` } : {},
-              body: new Uint8Array(input.data.subarray(offset)),
+              headers: {
+                'Content-Length': String(total - offset),
+                ...(offset && { 'Content-Range': `bytes ${offset}-${total - 1}/${total}` }),
+              },
+              body: inPieces(input.data.subarray(offset)),
+              duplex: 'half',
             },
             10 * 60_000,
           );
@@ -313,7 +306,7 @@ export function createDriveApi(
         { timeoutMs: 10 * 60_000, accept404: true },
       );
       if (response.status === 404) return undefined;
-      return readBounded(response, maxDownloadBytes);
+      return readBody(response, maxDownloadBytes, () => new DriveError(413, 'fileTooLarge'));
     },
 
     /** Permanent, and only possible for files we created. Already gone counts as done. */

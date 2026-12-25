@@ -14,7 +14,7 @@ export interface StopSteps {
   server: Server;
   /** Stops scheduled work and makes `/readyz` fail. */
   begin: () => void;
-  /** Finishes the clip in progress. Requests are still answered meanwhile. */
+  /** Finishes the clips in progress. Requests are still answered meanwhile. */
   clips: () => Promise<unknown>;
   /** Resolves when nothing else is writing. */
   rest: () => Promise<unknown>;

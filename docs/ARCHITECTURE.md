@@ -193,7 +193,7 @@ Base cost is about **30 to 36 USD a month**. A macOS build would add Apple's yea
 1. Verify signature over raw bytes. Invalid: 401.
 2. Save `request_id` and the job in one write, return 200. If saving fails, return 500 so Ring retries. Unknown event types get 200.
 3. Worker waits for the recording, reads event history for exact bounds, creates a backup job.
-4. **Google Drive job:** the server downloads the clip and uploads it to the customer's Drive, holding it only in memory, then records size and SHA-256.
+4. **Google Drive job:** the server downloads the clip and uploads it to the customer's Drive, holding it only in memory, then records size and SHA-256. Up to 8 customers at once, one recording at a time each, with at most 512 MB of video (estimated from its length) in memory together.
 5. **PC/NAS job:** the paired companion polls for jobs. The server asks Ring for the download and hands over the pre-signed URL. The companion downloads, writes a normal MP4 in a dated folder, and reports a SHA-256.
 
 The URL handoff keeps local backups off our servers. It is **our design and needs checking**: URL lifetime, whether it works from a different IP, and Ring's view. Fallback: stream through the server in memory, never writing to disk.
