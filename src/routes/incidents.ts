@@ -6,6 +6,8 @@
  * customer's Google Drive, and ZIP exports stream MP4s on demand from Drive.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import Busboy from 'busboy';
 import express, { type Request, Router } from 'express';
 import type { Coverage } from '../backup/coverage.js';
@@ -24,7 +26,7 @@ import {
   exportState,
   notInDrive,
 } from '../incidents/timeline.js';
-import { createZip, type ZipEntry } from '../incidents/zip.js';
+import { buildZipParts, type ZipEntry } from '../incidents/zip.js';
 import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
 import type {
@@ -1202,23 +1204,27 @@ ${deleteSection}
     timeline.zipVideos = { included, leftOut };
 
     const pdf = await renderCaseSummaryPdf(timeline);
-    const zip = createZip([
+    const { parts, totalBytes } = buildZipParts([
       { name: 'case-summary.pdf', data: pdf, mtime: timeline.preparedAt },
       ...videoEntries,
     ]);
+    videoEntries.length = 0;
     const filename = headerFilename(incident.title, '-bundle.zip');
-    res
-      .status(200)
-      .set({
-        'Content-Type': 'application/zip',
-        'Content-Disposition': `attachment; filename="${filename}"`,
-        'Cache-Control': 'no-store',
-        'X-Content-Type-Options': 'nosniff',
-        // app.js tells the customer when the ZIP does not hold every saved video.
-        'Everkeep-Videos-Included': String(included),
-        'Everkeep-Videos-Left-Out': String(leftOut),
-      })
-      .send(zip);
+    res.status(200).set({
+      'Content-Type': 'application/zip',
+      'Content-Length': String(totalBytes),
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      // app.js tells the customer when the ZIP does not hold every saved video.
+      'Everkeep-Videos-Included': String(included),
+      'Everkeep-Videos-Left-Out': String(leftOut),
+    });
+    try {
+      await pipeline(Readable.from(parts), res);
+    } catch {
+      logger.info('case export interrupted', { accountId: incident.accountId });
+    }
   });
 
   return router;

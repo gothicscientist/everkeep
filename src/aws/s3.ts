@@ -10,6 +10,9 @@ const TIMEOUT_MS = 10 * 60_000;
 const MAX_ATTEMPTS = 3;
 const MAX_RETRY_WAIT_MS = 5_000;
 
+const isTimeoutError = (error: unknown): boolean =>
+  error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+
 export interface S3UploadOptions {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -32,21 +35,28 @@ export function createS3Upload(
 
     for (let attempt = 1; ; attempt++) {
       const at = now();
-      const response = await fetchImpl(url, {
-        method: 'PUT',
-        headers: signAwsV4({
+      let response: Response;
+      try {
+        response = await fetchImpl(url, {
           method: 'PUT',
-          url,
-          region: aws.region,
-          service: 's3',
-          ...(await credentials()),
-          contentType: 'application/octet-stream',
-          body: { sha256 },
-          now: new Date(at),
-        }),
-        body: await openAsBlob(path),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+          headers: signAwsV4({
+            method: 'PUT',
+            url,
+            region: aws.region,
+            service: 's3',
+            ...(await credentials()),
+            contentType: 'application/octet-stream',
+            body: { sha256 },
+            now: new Date(at),
+          }),
+          body: await openAsBlob(path),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+      } catch (error) {
+        if (isTimeoutError(error) || attempt >= MAX_ATTEMPTS) throw error;
+        await sleep(500 * 2 ** (attempt - 1));
+        continue;
+      }
       if (response.ok) {
         await response.body?.cancel();
         return;

@@ -250,9 +250,17 @@ export function createBackup(options: BackupOptions) {
     const { start, end, prerollOffset } = event;
     record.saved = { start, end, prerollOffset, fileIds: copied.fileIds, files: copied.files };
     record.partial = copied.partial;
-    // Only now is it safe to remove what was replaced.
+    // Only now is it safe to remove what was replaced. Best effort: the new copy is already saved.
     for (const fileId of saved.fileIds) {
-      if (!copied.fileIds.includes(fileId)) await destination.remove(record.accountId, fileId);
+      if (copied.fileIds.includes(fileId)) continue;
+      try {
+        await destination.remove(record.accountId, fileId);
+      } catch (error) {
+        logger.error('replaced clip cleanup failed', {
+          accountId: record.accountId,
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+      }
     }
   }
 

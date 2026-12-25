@@ -36,6 +36,9 @@ const MAX_WAIT_MS = 10_000;
 const DEFAULT_MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
 const RATE_LIMIT_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded']);
 
+const isTimeoutError = (error: unknown): boolean =>
+  error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+
 async function failure(response: Response, now: number): Promise<DriveError> {
   const body = (await response.json().catch(() => ({}))) as {
     error?: { errors?: { reason?: string }[] };
@@ -116,7 +119,7 @@ export function createDriveApi(
     });
   }
 
-  /** Retries 429, Drive rate-limit 403s, and (when idempotent) transient 5xx responses. */
+  /** Retries 429, Drive rate-limit 403s, and (when idempotent) transient 5xx and network errors. */
   async function request(
     accessToken: string,
     url: string,
@@ -124,7 +127,14 @@ export function createDriveApi(
     { idempotent = true, timeoutMs = 30_000, accept404 = false } = {},
   ): Promise<Response> {
     for (let attempt = 1; ; attempt++) {
-      const response = await call(accessToken, url, init, timeoutMs);
+      let response: Response;
+      try {
+        response = await call(accessToken, url, init, timeoutMs);
+      } catch (error) {
+        if (!idempotent || isTimeoutError(error) || attempt >= MAX_ATTEMPTS) throw error;
+        await sleep(500 * 2 ** (attempt - 1));
+        continue;
+      }
       if (response.ok || (accept404 && response.status === 404)) return response;
 
       const at = now();
@@ -253,11 +263,27 @@ export function createDriveApi(
         }
 
         // Ask how far it got.
-        const status = await call(accessToken, session, {
-          method: 'PUT',
-          headers: { 'Content-Range': `bytes */${total}` },
-        });
+        let status: Response;
+        try {
+          status = await call(accessToken, session, {
+            method: 'PUT',
+            headers: { 'Content-Range': `bytes */${total}` },
+          });
+        } catch (error) {
+          if (isTimeoutError(error) || attempt >= MAX_RESUMES) throw error;
+          await sleep(250 * 2 ** attempt);
+          continue;
+        }
         if (status.status === 200 || status.status === 201) return idFrom(status);
+        if (status.status === 429 || status.status >= 500) {
+          if (attempt >= MAX_RESUMES) throw await failure(status, now());
+          const retryAfterMs = parseRetryAfterMs(status.headers.get('retry-after'), now());
+          const waitMs = retryAfterMs ?? 250 * 2 ** attempt;
+          if (waitMs > MAX_WAIT_MS) throw await failure(status, now());
+          await status.body?.cancel();
+          await sleep(waitMs);
+          continue;
+        }
         if (status.status !== 308) throw await failure(status, now());
         const received = /bytes=0-(\d+)/.exec(status.headers.get('range') ?? '');
         offset = received ? Number(received[1]) + 1 : 0;

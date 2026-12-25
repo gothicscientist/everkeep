@@ -93,13 +93,19 @@ export function createGoogleOAuth(
       return { ...access(body), refreshToken: body.refresh_token };
     },
 
-    /** Google keeps the same refresh token. */
+    /** Google usually keeps the same refresh token, though OAuth allows rotating it. */
     async refresh(tokens: GoogleTokens): Promise<GoogleTokens> {
       const body = await requestToken({
         grant_type: 'refresh_token',
         refresh_token: tokens.refreshToken,
       });
-      return { ...tokens, ...access(body) };
+      return {
+        ...tokens,
+        ...access(body),
+        ...(typeof body.refresh_token === 'string' && body.refresh_token
+          ? { refreshToken: body.refresh_token }
+          : {}),
+      };
     },
 
     async revoke(refreshToken: string): Promise<void> {
