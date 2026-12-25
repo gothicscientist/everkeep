@@ -12,6 +12,8 @@ export interface FakeDevice {
   offline?: boolean;
   /** Ring lists sensors next to cameras, with empty video fields. */
   sensor?: boolean;
+  /** Details that Ring leaves out of its answers. */
+  missing?: ('capabilities' | 'configurations' | 'status')[];
   components?: { id: string; name: string }[];
 }
 
@@ -143,6 +145,7 @@ export function createFakeRing() {
         included: list.flatMap((device) =>
           Object.entries(details(device))
             .filter(([kind]) => wanted.includes(kind))
+            .filter(([kind]) => !(device.missing as string[] | undefined)?.includes(kind))
             .map(([kind, attributes]) => ({ ...ref(kind, device).data, attributes })),
         ),
       });
@@ -155,7 +158,11 @@ export function createFakeRing() {
 
     if (rest === 'configurations') {
       return json(200, {
-        data: { attributes: { e2e_encryption: { enabled: device.encrypted === true } } },
+        data: {
+          attributes: device.missing?.includes('configurations')
+            ? {}
+            : { e2e_encryption: { enabled: device.encrypted === true } },
+        },
       });
     }
     if (rest === 'events') {

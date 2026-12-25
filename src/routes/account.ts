@@ -63,13 +63,15 @@ function cameraLine(camera: Camera, accountId: string): string {
   const status =
     camera.encrypted === true
       ? 'Video encryption is on, so Everkeep cannot save this camera.'
-      : !camera.inPlan
-        ? `Not in your Everkeep plan, so it is not being saved.${
-            camera.missed ? ` ${missed} not saved in the past 7 days.` : ''
-          }`
-        : camera.encrypted === false
-          ? 'In your plan.'
-          : 'In your plan. Ring did not say whether video encryption is on.';
+      : !camera.inPlan && !camera.isCamera
+        ? 'Ring did not say whether this is a camera.'
+        : !camera.inPlan
+          ? `Not in your Everkeep plan, so it is not being saved.${
+              camera.missed ? ` ${missed} not saved in the past 7 days.` : ''
+            }`
+          : camera.encrypted === false
+            ? 'In your plan.'
+            : 'In your plan. Ring did not say whether video encryption is on.';
   const check =
     camera.encrypted === false
       ? ''
@@ -82,6 +84,10 @@ function cameraLine(camera: Camera, accountId: string): string {
     camera.online === false ? ' Offline now.' : ''
   }${check}</li>`;
 }
+
+/** Never suggest paying for a sensor, or for a camera that may turn out to be encrypted. */
+const isWorthAdding = (camera: Pick<Camera, 'inPlan' | 'isCamera' | 'encrypted'>) =>
+  !camera.inPlan && camera.isCamera && camera.encrypted === false;
 
 const ENCRYPTION_STEPS = `<p>To save an encrypted camera:</p>
 <ol><li>Open the Ring app.</li><li>Pause TAKE, or turn off end-to-end encryption.</li><li>Come back and check the camera again.</li></ol>
@@ -134,14 +140,15 @@ ${timeZoneSelect(timeZone)}
       return '<p>We could not read your cameras from Ring. Reload this page in a few minutes.</p>';
     }
     if (cameras.length === 0) return '<p>Ring shared no cameras with Everkeep.</p>';
-    const covered = cameras.filter((camera) => camera.inPlan && !camera.encrypted).length;
-    // Never suggest paying for a camera that may turn out to be encrypted.
-    const canAdd = cameras.some((camera) => !camera.inPlan && camera.encrypted === false);
+    // Only what Ring confirmed counts, and only that is worth paying for.
+    const covered = cameras.filter((camera) => camera.inPlan && camera.encrypted === false).length;
+    const total = cameras.filter((camera) => camera.inPlan || camera.isCamera).length;
+    const canAdd = cameras.some(isWorthAdding);
     const paidButUnsavable = cameras.some((camera) => camera.inPlan && camera.encrypted);
     const old = asOf === undefined ? undefined : dateAndTime(asOf, timeZone);
     return [
       old ? `<p>Ring is not answering. This is from ${old.date}, ${old.time}.</p>` : '',
-      `<p>${covered} of ${cameras.length} cameras covered.</p>`,
+      total > 0 ? `<p>${covered} of ${total} cameras covered.</p>` : '',
       `<ul>${cameras.map((camera) => cameraLine(camera, accountId)).join('')}</ul>`,
       canAdd
         ? '<p>To add a camera, open Ring My Apps in the Ring app and change your Everkeep plan.</p>'
@@ -214,13 +221,18 @@ ${timeZoneSelect(timeZone)}
       send(res, 400, 'Something is missing', back);
       return;
     }
-    if (camera.encrypted) {
+    if (camera.encrypted === undefined) {
+      const title = `Ring did not say whether ${camera.name} is encrypted`;
+      send(res, 200, title, `<p>Check it again in a few minutes.</p>${back}`);
+    } else if (camera.encrypted) {
       const title = `${camera.name} is still encrypted`;
       send(res, 200, title, `${ENCRYPTION_STEPS}${back}`);
     } else {
       const next = camera.inPlan
         ? 'New clips will be saved.'
-        : 'It is not in your Everkeep plan yet. To add it, open Ring My Apps in the Ring app and change your plan.';
+        : isWorthAdding(camera)
+          ? 'It is not in your Everkeep plan yet. To add it, open Ring My Apps in the Ring app and change your plan.'
+          : 'Ring did not say whether it is a camera.';
       send(res, 200, `${camera.name} is not encrypted`, `<p>${next}</p>${back}`);
     }
   });

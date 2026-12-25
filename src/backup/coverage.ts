@@ -15,6 +15,8 @@ const WEEK_MS = 7 * 24 * 60 * 60_000;
 export interface Camera {
   id: string;
   name: string;
+  /** False when Ring did not tell us, so it could be a sensor. */
+  isCamera: boolean;
   inPlan: boolean;
   /** Undefined when Ring did not tell us. */
   encrypted?: boolean;
@@ -49,8 +51,16 @@ export function createCoverage(options: CoverageOptions) {
     // Taken before asking: an event that arrives meanwhile is newer than the answer.
     const checkedAt = now();
     const devices = await connections.withAuth(accountId, (auth) => client.listDevices(auth));
-    const cameras = devices.filter((device) => device.camera);
-    for (const { id, name, locationId, components, online, ...device } of cameras) {
+    // One that Ring says nothing about stays in: showing a sensor beats hiding a camera.
+    const cameras = devices.filter((device) => device.camera !== false);
+    const known = new Map(
+      (await stores.cameras.list([accountId])).map((camera) => [camera.deviceId, camera]),
+    );
+    for (const { id, name, locationId, online, ...device } of cameras) {
+      // What a device is does not change, so an answer without it does not undo it.
+      const { isCamera, components } = device.camera
+        ? { isCamera: true, components: device.components }
+        : { isCamera: false, ...known.get(id) };
       const encrypted =
         device.encrypted ?? (await readEncryption(accountId, id).catch(() => undefined));
       await stores.cameras.put({
@@ -58,6 +68,7 @@ export function createCoverage(options: CoverageOptions) {
         deviceId: id,
         name,
         locationId,
+        isCamera,
         encrypted,
         components,
         checkedAt,
@@ -117,6 +128,7 @@ export function createCoverage(options: CoverageOptions) {
         known.map(async (camera) => ({
           id: camera.deviceId,
           name: camera.name,
+          isCamera: camera.isCamera,
           inPlan: await inPlan(accountId, camera),
           encrypted: camera.encrypted,
           online: camera.online,
@@ -135,7 +147,12 @@ export function createCoverage(options: CoverageOptions) {
       const checkedAt = now();
       const encrypted = await readEncryption(accountId, deviceId);
       await stores.cameras.put({ ...camera, encrypted, checkedAt });
-      return { name: camera.name, encrypted, inPlan: await inPlan(accountId, camera) };
+      return {
+        name: camera.name,
+        isCamera: camera.isCamera,
+        encrypted,
+        inPlan: await inPlan(accountId, camera),
+      };
     },
 
     /** Webhooks: online, offline, added, removed. Safe to repeat, in any order. */

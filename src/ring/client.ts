@@ -27,8 +27,8 @@ export interface RingDevice {
   /** The name the customer gave it in Ring. */
   name: string;
   locationId?: string;
-  /** False for sensors, which Ring lists next to cameras. */
-  camera: boolean;
+  /** False for sensors, which Ring lists next to cameras. Undefined when Ring did not say. */
+  camera?: boolean;
   /** Undefined when Ring did not say. */
   online?: boolean;
   encrypted?: boolean;
@@ -92,8 +92,10 @@ function toDevice(item: DeviceResource, included: Map<string, DeviceDetails>): R
   const codecs = capabilities?.video?.codecs;
   const modules = capabilities?.components?.items;
   const components = Array.isArray(modules)
-    ? modules.flatMap((module: { component_id?: unknown; component_name?: unknown } | null) =>
-        typeof module?.component_id === 'string' && typeof module.component_name === 'string'
+    ? modules.flatMap((module: Record<string, unknown> | null) =>
+        module?.component_type === 'lens' &&
+        typeof module.component_id === 'string' &&
+        typeof module.component_name === 'string'
           ? [{ id: module.component_id, name: module.component_name }]
           : [],
       )
@@ -103,9 +105,9 @@ function toDevice(item: DeviceResource, included: Map<string, DeviceDetails>): R
       id: item.id,
       name: typeof name === 'string' && name ? name : 'Ring camera',
       locationId: typeof locationId === 'string' ? locationId : undefined,
-      // Without capabilities we cannot tell. Showing a sensor is better than hiding a camera.
+      // Only video proves a camera: sensors share the other capabilities.
       camera:
-        !capabilities || components.length > 0 || (Array.isArray(codecs) && codecs.length > 0),
+        capabilities && (components.length > 0 || (Array.isArray(codecs) && codecs.length > 0)),
       online: typeof online === 'boolean' ? online : undefined,
       encrypted: typeof encrypted === 'boolean' ? encrypted : undefined,
       components: components.length > 0 ? components : undefined,
@@ -292,17 +294,21 @@ export function createRingClient(options: RingClientOptions) {
       return body.data.flatMap((item) => toDevice(item, included));
     },
 
-    /** True when Ring would answer video requests with content we cannot read. */
-    async isVideoEncrypted(auth: RingAuth, deviceId: string): Promise<boolean> {
+    /**
+     * True when Ring would answer video requests with content we cannot read.
+     * Undefined when Ring did not say.
+     */
+    async isVideoEncrypted(auth: RingAuth, deviceId: string): Promise<boolean | undefined> {
       const body = (await call({
         operation: 'configuration read',
         method: 'GET',
         url: `${options.apiBaseUrl}/v1/devices/${encodeURIComponent(deviceId)}/configurations`,
         ...auth,
       })) as {
-        data?: { attributes?: { e2e_encryption?: { enabled?: unknown } } };
+        data?: { attributes?: DeviceDetails };
       };
-      return body.data?.attributes?.e2e_encryption?.enabled === true;
+      const enabled = body.data?.attributes?.e2e_encryption?.enabled;
+      return typeof enabled === 'boolean' ? enabled : undefined;
     },
 
     /** Newest first. The first page is enough for events that just happened. */

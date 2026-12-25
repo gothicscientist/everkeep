@@ -12,7 +12,7 @@ import type {
   OfflineGap,
   Stores,
 } from '../store/types.js';
-import { dateAndTime, endOf, startOf } from '../time.js';
+import { dateAndTime, intersect, timeRanges } from '../time.js';
 import { DEFAULT_TIME_ZONE, send } from './account.js';
 
 export interface ArchiveRouterDeps {
@@ -125,13 +125,14 @@ function parseSearch(
     query.show = show;
   }
   if ((fromTime && !from) || (toTime && !to)) return undefined;
-  if (from && (query.from = startOf(from, fromTime, timeZone)) === undefined) return undefined;
-  if (to && (query.before = endOf(to, toTime, timeZone)) === undefined) return undefined;
+  const ranges = timeRanges({ from, fromTime, to, toTime }, timeZone);
+  if (!ranges) return undefined;
+  query.ranges = ranges;
   if (after && !(query.after = parseCursor(after))) return undefined;
   if (view && view !== 'older') return undefined;
   if (view) {
-    query.before = Math.min(query.before ?? Infinity, now - RING_KEEPS_MS);
-    query.show ??= 'kept';
+    query.ranges = intersect(ranges, [{ from: 0, before: now - RING_KEEPS_MS }]);
+    query.keptOnly = true;
   }
   return { query, older: view === 'older' };
 }

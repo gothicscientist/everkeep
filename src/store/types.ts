@@ -202,6 +202,8 @@ export interface CameraRecord {
   /** The name the customer gave it in Ring. */
   name: string;
   locationId?: string;
+  /** False when Ring never told us, so it could be a sensor. */
+  isCamera: boolean;
   /** Undefined when Ring did not tell us. */
   encrypted?: boolean;
   /** The camera modules of a multi-camera device. */
@@ -238,27 +240,37 @@ export interface OfflineGap {
 export interface CameraStore {
   /** By name. Removed cameras are included. */
   list(accountIds: string[]): Promise<(CameraRecord & { online?: boolean })[]>;
-  /** Ignored if a newer check is stored, or if it is older than the current link. */
+  /**
+   * Ignored if a newer check is stored, or if it is older than the current link.
+   * A camera belongs to the link under which Ring last listed it: finding it
+   * gone does not make it part of a newer one.
+   */
   put(record: CameraRecord): Promise<void>;
   /**
    * Adds to the camera's history. Order does not matter: a late event still
-   * lands at the time it happened. A check only counts when it says something new.
+   * lands at the time it happened, and earlier checks are read again in its light.
    * Ignored if it is older than the current link.
    */
   observe(status: CameraStatus): Promise<void>;
 }
 
+/** Epoch milliseconds: from the first moment up to, and not including, the second. */
+export interface TimeRange {
+  from: number;
+  before: number;
+}
+
 export interface ArchiveQuery {
   accountIds: string[];
   deviceId?: string;
-  /** Epoch milliseconds: from this moment... */
-  from?: number;
-  /** ...up to, and not including, this one. */
-  before?: number;
+  /** In any of these. There can be two when clocks go back, and none at all. */
+  ranges?: TimeRange[];
   /** "human", "vehicle" and "package_delivery" are Ring's own labels. */
   type?: 'motion' | 'ding' | 'human' | 'vehicle' | 'package_delivery';
   /** "kept" is saved anywhere. "offline" is only the times a camera was offline. */
   show?: 'kept' | 'pc' | 'drive' | 'copying' | 'not_saved' | 'offline';
+  /** Only what is saved, whatever `show` says. */
+  keptOnly?: boolean;
   /** Continue after this item. */
   after?: ArchiveCursor;
   limit: number;

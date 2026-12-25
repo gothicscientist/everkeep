@@ -81,22 +81,29 @@ const MIGRATIONS = [
   CREATE INDEX clips_device ON clips (account_id, device_id, event_time);
   CREATE INDEX clips_status ON clips (account_id, status, event_time);
   CREATE TABLE cameras (
-    account_id TEXT NOT NULL, device_id TEXT NOT NULL, checked_at INTEGER NOT NULL,
-    data TEXT NOT NULL, PRIMARY KEY (account_id, device_id));
+    account_id TEXT NOT NULL, device_id TEXT NOT NULL, linked_at INTEGER NOT NULL,
+    checked_at INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (account_id, device_id));
   CREATE TABLE camera_status (
     account_id TEXT NOT NULL, device_id TEXT NOT NULL, at INTEGER NOT NULL,
-    state TEXT NOT NULL, source TEXT NOT NULL,
+    linked_at INTEGER NOT NULL, state TEXT NOT NULL, source TEXT NOT NULL,
     PRIMARY KEY (account_id, device_id, at));
+  -- Ring's status can lag behind its own events: a check within 5 minutes proves nothing.
+  CREATE VIEW camera_history AS
+    SELECT * FROM camera_status s
+    WHERE s.source = 'event' OR s.state = 'removed' OR NOT EXISTS (
+      SELECT 1 FROM camera_status e
+      WHERE e.account_id = s.account_id AND e.device_id = s.device_id
+        AND e.at BETWEEN s.at - 299999 AND s.at AND e.source = 'event');
   CREATE VIEW offline_gaps AS
     SELECT s.account_id, s.device_id, s.at AS started_at, s.source AS start_source,
       e.at AS ended_at, e.source AS end_source
-    FROM camera_status s LEFT JOIN camera_status e
+    FROM camera_history s LEFT JOIN camera_history e
       ON e.account_id = s.account_id AND e.device_id = s.device_id AND e.at = (
-        SELECT min(n.at) FROM camera_status n
+        SELECT min(n.at) FROM camera_history n
         WHERE n.account_id = s.account_id AND n.device_id = s.device_id
           AND n.at > s.at AND n.state <> 'offline')
     WHERE s.state = 'offline' AND coalesce((
-      SELECT p.state FROM camera_status p
+      SELECT p.state FROM camera_history p
       WHERE p.account_id = s.account_id AND p.device_id = s.device_id AND p.at < s.at
       ORDER BY p.at DESC LIMIT 1), '') <> 'offline';
   `,
@@ -105,23 +112,29 @@ const MIGRATIONS = [
 /** Condition for writes that must not outlive the Ring account. Takes its id. */
 const STILL_LINKED = 'EXISTS (SELECT 1 FROM connections WHERE account_id = ?)';
 
+/** Ring sent an event about this camera after the customer confirmed the current link. */
+const HEARD_SINCE = (table: string) => `EXISTS (
+  SELECT 1 FROM camera_status e
+  WHERE e.account_id = ${table}.account_id AND e.device_id = ${table}.device_id
+    AND e.source = 'event' AND e.at >= ?3)`;
+
 /**
- * When a row was made, for telling an earlier link's data from the current
- * one's. Tables not named here are erased whole: too much is safer than too little.
+ * Which rows belong to the current link and not to an earlier one. ?2 is when we
+ * stored that link, for times from our clock. ?3 is when the customer confirmed
+ * it, for Ring's. Tables not named here are erased whole: too much is safer than
+ * too little.
  */
-const MADE_AT: Record<string, string> = {
-  clips: "json_extract(data, '$.createdAt')",
+const OF_THIS_LINK: Record<string, string> = {
+  clips: "json_extract(data, '$.createdAt') >= ?2",
   // As old as its clip, however late the computer reported it.
   local_copies: `coalesce(
-    (SELECT json_extract(c.data, '$.createdAt') FROM clips c WHERE c.id = clip_id), 0)`,
-  companions: "json_extract(data, '$.pairedAt')",
-  drive: "json_extract(data, '$.connectedAt')",
-  cameras: 'checked_at',
-  camera_status: 'at',
+    (SELECT json_extract(c.data, '$.createdAt') FROM clips c WHERE c.id = clip_id), 0) >= ?2`,
+  companions: "json_extract(data, '$.pairedAt') >= ?2",
+  drive: "json_extract(data, '$.connectedAt') >= ?2",
+  cameras: `linked_at >= ?2 OR ${HEARD_SINCE('cameras')}`,
+  camera_status: `CASE source WHEN 'event' THEN at >= ?3
+    ELSE linked_at >= ?2 OR (state = 'removed' AND at >= ?2 AND ${HEARD_SINCE('camera_status')}) END`,
 };
-
-/** Ring's status can lag behind its own events. A check this soon after one proves nothing. */
-const STATUS_LAG_MS = 5 * 60_000;
 
 const marks = (values: unknown[]) => values.map(() => '?').join(', ');
 
@@ -267,7 +280,7 @@ export function openSqliteStores(path: string): SqliteStores {
     );
     const drive = one<DriveConnection>('SELECT data FROM drive WHERE account_id = ?', accountId);
     // The customer has linked again since: only what came before that link goes.
-    const keepFrom = connection && connection.confirmedAt > upTo ? connection.linkedAt : undefined;
+    const kept = connection && connection.confirmedAt > upTo ? connection : undefined;
 
     run(
       `DELETE FROM pending_links WHERE account_id = ? AND json_extract(data, '$.grantedAt') <= ?`,
@@ -277,17 +290,19 @@ export function openSqliteStores(path: string): SqliteStores {
     let rows = 0;
     for (const table of accountTables) {
       if (table === 'pending_links') continue;
-      if (keepFrom === undefined) {
+      if (!kept) {
         rows += run(`DELETE FROM ${table} WHERE account_id = ?`, accountId);
       } else if (table !== 'connections') {
         rows += run(
-          `DELETE FROM ${table} WHERE account_id = ? AND ${MADE_AT[table] ?? '0'} < ?`,
+          `DELETE FROM ${table}
+           WHERE account_id = ?1 AND ?2 + ?3 AND NOT (${OF_THIS_LINK[table] ?? '0'})`,
           accountId,
-          keepFrom,
+          kept.linkedAt,
+          kept.confirmedAt,
         );
       }
     }
-    if (keepFrom === undefined) {
+    if (!kept) {
       // The ids stay, so a webhook Ring sends again is still recognised.
       run(
         `UPDATE inbox SET due_at = NULL, job = NULL
@@ -300,9 +315,9 @@ export function openSqliteStores(path: string): SqliteStores {
       }
     } else {
       // Prefer Ring time. Only use receipt time for older, undated jobs.
-      retireInboxBefore(accountId, connection!.confirmedAt, keepFrom);
+      retireInboxBefore(accountId, kept.confirmedAt, kept.linkedAt);
     }
-    const driveKept = keepFrom !== undefined && drive && drive.connectedAt >= keepFrom;
+    const driveKept = kept && drive && drive.connectedAt >= kept.linkedAt;
     return { rows, drive: driveKept ? undefined : drive };
   }
 
@@ -583,7 +598,7 @@ export function openSqliteStores(path: string): SqliteStores {
         return db
           .prepare(
             `SELECT c.data, (
-               SELECT s.state FROM camera_status s
+               SELECT s.state FROM camera_history s
                WHERE s.account_id = c.account_id AND s.device_id = c.device_id
                ORDER BY s.at DESC LIMIT 1) AS state
              FROM cameras c WHERE c.account_id IN (${marks(accountIds)})
@@ -597,48 +612,59 @@ export function openSqliteStores(path: string): SqliteStores {
       },
       async put(record) {
         run(
-          `INSERT INTO cameras (account_id, device_id, checked_at, data)
-           SELECT ?, ?, ?, ? WHERE EXISTS (
-             SELECT 1 FROM connections
-             WHERE account_id = ? AND json_extract(data, '$.linkedAt') <= ?)
+          `INSERT INTO cameras (account_id, device_id, linked_at, checked_at, data)
+           SELECT ?1, ?2, json_extract(data, '$.linkedAt'), ?3, ?4 FROM connections
+           WHERE account_id = ?1 AND json_extract(data, '$.linkedAt') <= ?3
            ON CONFLICT (account_id, device_id) DO UPDATE SET
+             linked_at = iif(?5, cameras.linked_at, excluded.linked_at),
              checked_at = excluded.checked_at, data = excluded.data
            WHERE excluded.checked_at >= cameras.checked_at`,
           record.accountId,
           record.deviceId,
           record.checkedAt,
           JSON.stringify(record),
-          record.accountId,
-          record.checkedAt,
+          record.removedAt === undefined ? 0 : 1,
         );
       },
       async observe({ accountId, deviceId, at, state, source }) {
         run(
-          `INSERT INTO camera_status (account_id, device_id, at, state, source)
-           SELECT ?1, ?2, ?3, ?4, ?5
-           WHERE EXISTS (
-               SELECT 1 FROM connections WHERE account_id = ?1 AND ?3 >= json_extract(
-                 data, CASE ?5 WHEN 'event' THEN '$.confirmedAt' ELSE '$.linkedAt' END))
-             AND (?5 = 'event' OR coalesce((
-               SELECT CASE WHEN ?4 <> 'removed' AND source = 'event' AND at > ?3 - ?6
-                 THEN ?4 ELSE state END
-               FROM camera_status WHERE account_id = ?1 AND device_id = ?2 AND at <= ?3
-               ORDER BY at DESC LIMIT 1), '') <> ?4)
+          `INSERT INTO camera_status (account_id, device_id, at, linked_at, state, source)
+           SELECT ?1, ?2, ?3, coalesce(
+             (SELECT linked_at FROM cameras WHERE account_id = ?1 AND device_id = ?2),
+             json_extract(data, '$.linkedAt')), ?4, ?5
+           FROM connections WHERE account_id = ?1 AND ?3 >= json_extract(
+             data, CASE ?5 WHEN 'event' THEN '$.confirmedAt' ELSE '$.linkedAt' END)
            ON CONFLICT (account_id, device_id, at) DO UPDATE SET
-             state = excluded.state, source = excluded.source`,
+             linked_at = excluded.linked_at, state = excluded.state, source = excluded.source
+           WHERE excluded.source = 'event' OR camera_status.source = 'check'`,
           accountId,
           deviceId,
           at,
           state,
           source,
-          STATUS_LAG_MS,
+        );
+        if (source === 'event') return;
+        // No event can still arrive from back then, so a check that repeats the
+        // one before it has nothing left to say.
+        run(
+          `DELETE FROM camera_status
+           WHERE account_id = ?1 AND device_id = ?2 AND at < ?3 AND source = 'check'
+             AND state = (
+               SELECT p.state FROM camera_history p
+               WHERE p.account_id = ?1 AND p.device_id = ?2 AND p.at < camera_status.at
+               ORDER BY p.at DESC LIMIT 1)`,
+          accountId,
+          deviceId,
+          at - INBOX_MEMORY_MS,
         );
       },
     },
 
     archive: {
-      async search({ accountIds, deviceId, from, before, type, show, after, limit }) {
+      async search({ accountIds, deviceId, ranges, type, show, keptOnly, after, limit }) {
         const accounts = `account_id IN (${marks(accountIds)})`;
+        const inRanges = (condition: string) =>
+          `(${ranges?.map(() => condition).join(' OR ') || '0'})`;
         const found: ArchiveItem[] = [];
 
         if (show !== 'offline') {
@@ -649,12 +675,15 @@ export function openSqliteStores(path: string): SqliteStores {
             values.push(...given);
           };
           if (deviceId !== undefined) only('device_id = ?', deviceId);
-          if (from !== undefined) only('event_time >= ?', from);
-          if (before !== undefined) only('event_time < ?', before);
+          if (ranges) {
+            const moments = ranges.flatMap(({ from, before }) => [from, before]);
+            only(inRanges('event_time >= ? AND event_time < ?'), ...moments);
+          }
           if (type === 'motion' || type === 'ding') only("json_extract(data, '$.kind') = ?", type);
           else if (type) only("json_extract(data, '$.subType') = ?", type);
           if (show) only(SHOW_CLIPS[show]);
           else only("coalesce(json_extract(data, '$.reason'), '') <> 'not_subscribed'");
+          if (keptOnly) only(SHOW_CLIPS.kept);
           if (after) only('(event_time, id) < (?, ?)', after.time, after.id);
           const rows = db
             .prepare(
@@ -672,7 +701,7 @@ export function openSqliteStores(path: string): SqliteStores {
           }
         }
 
-        if (show === 'offline' || (!show && !type)) {
+        if (!keptOnly && (show === 'offline' || (!show && !type))) {
           const where = [accounts];
           const values: SQLInputValue[] = [...accountIds];
           const only = (condition: string, ...given: SQLInputValue[]) => {
@@ -681,8 +710,10 @@ export function openSqliteStores(path: string): SqliteStores {
           };
           if (deviceId !== undefined) only('device_id = ?', deviceId);
           // Anything that overlaps the time asked for.
-          if (from !== undefined) only('coalesce(ended_at, ?) > ?', Number.MAX_SAFE_INTEGER, from);
-          if (before !== undefined) only('started_at < ?', before);
+          if (ranges) {
+            const moments = ranges.flatMap(({ from, before }) => [from, before]);
+            only(inRanges('(ended_at IS NULL OR ended_at > ?) AND started_at < ?'), ...moments);
+          }
           if (after) only('(started_at, device_id) < (?, ?)', after.time, after.id);
           const rows = db
             .prepare(
@@ -730,7 +761,9 @@ export function openSqliteStores(path: string): SqliteStores {
       async missed(accountId, since) {
         const rows = db
           .prepare(
-            `SELECT device_id, count(*) AS total FROM clips
+            // A camera with two lenses makes two clips of one event.
+            `SELECT device_id, count(DISTINCT event_time || json_extract(data, '$.kind')) AS total
+             FROM clips
              WHERE account_id = ? AND status = 'not_saved' AND event_time >= ?
                AND json_extract(data, '$.reason') = 'not_subscribed'
              GROUP BY device_id`,
