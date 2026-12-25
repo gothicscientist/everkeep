@@ -404,11 +404,12 @@ ${NEW_HERE}
     const missed = days.reduce((sum, d) => sum + d.missed, 0);
     // An empty place under the other days keeps all bars on one line.
     const missedHtml = (n: number) =>
-      missed ? `<span class="bar-miss">${n ? `${count(n)}<span class="sr-only"> not saved</span>` : ''}</span>` : '';
+      missed ? `<span class="bar-miss" aria-hidden="true">${n ? count(n) : ''}</span>` : '';
     const barsHtml = `<ul class="bars">${days
       .map((d) => {
         const level = d.saved > 0 ? Math.max(1, Math.min(10, Math.round((d.saved / maxSaved) * 10))) : 0;
-        return `<li class="bar-col"><span>${count(d.saved)}<span class="sr-only"> saved</span></span><div class="bar-fill h-${level}"></div>${missedHtml(d.missed)}<span>${escapeHtml(d.label)}</span></li>`;
+        const summary = `${escapeHtml(d.label)}: ${count(d.saved)} saved${d.missed ? `, ${count(d.missed)} not saved` : ''}`;
+        return `<li class="bar-col"><span class="sr-only">${summary}</span><span aria-hidden="true">${count(d.saved)}</span><div class="bar-fill h-${level}" aria-hidden="true"></div>${missedHtml(d.missed)}<span aria-hidden="true">${escapeHtml(d.label)}</span></li>`;
       })
       .join('')}</ul>`;
     const keyHtml = missed

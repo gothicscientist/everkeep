@@ -101,8 +101,12 @@ const chartFaults = `(async () => {
     const box = column.getBoundingClientRect();
     if (box.right > inner + 0.5) found.push('a bar passes the inner edge of the card by ' + (box.right - inner).toFixed(1) + ' px');
     grounds.add(Math.round(column.querySelector('.bar-fill').getBoundingClientRect().bottom));
-    const words = widthOf(column.firstElementChild);
-    if (words.left < last + 2) found.push(column.textContent + ' touches the number before it');
+    const sr = column.querySelector('.sr-only')?.textContent?.trim() ?? '';
+    if (!/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun): [\\d,]+ saved(, [\\d,]+ not saved)?$/.test(sr)) found.push('bad screen-reader label: ' + sr);
+    const visuals = [...column.children].filter((child) => !child.classList.contains('sr-only'));
+    if (visuals.some((child) => child.getAttribute('aria-hidden') !== 'true')) found.push('visual bar child is not aria-hidden');
+    const words = widthOf(visuals[0]);
+    if (words.left < last + 2) found.push(sr + ' touches the number before it');
     last = words.right;
     const missed = column.querySelector('.bar-miss');
     if (missed?.firstChild && widthOf(missed).width > missed.getBoundingClientRect().width) found.push(missed.textContent + ' is wider than its mark');
@@ -138,14 +142,14 @@ try {
     const { wide, tallest, box } = await evaluate(`(async () => {
       await document.fonts.ready;
       const part = [...document.querySelectorAll('.doc section')].find((section) => section.innerText.startsWith('2.'));
-      const items = [...part.querySelector('ul').children].map((item) => item.getBoundingClientRect().height);
+      const items = [...part.querySelectorAll('ul > li')].map((item) => item.getBoundingClientRect().height);
       const { x, y, width, height } = part.getBoundingClientRect();
-      return { wide: document.documentElement.scrollWidth > innerWidth, tallest: Math.max(...items), box: { x: 0, y: y + scrollY - 16, width: innerWidth, height: Math.min(height + 32, 1100) } };
+      return { wide: document.documentElement.scrollWidth > innerWidth, tallest: Math.max(...items), box: { x: 0, y: y + scrollY - 16, width: innerWidth, height: Math.min(height + 32, 3000) } };
     })()`);
     if (wide) problems.push(`${where}: the page is wider than the screen`);
-    if (tallest > 260) problems.push(`${where}: a Ring item is ${Math.round(tallest)} px high`);
-    log(`${where}: the tallest Ring item is ${Math.round(tallest)} px`);
-    if ([390, 1280].includes(width)) await picture(`privacy-${width}`, box);
+    if (tallest > 260) problems.push(`${where}: a section 2 item is ${Math.round(tallest)} px high`);
+    log(`${where}: the tallest section 2 item is ${Math.round(tallest)} px`);
+    if ([320, 390, 1280].includes(width)) await picture(`privacy-${width}`, box);
     house.close();
   }
   for (const problem of problems) log(`PROBLEM: ${problem}`);
