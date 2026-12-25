@@ -64,6 +64,10 @@ The page before the last round (`0510e97`) fails the touch height and refresh ch
 
 ![Clips past 180 days](png/past-180-phone.png)
 
+### The list stays where you read it
+- A new clip at the top no longer pushes the other clips down while you read further down, so a tap hits the right clip. At the top of the page, the new clip comes into view as before.
+- `capture.mjs --scene 09` measures this in Chrome at 320, 390, 860 and 1280 px, also with Chrome's own scroll holding switched off, because Safari may not have it.
+
 ## Not tested
 
 Real Ring and Google accounts, real phones, Safari, and screen readers.
