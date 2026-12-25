@@ -18,6 +18,7 @@ import { accountRouter } from './routes/account.js';
 import { archiveRouter } from './routes/archive.js';
 import { companionRouter } from './routes/companion.js';
 import { deletionRouter } from './routes/deletion.js';
+import { incidentsRouter } from './routes/incidents.js';
 import { ringLinkingRouter } from './routes/ringLinking.js';
 import { ringWebhookRouter } from './routes/webhooks.js';
 import { createSessions } from './session.js';
@@ -123,6 +124,13 @@ export function compose(deps: ComposeDeps) {
       companionSection: companion?.section,
     }),
     archiveRouter({ sessions, stores, pc: companion !== undefined }),
+    incidentsRouter({
+      sessions,
+      stores,
+      logger,
+      publicBaseUrl: config.publicBaseUrl,
+      drive: drive?.destination,
+    }),
     deletionRouter({
       sessions,
       stores,

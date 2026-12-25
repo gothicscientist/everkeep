@@ -163,6 +163,19 @@ export function createDriveApi(apiBaseUrl: string, doFetch: typeof fetch = fetch
       if (!response.ok && response.status !== 404) throw await failure(response);
     },
 
+    /** Downloads one of our own files by id. Returns undefined when gone (404). */
+    async download(accessToken: string, fileId: string): Promise<Buffer | undefined> {
+      const response = await call(
+        accessToken,
+        `${apiBaseUrl}/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+        { method: 'GET' },
+        10 * 60_000,
+      );
+      if (response.status === 404) return undefined;
+      if (!response.ok) throw await failure(response);
+      return Buffer.from(await response.arrayBuffer());
+    },
+
     /** Permanent, and only possible for files we created. Already gone counts as done. */
     async delete(accessToken: string, fileId: string): Promise<void> {
       const response = await call(

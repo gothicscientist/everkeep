@@ -172,6 +172,14 @@ export interface ClipRecord {
     end: number;
     prerollOffset: number | null;
     fileIds: string[];
+    /** Per-part metadata computed while saving to Google Drive. */
+    files?: {
+      id: string;
+      name: string;
+      bytes: number;
+      sha256: string;
+      savedAt: number;
+    }[];
   };
   /** Ring returned less than the whole range. */
   partial?: boolean;
@@ -297,6 +305,58 @@ export interface ArchiveStore {
   ): Promise<{ kept: number; older: number; copying: number }>;
   /** Events since then that were not saved because the camera is not in the plan. */
   missed(accountId: string, since: number): Promise<Map<string, number>>;
+  /** Offline gaps overlapping `[from, before)` for one Ring account, oldest first. */
+  gaps(accountId: string, from: number, before: number): Promise<OfflineGap[]>;
+}
+
+/** A customer-created folder grouping clips, notes, and offline gaps for one event. */
+export interface IncidentRecord {
+  id: string;
+  accountId: string;
+  title: string;
+  /** Customer's own notes, stored and exported unedited. */
+  note: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** An MP4 supplied by the account owner (e.g. encrypted camera or neighbor clip). */
+export interface ManualClipRecord {
+  id: string;
+  incidentId: string;
+  accountId: string;
+  /** Optional known Ring camera id when the owner picked one from their list. */
+  deviceId?: string;
+  /** Camera or source label entered or picked by the owner. */
+  cameraName: string;
+  /** Owner-entered timestamp, epoch milliseconds. */
+  eventTime: number;
+  durationSec?: number;
+  fileName: string;
+  bytes: number;
+  /** SHA-256 computed when Everkeep received and uploaded the file to Drive. */
+  sha256: string;
+  driveFileId: string;
+  createdAt: number;
+}
+
+export interface IncidentStore {
+  list(accountIds: string[]): Promise<IncidentRecord[]>;
+  get(id: string): Promise<IncidentRecord | undefined>;
+  /** False once the Ring account is gone. */
+  create(record: IncidentRecord): Promise<boolean>;
+  /** Updates title and note. False if the incident is gone. */
+  update(id: string, fields: { title: string; note: string; updatedAt: number }): Promise<boolean>;
+  /** Removes the incident folder and its manual-clip links. Leaves archive clips intact. */
+  delete(id: string): Promise<void>;
+  /** Attaches an archive clip belonging to the same Ring account. False if either is missing. */
+  addClip(incidentId: string, clipId: string, accountId: string, addedAt: number): Promise<boolean>;
+  removeClip(incidentId: string, clipId: string): Promise<void>;
+  listClips(incidentId: string): Promise<ClipRecord[]>;
+  /** False if the incident or Ring account is gone. */
+  addManualClip(record: ManualClipRecord): Promise<boolean>;
+  removeManualClip(incidentId: string, manualId: string): Promise<void>;
+  listManualClips(incidentId: string): Promise<ManualClipRecord[]>;
 }
 
 /** The Everkeep program on a customer's PC or NAS, paired with one Ring account. */
@@ -356,9 +416,12 @@ export interface CompanionStore {
   putCopy(copy: LocalCopy): Promise<void>;
   /** Has any computer saved this recording? */
   hasSavedCopy(clipId: string): Promise<boolean>;
+  /** Saved/skipped local copies by clip id, for case export integrity fingerprints. */
+  listCopies(clipIds: string[]): Promise<Map<string, LocalCopy[]>>;
 }
 
 export interface Stores {
+  incidents: IncidentStore;
   companions: CompanionStore;
   clips: ClipStore;
   cameras: CameraStore;
