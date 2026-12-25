@@ -75,6 +75,7 @@ ${head}
       ${body}
     </section>
   </main>
+  <footer class="solo-foot"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></footer>
 </div>
 </body>
 </html>`;

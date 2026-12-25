@@ -1,6 +1,6 @@
-# Everkeep — Terms of Service
+# Terms of Service
 
-> **Draft for launch review** (Google Drive only — active default per DEC-005). Effective: [Effective date]. Fill bracketed placeholders before publishing.
+> Made from `src/publicPages.ts`. Do not edit here. The live page has the real details instead of the [blanks].
 
 Clear rules for using Everkeep, what it can and cannot save, and how Ring billing works.
 
@@ -51,4 +51,4 @@ Everkeep is provided "as is" and "as available." While we work hard to keep back
 
 We may update these Terms or Everkeep features from time to time. For material changes to pricing or active subscription features, we will provide advance notice consistent with Ring Appstore rules.
 
-These Terms are governed by the laws of **[State, USA]**, without regard to conflict-of-law rules. Questions? Email `support@[domain]`.
+These Terms are governed by the laws of **[State]**, USA, without regard to conflict-of-law rules. Questions? Email `support@[domain]`.

@@ -240,7 +240,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
 <section class="panel">
   <h2>Account</h2>
   <p class="sub">${DELETION_BILLING}</p>
-  <div><a class="btn danger sm" href="/account/delete"><span>Delete my account</span></a></div>
+  <div class="row"><a class="btn danger sm" href="/account/delete"><span>Delete my account</span></a> <a href="/delete-data">What gets deleted</a></div>
 </section>`;
 
     res.status(200).type('html').send(page('Settings', body, { nav: 'settings' }));
@@ -359,6 +359,15 @@ export function uiRouter(deps: UiRouterDeps): Router {
     <div class="row">
       <a class="btn soft sm" href="/how-it-works"><span>Replay tour</span></a>
       <a class="btn soft sm" href="/onboarding"><span>Setup checklist</span></a>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>Contact and policies</h2>
+    <div class="row">
+      <a class="btn soft sm" href="/support"><span>Contact support</span></a>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
+      <a href="/delete-data">Delete data</a>
     </div>
   </div>
 </section>`;

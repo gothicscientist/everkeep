@@ -1,22 +1,24 @@
-// Generates the four Ring-required public pages as Markdown drafts (here) and static Pine v4 HTML (site/).
-// Default build is Google Drive only (per DEC-005). Pass --companion to preview the PC/NAS variant, or --check to verify both.
-import { log } from 'node:console';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { argv } from 'node:process';
-import { URL } from 'node:url';
+/**
+ * The public pages that Ring and Google require: /privacy, /terms, /delete-data and /support.
+ * The words are Board 004's. `docs/public-pages/*.md` are copies for reading, kept equal by a test.
+ * Markup inside the texts: **bold**, `code`, [email:kind], [page:slug|label], [link:url|label].
+ */
+import type { CompanyDetails } from './config.js';
+import { escapeHtml } from './html.js';
+import { auroraIconSvg } from './ui/pine.js';
 
-export const DEFAULTS = {
-  company: '[Company legal name]',
-  address: '[Postal address]',
-  state: '[State, USA]',
-  domain: '[domain]',
-  supportEmail: 'support@[domain]',
-  privacyEmail: 'privacy@[domain]',
-  abuseEmail: 'abuse@[domain]',
-  effectiveDate: '[Effective date]',
-  snapshotWindow: '[7 to 14 days]',
-  companion: false,
-};
+type Block = ['p' | 'callout' | 'callout:warn', string] | ['ul' | 'ol', string[]];
+type EmailKind = 'support' | 'privacy' | 'abuse';
+
+export interface PublicPage {
+  slug: string;
+  title: string;
+  lead: string;
+  glance?: string[];
+  contacts?: [name: string, kind: EmailKind, text: string][];
+  faqs?: [question: string, answer: string][];
+  sections: { heading: string; blocks: Block[] }[];
+}
 
 const NAV = [
   ['privacy', 'Privacy'],
@@ -25,42 +27,12 @@ const NAV = [
   ['support', 'Support'],
 ];
 
-const esc = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const addrHtml = (email) => (email.includes('[') ? `<span class="addr">${esc(email)}</span>` : `<a href="mailto:${esc(email)}">${esc(email)}</a>`);
-const addrMd = (email) => (email.includes('[') ? `\`${email}\`` : `[${email}](mailto:${email})`);
-
-const formatInline = (text, mode, cfg) => {
-  const vars = {
-    company: cfg.company,
-    address: cfg.address,
-    state: cfg.state,
-    domain: cfg.domain,
-    effectiveDate: cfg.effectiveDate,
-    snapshotWindow: cfg.snapshotWindow,
-  };
-  let out = text.replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? '');
-  if (mode === 'md') {
-    return out
-      .replace(/\[email:(support|privacy|abuse)\]/g, (_, kind) => addrMd(cfg[`${kind}Email`]))
-      .replace(/\[page:([\w-]+)\|([^\]]+)\]/g, (_, slug, label) => `[${label}](./${slug}.md)`)
-      .replace(/\[link:([^|]+)\|([^\]]+)\]/g, (_, url, label) => `[${label}](${url})`);
-  }
-  out = esc(out);
-  return out
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\[email:(support|privacy|abuse)\]/g, (_, kind) => addrHtml(cfg[`${kind}Email`]))
-    .replace(/\[page:([\w-]+)\|([^\]]+)\]/g, (_, slug, label) => `<a href="/${slug}">${label}</a>`)
-    .replace(/\[link:([^|]+)\|([^\]]+)\]/g, (_, url, label) => `<a href="${url}" rel="noopener noreferrer">${label}</a>`);
-};
-
-export function pagesFor(options = {}) {
-  const cfg = { ...DEFAULTS, ...options };
-  const pc = Boolean(cfg.companion);
+/** `pc`: the PC and NAS program is offered. Without it no page mentions one. */
+export function publicPages(pc: boolean): PublicPage[] {
   const where = pc ? 'your Google Drive and your own PC or NAS' : 'your own Google Drive';
   const whereShort = pc ? 'your Google Drive or PC/NAS' : 'your Google Drive';
 
-  const privacy = {
+  const privacy: PublicPage = {
     slug: 'privacy',
     title: 'Privacy Policy',
     lead: 'Plain English about what Everkeep collects, what stays on your side, and how you delete it.',
@@ -74,7 +46,7 @@ export function pagesFor(options = {}) {
       {
         heading: '1. Who we are',
         blocks: [
-          ['p', 'Everkeep is operated by **{{company}}**, {{address}} ("Everkeep", "we", "us"). Everkeep is an independent app built for the Ring Appstore and is not owned by or affiliated with Ring or Amazon.'],
+          ['p', 'Everkeep is operated by **{{company}}**, {{address}} ("Everkeep", "we", "us"), in business since {{since}}. Everkeep is an independent app built for the Ring Appstore and is not owned by or affiliated with Ring or Amazon.'],
           ['p', 'Everkeep is offered in the United States. It is not directed to children under 13, and we do not knowingly collect personal information from children under 13.'],
         ],
       },
@@ -84,10 +56,10 @@ export function pagesFor(options = {}) {
           ['p', 'We collect only the information needed to save new recordings to ' + where + ', show your archive and offline gaps, and run your account:'],
           ['ul', [
             '**From your Ring account (after you link):** your Ring account identifier, the email address returned by Ring, linked camera and doorbell names and identifiers, online/offline status, video-encryption status (`e2e_encryption`), motion and doorbell event timestamps, subscription status and covered devices, and new motion or doorbell MP4 recordings (without audio by default) streamed through memory during backup.',
-            '**From your Google account (after you connect Drive):** encrypted Google OAuth tokens and the identifier of the `Everkeep` folder created in your Drive. We request only `https://www.googleapis.com/auth/drive.file`, so Everkeep cannot see or read your other Drive files.',
+            '**From your Google account (after you connect Drive):** encrypted Google OAuth tokens and the identifiers of the `Everkeep` folder and files created in your Drive. We request only `https://www.googleapis.com/auth/drive.file`, so Everkeep cannot see or read your other Drive files.',
             ...(pc ? ['**From the optional PC or NAS saver (if you pair it):** a revocable device pairing record, last-seen time, and clip file size and SHA-256 hash reported after each save. The desktop saver never receives your Ring or Google login tokens.'] : []),
-            '**From you directly:** incident folder names, short notes you write on clips or cases, any external MP4 files you manually add to an incident (`Added by you`, stored in ' + whereShort + '), your email alert choices, and messages you send to support or abuse channels.',
-            '**Security and operational logs:** sign-in records, short-lived webhook delivery IDs used to prevent duplicate backups, and minimal de-identified deletion audit records.',
+            '**From you directly:** incident folder names, short notes you write on clips or cases, any external MP4 files you manually add to an incident (`Added by you`, stored in ' + whereShort + '), your time zone, your email alert choices and the alerts we sent, and messages you send to support or abuse channels.',
+            '**Security and service records:** sign-in records (email address, times and one-way hashes of codes), short-lived webhook delivery IDs used to prevent duplicate backups, and server logs. The logs can show your Ring account number, but not your email address, clips, notes or sign-in tokens.',
           ]],
         ],
       },
@@ -116,7 +88,7 @@ export function pagesFor(options = {}) {
         blocks: [
           ['p', 'We share data only with the infrastructure providers required to deliver Everkeep:'],
           ['ul', [
-            '**Amazon Web Services (AWS, US):** server hosting, encrypted database storage and snapshots, KMS key encryption for tokens, and Amazon SES for transactional emails.',
+            '**Amazon Web Services (AWS, US):** server hosting, encrypted database storage and backups, the key that protects your sign-in tokens (AWS KMS), and email delivery (Amazon SES).',
             '**Google LLC (Google Drive API):** uploads clips and incident files directly into your own Drive at your direction.',
             '**Ring / Amazon:** handles account linking, device/event APIs, and Native Ring Billing. Everkeep never receives or stores your payment card.',
           ]],
@@ -128,8 +100,8 @@ export function pagesFor(options = {}) {
         blocks: [
           ['ul', [
             '**No server-side video archive:** clips stream through memory directly to ' + where + ' and are not written to an Everkeep video library.',
-            '**Encryption:** connections use TLS; Ring and Google OAuth tokens are encrypted using AWS KMS; database disks and rolling snapshots are encrypted at rest.',
-            '**Retention:** we keep your account index while your account is active. Webhook receipt IDs expire automatically. Encrypted server snapshots roll off within {{snapshotWindow}}, so deleted accounts age out of backups as well. We keep a de-identified deletion audit record (no personal data) to demonstrate compliance with Ring rules.',
+            '**Encryption:** connections use TLS; Ring and Google sign-in tokens are encrypted with a key protected by AWS KMS; the database disk and database backups are encrypted.',
+            '**Retention:** we keep your account index while your account is active. Webhook receipt IDs expire automatically. Encrypted database backups are deleted within 14 days, so deleted accounts age out of backups as well. Server logs are deleted after 14 days. Our record of a deletion does not say whose account it was.',
           ]],
         ],
       },
@@ -143,7 +115,7 @@ export function pagesFor(options = {}) {
     ],
   };
 
-  const terms = {
+  const terms: PublicPage = {
     slug: 'terms',
     title: 'Terms of Service',
     lead: 'Clear rules for using Everkeep, what it can and cannot save, and how Ring billing works.',
@@ -208,13 +180,13 @@ export function pagesFor(options = {}) {
         heading: '6. Changes, governing law, and contact',
         blocks: [
           ['p', 'We may update these Terms or Everkeep features from time to time. For material changes to pricing or active subscription features, we will provide advance notice consistent with Ring Appstore rules.'],
-          ['p', 'These Terms are governed by the laws of **{{state}}**, without regard to conflict-of-law rules. Questions? Email [email:support].'],
+          ['p', 'These Terms are governed by the laws of **{{state}}**, USA, without regard to conflict-of-law rules. Questions? Email [email:support].'],
         ],
       },
     ],
   };
 
-  const deleteData = {
+  const deleteData: PublicPage = {
     slug: 'delete-data',
     title: 'Data Deletion Instructions',
     lead: 'How to delete your Everkeep account and server data, stop Ring billing, and decide what to do with your saved MP4 files.',
@@ -229,7 +201,7 @@ export function pagesFor(options = {}) {
         blocks: [
           ['ol', [
             'Sign in to Everkeep and open **Settings**.',
-            'Choose **Delete account** and confirm.',
+            'Choose **Delete my account**, tick the box and confirm.',
             'Everkeep immediately stops all backup jobs, deletes your account record, camera list, clip index, offline gap history, incident notes, and encrypted Ring and Google tokens from our servers, and displays a confirmation screen.',
           ]],
           ['callout:warn', '**Deleting your Everkeep account does not cancel billing.** Ring controls your subscription and one-way app link. To stop future $2.99/camera/month charges and unlink Everkeep, open the Ring app → **My Apps** → **Everkeep** → cancel and remove the app.'],
@@ -253,14 +225,14 @@ export function pagesFor(options = {}) {
           ['ul', [
             '**Saved MP4 files:** clips already written to ' + (pc ? 'your Google Drive (`Everkeep` folder) or your PC/NAS folder' : 'your Google Drive (`Everkeep` folder)') + ' are **not** deleted when you delete your Everkeep account, so you never lose your archive by mistake. Delete that folder anytime if you want the video files gone too.',
             '**Google Drive permission:** Everkeep revokes its stored Google token on deletion. You can also confirm removal under your Google Account → **Security → Third-party apps with account access**.',
-            '**Encrypted server backups and audit log:** encrypted database snapshots roll off automatically within {{snapshotWindow}}. We retain only a minimal de-identified deletion record (timestamp and completion status, no personal data) as required for Ring Appstore compliance.',
+            '**Encrypted backups and logs:** encrypted database backups and server logs are deleted automatically within 14 days. The log line for your deletion shows when it happened, not whose account it was.',
           ]],
         ],
       },
     ],
   };
 
-  const support = {
+  const support: PublicPage = {
     slug: 'support',
     title: 'Support & FAQ',
     lead: 'Answers to the most common questions, plus direct contacts for help, privacy requests, and abuse reports.',
@@ -290,123 +262,111 @@ export function pagesFor(options = {}) {
     ],
   };
 
-  return { cfg, pages: [privacy, terms, deleteData, support] };
+  return [privacy, terms, deleteData, support];
 }
 
-function renderBlockHtml(block, cfg) {
-  const [kind, content] = block;
-  if (kind === 'p') return `<p>${formatInline(content, 'html', cfg)}</p>`;
-  if (kind === 'ul') return `<ul class="bullets">${content.map((item) => `<li>${formatInline(item, 'html', cfg)}</li>`).join('')}</ul>`;
-  if (kind === 'ol') return `<ol class="steps">${content.map((item) => `<li><div>${formatInline(item, 'html', cfg)}</div></li>`).join('')}</ol>`;
-  if (kind === 'callout' || kind === 'callout:warn') {
-    const cls = kind === 'callout:warn' ? 'callout warn' : 'callout';
-    return `<div class="${cls}"><p>${formatInline(content, 'html', cfg)}</p></div>`;
-  }
-  throw new Error(`Unknown block kind: ${kind}`);
+/** Puts the company's details into a text. */
+export function fill(text: string, company: CompanyDetails): string {
+  const values: Record<string, string> = {
+    company: company.name,
+    address: company.address,
+    state: company.state,
+    since: company.since,
+  };
+  return text.replace(/\{\{(\w+)\}\}/g, (_, key: string) => {
+    const value = values[key];
+    if (!value) throw new Error(`Unknown company detail ${key}`);
+    return value;
+  });
 }
 
-function renderHtml(page, cfg) {
-  const nav = NAV.map(([slug, label]) => `<a href="/${slug}"${slug === page.slug ? ' aria-current="page"' : ''}>${label}</a>`).join('');
-  const footLinks = NAV.map(([slug, label]) => `<a href="/${slug}">${label}</a>`).join('');
-  const glance = page.glance ? `<section class="glance" aria-label="At a glance"><h2>At a glance</h2><ul>${page.glance.map((item) => `<li><span>${formatInline(item, 'html', cfg)}</span></li>`).join('')}</ul></section>` : '';
-  const contacts = page.contacts ? `<section class="cards" aria-label="Contact channels">${page.contacts.map(([name, kind, text]) => `<article class="contact"><h2>${esc(name)}</h2>${addrHtml(cfg[`${kind}Email`])}<p>${esc(text)}</p></article>`).join('')}</section>` : '';
-  const faqs = page.faqs ? `<section class="faq" aria-label="Frequently asked questions"><h2>Frequently asked questions</h2>${page.faqs.map(([q, a], i) => `<details${i === 0 ? ' open' : ''}><summary><span>${esc(q)}</span><svg class="ico" aria-hidden="true"><use href="/assets/icons.svg#chevron"/></svg></summary><p>${formatInline(a, 'html', cfg)}</p></details>`).join('')}</section>` : '';
-  const doc = page.sections?.length ? `<article class="doc">${page.sections.map((sec) => `<section><h2>${esc(sec.heading)}</h2>${sec.blocks.map((b) => renderBlockHtml(b, cfg)).join('')}</section>`).join('')}</article>` : '';
-  const modeLabel = cfg.companion ? 'Google Drive + PC/NAS variant' : 'Google Drive edition';
+function email(kind: string, company: CompanyDetails): string {
+  const address = escapeHtml(`${kind}@${company.emailDomain}`);
+  // A long domain breaks after the @, not in the middle of a word.
+  return `<a href="mailto:${address}">${address.replace('@', '@<wbr>')}</a>`;
+}
+
+function inline(text: string, company: CompanyDetails): string {
+  return escapeHtml(fill(text, company))
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\[email:(support|privacy|abuse)\]/g, (_, kind: string) => email(kind, company))
+    .replace(/\[page:([\w-]+)\|([^\]]+)\]/g, '<a href="/$1">$2</a>')
+    .replace(/\[link:([^|]+)\|([^\]]+)\]/g, '<a href="$1" rel="noopener noreferrer">$2</a>');
+}
+
+function block([kind, content]: Block, company: CompanyDetails): string {
+  const items = (wrap: (html: string) => string) =>
+    (content as string[]).map((item) => `<li>${wrap(inline(item, company))}</li>`).join('');
+  if (kind === 'ul') return `<ul class="bullets">${items((html) => html)}</ul>`;
+  if (kind === 'ol') return `<ol class="steps">${items((html) => `<div>${html}</div>`)}</ol>`;
+  const text = `<p>${inline(content as string, company)}</p>`;
+  if (kind === 'p') return text;
+  return `<div class="callout${kind === 'callout:warn' ? ' warn' : ''}">${text}</div>`;
+}
+
+const CHEVRON =
+  '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+
+export function renderPublicPage(page: PublicPage, company: CompanyDetails): string {
+  const nav = NAV.map(
+    ([slug, label]) =>
+      `<a href="/${slug}"${slug === page.slug ? ' aria-current="page"' : ''}>${label}</a>`,
+  ).join('');
+  const effective = new Date(company.effectiveDate).toLocaleDateString('en-US', {
+    dateStyle: 'long',
+    timeZone: 'UTC',
+  });
+  const glance = page.glance
+    ? `<section class="glance"><h2>At a glance</h2><ul>${page.glance
+        .map((item) => `<li><span>${inline(item, company)}</span></li>`)
+        .join('')}</ul></section>`
+    : '';
+  const contacts = page.contacts
+    ? `<section class="cards" aria-label="Contact">${page.contacts
+        .map(
+          ([name, kind, text]) =>
+            `<article class="contact"><h2>${escapeHtml(name)}</h2>${email(kind, company)}<p>${escapeHtml(text)}</p></article>`,
+        )
+        .join('')}</section>`
+    : '';
+  const faqs = page.faqs
+    ? `<section class="faq"><h2>Frequently asked questions</h2>${page.faqs
+        .map(
+          ([question, answer], index) =>
+            `<details${index === 0 ? ' open' : ''}><summary><span>${escapeHtml(question)}</span>${CHEVRON}</summary><p>${inline(answer, company)}</p></details>`,
+        )
+        .join('')}</section>`
+    : '';
+  const sections = page.sections
+    .map(
+      ({ heading, blocks }) =>
+        `<section><h2>${escapeHtml(heading)}</h2>${blocks.map((item) => block(item, company)).join('')}</section>`,
+    )
+    .join('');
 
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(page.title)} — Everkeep</title><link rel="icon" href="/assets/icon.png">
-<link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="/assets/components.css"><link rel="stylesheet" href="/assets/public.css"></head>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(page.title)} · Everkeep</title>
+<link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
+<link rel="stylesheet" href="/assets/pine-v4.css">
+<link rel="stylesheet" href="/assets/motion.css">
+<link rel="stylesheet" href="/assets/public.css">
+</head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="pub-head"><div class="pub-head-in"><a class="brand" href="/support"><img src="/assets/icon.png" alt="" width="40" height="40">Everkeep</a><nav class="pub-nav" aria-label="Legal and support">${nav}</nav></div></header>
+<header class="pub-head"><div class="pub-head-in">
+  <a class="brand" href="/">${auroraIconSvg('pb')}<span class="word">Everkeep</span></a>
+  <nav class="pub-nav" aria-label="Legal and support">${nav}</nav>
+</div></header>
 <main class="pub-main" id="main">
-<div class="pub-title"><span class="pub-draft">Draft for launch review · ${esc(modeLabel)} · Effective ${esc(cfg.effectiveDate)}</span><h1>${esc(page.title)}</h1><p class="sub">${esc(page.lead)}</p></div>
-${glance}${contacts}${faqs}${doc}
+<div class="pub-title"><h1>${escapeHtml(page.title)}</h1><p class="lead">${escapeHtml(page.lead)}</p><p class="muted">Effective ${effective}</p></div>
+${glance}${contacts}${faqs}<article class="doc">${sections}</article>
 </main>
-<footer class="pub-foot"><div class="pub-foot-in"><p>${esc(cfg.company)}, ${esc(cfg.address)}. Independent app for the Ring Appstore.</p><nav class="pub-foot-links" aria-label="Footer">${footLinks}</nav></div></footer>
-</body></html>
-`;
-}
-
-function renderMd(page, cfg) {
-  const lines = [`# Everkeep — ${page.title}`, '', `> **Draft for launch review** (${cfg.companion ? 'Google Drive + PC/NAS variant' : 'Google Drive only — active default per DEC-005'}). Effective: ${cfg.effectiveDate}. Fill bracketed placeholders before publishing.`, '', page.lead, ''];
-  if (page.glance) {
-    lines.push('## At a glance', '');
-    for (const item of page.glance) lines.push(`- ${formatInline(item, 'md', cfg)}`);
-    lines.push('');
-  }
-  if (page.contacts) {
-    lines.push('## Contact channels', '');
-    for (const [name, kind, text] of page.contacts) lines.push(`- **${name}:** ${addrMd(cfg[`${kind}Email`])} — ${text}`);
-    lines.push('');
-  }
-  if (page.faqs) {
-    lines.push('## Frequently asked questions', '');
-    for (const [q, a] of page.faqs) lines.push(`### ${q}`, '', formatInline(a, 'md', cfg), '');
-  }
-  for (const sec of page.sections ?? []) {
-    lines.push(`## ${sec.heading}`, '');
-    for (const [kind, content] of sec.blocks) {
-      if (kind === 'p') lines.push(formatInline(content, 'md', cfg), '');
-      else if (kind === 'ul') { for (const item of content) lines.push(`- ${formatInline(item, 'md', cfg)}`); lines.push(''); }
-      else if (kind === 'ol') { content.forEach((item, i) => lines.push(`${i + 1}. ${formatInline(item, 'md', cfg)}`)); lines.push(''); }
-      else if (kind.startsWith('callout')) lines.push(`> ${formatInline(content, 'md', cfg)}`, '');
-    }
-  }
-  return lines.join('\n');
-}
-
-function verify(outputs, companion) {
-  for (const [name, text] of Object.entries(outputs)) {
-    if (!companion) {
-      const leak = text.match(/\bPC\b|\bNAS\b|\bcompanion\b|D:\\/i);
-      if (leak) throw new Error(`Drive-only guard failed in ${name}: found "${leak[0]}"`);
-    }
-    if (name.endsWith('.html')) {
-      if (/<script\b|\bstyle\s*=/i.test(text)) throw new Error(`CSP violation in ${name}: inline style or script found`);
-    }
-  }
-  const privacy = outputs['site/privacy.html'];
-  if (!privacy.includes('Google API Services User Data Policy') || !privacy.includes('https://developers.google.com/terms/api-services-user-data-policy') || !privacy.includes('Limited Use')) {
-    throw new Error('Privacy Policy is missing the required Google Limited Use disclosure');
-  }
-  const terms = outputs['site/terms.html'];
-  if (!terms.includes('$2.99') || !terms.includes('no free trial') || !terms.includes('Paid through') || !terms.includes('My Apps')) {
-    throw new Error('Terms of Service is missing required pricing/billing disclosures');
-  }
-  const del = outputs['site/delete-data.html'];
-  if (!del.includes('Deleting your Everkeep account does not cancel billing')) {
-    throw new Error('Delete Data page is missing required billing cancellation warning');
-  }
-  const sup = outputs['site/support.html'];
-  if (!sup.includes('abuse@') || !sup.includes('24 hours') || !sup.includes('5 business days')) {
-    throw new Error('Support page is missing abuse channel or Ring SLA response times');
-  }
-}
-
-function build(companion, write) {
-  const { cfg, pages } = pagesFor({ companion });
-  const outputs = {};
-  for (const page of pages) {
-    outputs[`${page.slug}.md`] = renderMd(page, cfg);
-    outputs[`site/${page.slug}.html`] = renderHtml(page, cfg);
-  }
-  verify(outputs, companion);
-  if (write) {
-    mkdirSync(new URL('site/', import.meta.url), { recursive: true });
-    for (const [file, text] of Object.entries(outputs)) writeFileSync(new URL(file, import.meta.url), text);
-  }
-  return Object.keys(outputs).length;
-}
-
-const args = new Set(argv.slice(2));
-if (args.has('--check')) {
-  const driveCount = build(false, false);
-  const pcCount = build(true, false);
-  log(`Verified Drive-only (${driveCount} files) and PC/NAS (${pcCount} files) public-page builds.`);
-} else {
-  const companion = args.has('--companion');
-  const count = build(companion, true);
-  log(`Wrote ${count} public-page files (${companion ? 'PC/NAS + Google Drive' : 'Google Drive only'}).`);
+<footer class="pub-foot"><p>${escapeHtml(company.name)}, ${escapeHtml(company.address)}. Independent app for the Ring Appstore.</p></footer>
+</body>
+</html>`;
 }

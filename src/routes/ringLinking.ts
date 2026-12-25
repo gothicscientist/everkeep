@@ -55,7 +55,8 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
 <input type="hidden" name="nonce" value="${escapeHtml(nonce)}">
 <input type="hidden" name="time" value="${escapeHtml(time)}">
 <button class="btn" type="submit"><span>Finish linking</span></button>
-</form>`,
+</form>
+<p class="sub">By linking, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>`,
     );
   });
 

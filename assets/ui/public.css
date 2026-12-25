@@ -1,0 +1,65 @@
+/* The public pages: /privacy, /terms, /delete-data and /support. Loads after pine-v4.css and motion.css. */
+.skip { position: absolute; left: 16px; top: -80px; z-index: 9; padding: 12px 20px; border-radius: 12px; background: var(--card); box-shadow: var(--lift); }
+.skip:focus { top: 16px; }
+
+.pub-head { background: linear-gradient(var(--pine-900), var(--pine-950)); }
+.pub-head-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; max-width: 820px; margin: 0 auto; padding: 16px 20px; }
+.pub-nav { display: flex; flex-wrap: wrap; gap: 4px; }
+.pub-nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 12px; color: #cfe6d7; font-weight: 700; }
+.pub-nav a:hover { background: rgb(255 255 255 / .08); color: #fff; text-decoration: none; }
+.pub-nav a[aria-current=page] { background: var(--pine-700); color: #fff; }
+.pub-head :focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+
+.pub-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; max-width: 820px; margin: 0 auto; padding: 32px 20px 48px; }
+.pub-main a { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.pub-main code { padding: 1px 6px; border-radius: 6px; background: var(--sand); font: 600 14px/20px Consolas, ui-monospace, monospace; overflow-wrap: anywhere; }
+.pub-title { display: grid; gap: 8px; }
+.pub-title h1 { font-size: 34px; }
+.pub-title .lead { font-size: 17px; color: var(--ink-2); }
+
+.glance { display: grid; gap: 12px; padding: 20px 24px; border-radius: 20px; background: linear-gradient(var(--pine-900), var(--pine-950)); box-shadow: 0 16px 32px -12px rgb(5 42 28 / .5); }
+.glance h2 { color: #a9ffd8; }
+.glance ul { display: grid; gap: 8px; }
+.glance li { display: flex; gap: 12px; font-size: 17px; color: #cfe6d7; }
+.glance li > span { min-width: 0; overflow-wrap: anywhere; }
+.glance li::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: 8px; border-radius: 50%; background: #7dffc4; }
+.glance strong { color: #fff; }
+.glance code { background: rgb(255 255 255 / .12); color: #fff; }
+
+.doc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 24px 32px; border-radius: 20px; background: var(--card); box-shadow: var(--lift); }
+.doc section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.doc section + section { padding-top: 20px; border-top: 1px solid var(--line); }
+.doc p, .doc li { font-size: 17px; max-width: 66ch; overflow-wrap: anywhere; }
+.doc .bullets { display: grid; gap: 8px; padding-left: 20px; list-style: disc; }
+.doc .steps { display: grid; gap: 12px; counter-reset: step; }
+.doc .steps li { display: flex; gap: 12px; counter-increment: step; }
+.doc .steps li > div { min-width: 0; }
+.doc .steps li::before { content: counter(step); display: grid; place-items: center; flex: none; width: 30px; height: 30px; margin-top: -2px; border-radius: 50%; background: var(--mint); color: var(--pine-700); font-weight: 700; }
+
+.callout { padding: 16px 20px; border-radius: 16px; background: #e6f4e4; border-left: 4px solid var(--pine-700); }
+.callout.warn { background: var(--ember-bg); border-left-color: var(--ember); }
+
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.contact { display: grid; align-content: start; gap: 8px; padding: 20px; border-radius: 16px; background: var(--card); box-shadow: var(--lift); }
+.contact p { color: var(--ink-2); }
+
+.faq { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.faq details { border-radius: 16px; background: var(--card); box-shadow: var(--lift); }
+.faq summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; padding: 16px 20px; font: 700 17px/22px var(--display); list-style: none; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary .ico { color: var(--ink-2); transition: transform .2s var(--out); }
+.faq details[open] .ico { transform: rotate(180deg); }
+.faq details p { padding: 0 20px 20px; font-size: 17px; color: var(--ink-2); }
+.pub-main :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+.pub-foot { padding: 24px 20px 40px; border-top: 1px solid var(--line); color: var(--ink-2); }
+.pub-foot p { max-width: 820px; margin: 0 auto; }
+
+@media (max-width: 760px) {
+  .pub-head-in { padding: 12px 16px; gap: 8px; }
+  .pub-nav { width: 100%; gap: 0; justify-content: space-between; }
+  .pub-nav a { padding: 0 6px; font-size: 14px; }
+  .pub-main { padding: 20px 16px 40px; gap: 16px; }
+  .doc, .glance { padding: 20px 16px; }
+  .cards { grid-template-columns: minmax(0, 1fr); }
+}

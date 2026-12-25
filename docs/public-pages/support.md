@@ -1,14 +1,14 @@
-# Everkeep — Support & FAQ
+# Support & FAQ
 
-> **Draft for launch review** (Google Drive only — active default per DEC-005). Effective: [Effective date]. Fill bracketed placeholders before publishing.
+> Made from `src/publicPages.ts`. Do not edit here. The live page has the real details instead of the [blanks].
 
 Answers to the most common questions, plus direct contacts for help, privacy requests, and abuse reports.
 
-## Contact channels
+**Customer Support:** `support@[domain]`. Help with setup, Drive connection, missing clips, or billing questions. Reply within 1 to 5 business days (within 24 hours for urgent issues).
 
-- **Customer Support:** `support@[domain]` — Help with setup, Drive connection, missing clips, or billing questions. Reply within 1 to 5 business days (within 24 hours for urgent issues).
-- **Privacy & Deletion:** `privacy@[domain]` — Questions about your data, consent withdrawal, or deleting an account when you cannot sign in.
-- **Report Abuse:** `abuse@[domain]` — Public channel for customers or anyone in the general public to report misuse or abuse of Everkeep.
+**Privacy & Deletion:** `privacy@[domain]`. Questions about your data, consent withdrawal, or deleting an account when you cannot sign in.
+
+**Report Abuse:** `abuse@[domain]`. Public channel for customers or anyone in the general public to report misuse or abuse of Everkeep.
 
 ## Frequently asked questions
 

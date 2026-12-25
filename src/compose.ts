@@ -7,7 +7,14 @@ import { createCoverage } from './backup/coverage.js';
 import type { Destination } from './backup/destination.js';
 import { createBackup } from './backup/worker.js';
 import { createRingBilling } from './billing/ring.js';
-import type { BillingConfig, Config, DriveConfig, EmailConfig, RingConfig } from './config.js';
+import type {
+  BillingConfig,
+  CompanyDetails,
+  Config,
+  DriveConfig,
+  EmailConfig,
+  RingConfig,
+} from './config.js';
 import { createTokenCipher } from './crypto.js';
 import { createDriveApi } from './drive/api.js';
 import { createDriveDestination } from './drive/destination.js';
@@ -25,6 +32,7 @@ import { authRouter } from './routes/auth.js';
 import { companionRouter } from './routes/companion.js';
 import { deletionRouter } from './routes/deletion.js';
 import { incidentsRouter } from './routes/incidents.js';
+import { publicPagesRouter } from './routes/publicPages.js';
 import { ringLinkingRouter } from './routes/ringLinking.js';
 import { uiRouter } from './routes/ui.js';
 import { ringWebhookRouter } from './routes/webhooks.js';
@@ -46,6 +54,8 @@ export interface ComposeDeps {
   emailTransport?: EmailTransport;
   /** Lets customers pair the PC and NAS program. */
   companion?: boolean;
+  /** Published on the public pages. */
+  company?: CompanyDetails;
   stores: Stores;
   logger: Logger;
   fetch?: typeof fetch;
@@ -226,6 +236,7 @@ export function compose(deps: ComposeDeps) {
     logger,
   });
   routers.push(ringWebhookRouter({ hmacKey: ring.hmacKey, queue }));
+  routers.push(publicPagesRouter({ company: deps.company, pc: companion !== undefined }));
 
   const alerts = createAlertEngine({
     stores,

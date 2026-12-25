@@ -5,6 +5,7 @@ import { compose } from './compose.js';
 import {
   loadBillingConfig,
   loadCompanionEnabled,
+  loadCompanyDetails,
   loadConfig,
   loadDatabaseBackupConfig,
   loadDatabasePath,
@@ -17,6 +18,7 @@ import { createTokenCipher } from './crypto.js';
 import { createStop } from './lifecycle.js';
 import { createLogger, secretSettings } from './log.js';
 import { createDatabaseBackup } from './ops/databaseBackup.js';
+import { publicPagesRouter } from './routes/publicPages.js';
 import { openSqliteStores } from './store/sqlite.js';
 
 const env = process.env;
@@ -28,15 +30,22 @@ function every(ms: number, work: () => Promise<unknown>, failure: string): NodeJ
   }, ms).unref();
 }
 
-/** Everything behind the HTTP server. Without Ring keys there is nothing to run. */
+/** Everything behind the HTTP server. Without Ring keys there are only the public pages. */
 async function start() {
   const config = loadConfig(env);
   const ring = loadRingConfig(env);
+  const { company, missing } = loadCompanyDetails(env);
+  const companion = loadCompanionEnabled(env);
+  if (!company) logger.info('the public pages are off', { missing: missing.join(', ') });
   if (!ring) {
-    logger.info('ring is not configured: only the health check is served');
+    logger.info('ring is not configured: only the health check and the public pages are served');
     return {
       config,
-      app: createApp({ logger, notReady: () => 'not_configured' }),
+      app: createApp({
+        logger,
+        notReady: () => 'not_configured',
+        routers: [publicPagesRouter({ company, pc: companion })],
+      }),
       begin: () => {},
       clips: async () => {},
       rest: async () => {},
@@ -58,7 +67,8 @@ async function start() {
     billing: loadBillingConfig(env),
     drive: loadDriveConfig(env),
     email: loadEmailConfig(env),
-    companion: loadCompanionEnabled(env),
+    companion,
+    company,
     stores: database,
     logger,
     notReady: () => {
