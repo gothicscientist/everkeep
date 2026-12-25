@@ -233,7 +233,10 @@ describe('after a restart', () => {
     // Undo what came after that version. It had 8 steps, the last one for `offline_every`,
     // so a new step may only be added at the end. A later step is undone here too.
     const db = new DatabaseSync(path);
-    db.exec('ALTER TABLE users DROP COLUMN tour_seen; PRAGMA user_version = 8;');
+    db.exec(`
+      DROP INDEX incident_clips_clip;
+      ALTER TABLE users DROP COLUMN tour_seen;
+      PRAGMA user_version = 8;`);
     db.close();
 
     const upgraded = opened(path);

@@ -56,6 +56,9 @@ export function createCoverage(options: CoverageOptions) {
   /** Whether Ring answered the latest camera check of an account. Empty after a restart. */
   const answered = new Map<string, { ok: boolean; check: number }>();
   let checks = 0;
+  connections.onRemoval(async (accountId) => {
+    answered.delete(accountId);
+  });
   /**
    * First checks under way, so that pages opened together ask Ring once. Each settles when
    * Ring answers or when pages have waited long enough, whichever comes first.
@@ -176,19 +179,9 @@ export function createCoverage(options: CoverageOptions) {
   /** Stops pending downloads and rechecks for a removed device without deleting saved clips. */
   async function cancelScheduledClips(accountId: string, deviceId: string): Promise<void> {
     let cancelled = 0;
-    for (const clip of await stores.clips.listByAccount(accountId)) {
-      if (clip.deviceId !== deviceId || clip.nextAttemptAt === undefined) continue;
-      if (clip.status === 'saved') {
-        await stores.clips.update({ ...clip, nextAttemptAt: undefined });
-      } else {
-        await stores.clips.update({
-          ...clip,
-          status: 'not_saved',
-          reason: 'not_authorized',
-          nextAttemptAt: undefined,
-        });
-      }
-      cancelled += 1;
+    for (const clip of await stores.clips.listScheduled(accountId)) {
+      if (clip.deviceId !== deviceId) continue;
+      if (await stores.clips.cancel(clip.id, 'not_authorized')) cancelled += 1;
     }
     if (cancelled > 0) {
       logger.info('removed device jobs cancelled', { accountId, cancelled });

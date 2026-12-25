@@ -288,10 +288,25 @@ export interface ClipStore {
   /** Changes a record. A deleted one stays deleted, however late the write. */
   update(record: ClipRecord): Promise<void>;
   delete(id: string): Promise<void>;
-  /** Records whose nextAttemptAt has arrived, oldest first. */
-  listDue(now: number): Promise<ClipRecord[]>;
-  /** Newest first. */
-  listByAccount(accountId: string): Promise<ClipRecord[]>;
+  /**
+   * Leaves nothing more to do for a clip. A saved one stays saved, any other becomes
+   * not saved for this reason. False if there was nothing left to do.
+   */
+  cancel(id: string, reason: NotSavedReason): Promise<boolean>;
+  /**
+   * Records whose nextAttemptAt has arrived. Accounts take turns, each with its oldest
+   * first, so one with a long backlog does not hold up the others.
+   */
+  listDue(now: number, limit?: number): Promise<ClipRecord[]>;
+  /** Every record of the account that still has a nextAttemptAt. */
+  listScheduled(accountId: string): Promise<ClipRecord[]>;
+  /** Newest first. An archive holds years of clips: say which ones, or how many. */
+  listByAccount(
+    accountId: string,
+    which?: { from?: number; before?: number; limit?: number },
+  ): Promise<ClipRecord[]>;
+  /** The oldest saved clip, wherever its copy is. */
+  firstSaved(accountId: string): Promise<ClipRecord | undefined>;
   /** Whether a clip from since then is waiting right now because Google Drive is full. */
   waitingForSpace(accountId: string, since: number): Promise<boolean>;
   /** The oldest clip with a copy in Google Drive. A copy on a PC or NAS does not count. */

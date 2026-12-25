@@ -106,12 +106,18 @@ export function createBackup(options: BackupOptions) {
     Math.min(30 * SECOND * 2 ** Math.min(record.attempts, 7), HOUR);
 
   async function findEvent(record: ClipRecord): Promise<RingHistoryEvent | undefined> {
+    const isIt = (event: RingHistoryEvent) =>
+      record.eventId
+        ? event.id === record.eventId
+        : event.start <= record.eventTime && record.eventTime <= event.end;
+    // After an outage, a busy camera has pages of events newer than this one. The margin
+    // is for a start that Ring corrected.
+    const notYetThere = (page: RingHistoryEvent[]) =>
+      !page.some(isIt) && page.every((event) => event.start > record.eventTime - MINUTE);
     const events = await connections.withAuth(record.accountId, (auth) =>
-      client.listEvents(auth, record.deviceId, record.kind),
+      client.listEvents(auth, record.deviceId, record.kind, notYetThere),
     );
-    return record.eventId
-      ? events.find((event) => event.id === record.eventId)
-      : events.find((event) => event.start <= record.eventTime && record.eventTime <= event.end);
+    return events.find(isIt);
   }
 
   /** Several webhooks can point at one recording. */
@@ -408,7 +414,15 @@ export function createBackup(options: BackupOptions) {
         }
         return list;
       };
-      await handle(record, devices);
+      try {
+        await handle(record, devices);
+      } catch (error) {
+        // Still due. The clips after it must not wait for whatever is wrong with this one.
+        logger.error('backup record not handled', {
+          accountId: record.accountId,
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+      }
     }
   }
 

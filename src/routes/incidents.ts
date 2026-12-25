@@ -447,7 +447,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     const allCameras = await stores.cameras.list([incident.accountId]);
     const cameras = allCameras.filter((c) => !c.removedAt);
     const cameraById = new Map<string, CameraRecord>(allCameras.map((c) => [c.deviceId, c]));
-    const recentClips = (await stores.clips.listByAccount(incident.accountId)).slice(0, 50);
+    const recentClips = await stores.clips.listByAccount(incident.accountId, { limit: 50 });
     const attachedIds = new Set(timeline.ringClips.map((c) => c.clip.id));
     const availableClips = recentClips.filter((c) => !attachedIds.has(c.id));
     const driveReady = drive ? await drive.ready(incident.accountId) : false;

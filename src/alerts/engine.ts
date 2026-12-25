@@ -502,10 +502,10 @@ export function createAlertEngine(deps: AlertEngineDeps) {
         connection.linkedAt < monthEnd &&
         !(await deps.stores.alerts.hasDelivered(accountId, 'monthly_digest', prev.key))
       ) {
-        const allAccountClips = await deps.stores.clips.listByAccount(accountId);
-        const monthClips = allAccountClips.filter(
-          (c) => c.eventTime >= monthStart && c.eventTime < monthEnd,
-        );
+        const monthClips = await deps.stores.clips.listByAccount(accountId, {
+          from: monthStart,
+          before: monthEnd,
+        });
         const savedMonth = monthClips.filter((c) => c.status === 'saved');
         const failedMonth = monthClips.filter((c) => c.status === 'not_saved');
         const counts = await deps.stores.archive.counts([accountId], at - RING_KEEPS_MS);
@@ -523,13 +523,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
           .sort((a, b) => b.clips - a.clips || a.camera.localeCompare(b.camera));
 
         // Earliest saved clip date -> first-month 180-day milestone note.
-        let earliestSaved: number | undefined;
-        for (const c of allAccountClips) {
-          if (c.status === 'saved') {
-            earliestSaved =
-              earliestSaved === undefined ? c.eventTime : Math.min(earliestSaved, c.eventTime);
-          }
-        }
+        const earliestSaved = (await deps.stores.clips.firstSaved(accountId))?.eventTime;
         const first180Date =
           counts.older === 0 && earliestSaved !== undefined
             ? dateAndTime(earliestSaved + RING_KEEPS_MS, timeZone).date

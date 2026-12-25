@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
+import { Worker } from 'node:worker_threads';
 import { createDeletionMark } from '../crypto.js';
 import type { Logger } from '../log.js';
 import { type DeletionRecord, openSqliteStores, readUnsentDeletions } from '../store/sqlite.js';
@@ -28,15 +29,21 @@ const STALE_PARTIAL_MS = 5 * 60_000;
 export async function copyDatabase(databasePath: string, to: string): Promise<void> {
   const source = new DatabaseSync(databasePath, { readOnly: true });
   try {
+    // One moment in time. Otherwise every write by the server starts the copy again,
+    // and on a busy server it never ends.
+    source.exec('BEGIN');
+    source.prepare('SELECT count(*) FROM sqlite_schema').get();
     await backup(source, to);
   } finally {
     source.close();
   }
 }
 
-/** Throws unless the file is a whole Everkeep database. */
-function checkDatabase(path: string): void {
-  const db = new DatabaseSync(path);
+/** Plain JavaScript in a string, so it runs the same from the sources and from the build. */
+const CHECK_DATABASE = `
+  const { workerData } = require('node:worker_threads');
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(workerData);
   try {
     db.exec('PRAGMA journal_mode = DELETE'); // one file, without a write log beside it
     const result = db.prepare('PRAGMA integrity_check').get()?.integrity_check;
@@ -47,6 +54,21 @@ function checkDatabase(path: string): void {
   } finally {
     db.close();
   }
+`;
+
+/**
+ * Throws unless the file is a whole Everkeep database. In a thread of its own: reading
+ * all of a large database takes longer than Ring waits for a webhook answer.
+ */
+function checkDatabase(path: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    new Worker(CHECK_DATABASE, { eval: true, workerData: path })
+      .once('error', reject)
+      .once('exit', (code) => {
+        if (code === 0) resolve();
+        else reject(new Error('The database check stopped early'));
+      });
+  });
 }
 
 const removeDatabase = (path: string) =>
@@ -128,7 +150,7 @@ export function createDatabaseBackup(options: DatabaseBackupOptions) {
     const sealed = `${file}.partial`;
     try {
       await copyDatabase(databasePath, plain);
-      checkDatabase(plain);
+      await checkDatabase(plain);
       await encryptFile(plain, sealed, key);
       await rename(sealed, file);
     } finally {
@@ -181,7 +203,7 @@ export async function verifyBackup(file: string, key: Buffer): Promise<void> {
   const plain = `${file}.verify-${process.pid}`;
   try {
     await decryptFile(file, plain, key);
-    checkDatabase(plain);
+    await checkDatabase(plain);
   } finally {
     await removeDatabase(plain);
   }
@@ -246,7 +268,7 @@ export async function restoreDatabase(options: RestoreOptions): Promise<Restored
   await removeDatabase(plain);
   try {
     await decryptFile(file, plain, key);
-    checkDatabase(plain);
+    await checkDatabase(plain);
     if (exists) checkNotInUse(databasePath);
     const unsent = exists ? unsentIn(databasePath) : [];
     const records = [...(await readDeletionRecords(folder)), ...unsent];
@@ -258,7 +280,7 @@ export async function restoreDatabase(options: RestoreOptions): Promise<Restored
       } finally {
         stores.close();
       }
-      checkDatabase(plain);
+      await checkDatabase(plain);
     }
     let old: string | undefined;
     if (exists) {

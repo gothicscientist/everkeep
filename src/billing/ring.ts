@@ -44,7 +44,33 @@ export function createRingBilling(options: RingBillingOptions): Billing {
   const { store, client, connections, testAccountIds = [], onRevoked } = options;
   const now = options.now ?? Date.now;
 
+  /**
+   * Accounts that Ring is being asked about right now. Two answers can arrive in the wrong
+   * order, and the older one would then undo a payment or a cancellation. `latest` is the
+   * number of the newest question or deactivation that the stored record includes.
+   */
+  const asking = new Map<string, { questions: number; latest: number }>();
+  let order = 0;
+
   async function reconcile(accountId: string): Promise<BillingRecord> {
+    const asked = ++order;
+    const account = asking.get(accountId) ?? { questions: 0, latest: 0 };
+    asking.set(accountId, account);
+    account.questions += 1;
+    try {
+      const record = await read(accountId);
+      const newer = account.latest > asked && (await store.get(accountId));
+      if (newer) return newer;
+      account.latest = asked;
+      await store.put(record);
+      return record;
+    } finally {
+      account.questions -= 1;
+      if (account.questions === 0) asking.delete(accountId);
+    }
+  }
+
+  async function read(accountId: string): Promise<BillingRecord> {
     const subscriptions = await connections.withAuth(accountId, (auth) =>
       client.getSubscriptions(auth),
     );
@@ -74,7 +100,6 @@ export function createRingBilling(options: RingBillingOptions): Billing {
         expiresAt: now() + TEST_PLAN_MS,
       });
     }
-    await store.put(record);
     return record;
   }
 
@@ -97,6 +122,8 @@ export function createRingBilling(options: RingBillingOptions): Billing {
     async onSubscriptionEvent(accountId, type, deviceIds) {
       // Revoke first so a failed read cannot leave access open; the read then
       // restores anything another subscription still covers.
+      const account = asking.get(accountId);
+      if (account && type === 'subscription_deactivated') account.latest = ++order;
       const record = await store.get(accountId);
       if (type === 'subscription_deactivated' && record) {
         if (deviceIds.length === 0) {

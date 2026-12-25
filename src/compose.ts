@@ -147,18 +147,12 @@ export function compose(deps: ComposeDeps) {
         (await stores.cameras.list([accountId])).map((camera) => [camera.deviceId, camera]),
       );
       let cancelled = 0;
-      for (const clip of await stores.clips.listByAccount(accountId)) {
-        if (clip.status === 'saved' || clip.nextAttemptAt === undefined) continue;
+      for (const clip of await stores.clips.listScheduled(accountId)) {
+        if (clip.status === 'saved') continue;
         if (deviceIds.length > 0 && !deviceIds.includes(clip.deviceId)) continue;
         const locationId = clip.locationId ?? cameras.get(clip.deviceId)?.locationId;
         if (await billing.isEntitled(accountId, { deviceId: clip.deviceId, locationId })) continue;
-        await stores.clips.update({
-          ...clip,
-          status: 'not_saved',
-          reason: 'not_subscribed',
-          nextAttemptAt: undefined,
-        });
-        cancelled += 1;
+        if (await stores.clips.cancel(clip.id, 'not_subscribed')) cancelled += 1;
       }
       if (cancelled > 0) {
         logger.info('revoked subscription jobs cancelled', { accountId, cancelled });

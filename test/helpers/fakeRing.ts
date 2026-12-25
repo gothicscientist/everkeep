@@ -57,6 +57,7 @@ export function createFakeRing() {
   const devices = new Map<string, FakeDevice[]>();
   const events = new Map<string, FakeEvent[]>();
   let corruptMedia = false;
+  let eventsPerPage = Infinity;
   let serial = 0;
 
   const json = (status: number, body: unknown) =>
@@ -182,10 +183,18 @@ export function createFakeRing() {
     }
     if (rest === 'events') {
       const type = url.searchParams.get('event_types');
+      const before = Date.parse(url.searchParams.get('page[key]') ?? '') || Infinity;
+      const list = (events.get(deviceId) ?? []).filter(
+        (event) => event.type === type && event.start < before,
+      );
+      const page = list.slice(0, eventsPerPage);
+      // Relative, without the filter, and with the plus sign of the time zone as it is.
+      const key = page.length > 0 && new Date(page.at(-1)!.start).toISOString().replace('Z', '+00:00');
       return json(200, {
-        data: (events.get(deviceId) ?? [])
-          .filter((event) => event.type === type)
-          .map((event) => ({
+        ...(page.length < list.length && {
+          links: { next: `/v1/history/devices/${deviceId}/events?page[key]=${key}` },
+        }),
+        data: page.map((event) => ({
             type: 'history-events',
             id: event.id,
             attributes: {
@@ -245,6 +254,10 @@ export function createFakeRing() {
     },
     setEvents(deviceId: string, list: FakeEvent[]) {
       events.set(deviceId, list);
+    },
+    /** Event History is newest first, so list the events that way. */
+    setEventsPerPage(count: number) {
+      eventsPerPage = count;
     },
     /** Downloads return bytes that are not an MP4 or a JPEG. */
     corruptMedia() {
