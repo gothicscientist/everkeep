@@ -30,13 +30,12 @@
 4. With a hard paywall and no trial, how do reviewers reach paid features?
 5. Does the Ring Emulator support recording download for virtual cameras?
 6. When will partner apps be able to read TAKE-encrypted video?
-7. May we use "You bill customers" for a 4.99 USD per account monthly price (Program Requirements 2.15)?
 
 ## Before certification
 
 | What | Details |
 |---|---|
-| **Ring billing setup** | Two options, pick before certification starts. **Ring bills:** tax interview (W-9), Stripe Connect, one monthly per-device price, no trial; the plan cannot be edited after submission. **You bill** (needed for 4.99 USD per account): ask Ring for written permission (Program Requirements 2.15), then create your own Stripe account with a 4.99 USD monthly price; you handle tax and refunds. |
+| **Ring billing setup** | "Ring bills customers" (decided): US legal entity and US bank account, tax interview (W-9), Ring's payout setup (Stripe Connect), one monthly price per camera or doorbell, no trial. The plan cannot be edited after submission. |
 | **Portal URLs** | Token Exchange, Account Link, Webhook and App Homepage, for staging and production. Core Engineer supplies them; then run "Validate account linking". |
 | **Public pages** | Privacy policy, terms of service, data deletion instructions, support page, website. The team drafts, you approve. |
 | **Listing assets** | Name, 1024x1024 icon, short (125) and long (500) descriptions, 1 to 5 screenshots, optional video up to 30 s. |
@@ -74,6 +73,6 @@ Marketing accounts (analytics, waitlist email, ads, social) are listed in the Gr
 | Decision | Owner | Needed by |
 |---|---|---|
 | Final name and domain | Founder | Before creating the public app |
-| Billing option and price (4.99 USD per account wanted) | Founder, Ring | Before billing setup |
+| Launch price per camera ($2.99 recommended; $3.49 or $3.99 also considered) | Founder | Before submitting the billing plan |
 | Companion PC/NAS program ships only if Ring allows it | Founder, Product Lead (after Ring answers) | Design Board v1 |
 | Audio in backups (off by default) | Product Lead | Design Board v1 |

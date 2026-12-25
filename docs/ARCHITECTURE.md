@@ -104,7 +104,7 @@
 4. **Watermark stays**, including the app name. Do not market clips as "original" or "court-ready". Final name matters before certification.
 5. **Encrypted-video (E2EE/TAKE) customers are excluded.** Say so on the listing and in onboarding.
 6. **Audio is off by default.** Turning it on needs a product decision.
-7. **Price depends on who bills.** The Founder wants 4.99 USD per account per month with no trial. Ring Billing only does a price **per device**. A per-account price needs the **"You bill customers"** option (we take payment, handle tax and refunds; Ring reviews the app) and Ring's written permission under Program Requirements 2.15. The option can change only until certification starts.
+7. **Ring bills, per camera.** Decided in Design Board v1: one monthly price per camera or doorbell, no free trial, $2.99 recommended (the Founder confirms the figure before the plan is submitted, because it cannot be edited after).
 8. **A PC or NAS must be on** to receive its copy. It can catch up later, within 180 days and whatever Ring still retains. Google Drive does not need a PC.
 9. **"Delete my account" cannot unlink Ring.** The screen must send the customer to Ring My Apps.
 10. **Required screens:** link confirmation, device list with status, subscription states, activity log, notification settings, tutorial, empty and error states, account deletion.
@@ -226,12 +226,7 @@ The URL handoff keeps local backups off our servers. It is **our design and need
 
 ## 7. Entitlements, early access and tracking
 
-**Entitlement** goes through one `BillingAdapter` interface with two implementations, chosen by configuration:
-
-| Adapter | Used when | Covers | Kept current by |
-|---|---|---|---|
-| Ring Billing | "Ring bills customers" | The devices in the Ring subscription | Ring webhooks, then daily Subscriptions API check |
-| Stripe | "You bill customers", **only after Ring permits it in writing** | The whole account | Signed Stripe webhooks |
+**Entitlement** comes only from Ring: the Subscriptions API, refreshed by Ring's subscription webhooks and a regular re-check. It covers the devices in the customer's Ring subscription. Everkeep takes no payments and holds no card data.
 
 Three lists, kept apart:
 
@@ -241,7 +236,7 @@ Three lists, kept apart:
 | Testers | Who uses which Ring test route | Private app (5), staging (10), beta rollout (10). Record consent and dates. |
 | Test entitlement override (**staging only**) | Lets our own test accounts use paid features where Ring returns no subscription | Keyed by Ring account ID, with reason, owner and expiry. The server refuses to start if an override exists in production. A test enforces this. |
 
-Production never grants paid features outside the approved billing option. How Ring reviewers pass a hard paywall during certification is **not documented**: ask Ring and explain it in the reviewer notes.
+Production never grants paid features outside Ring billing. How Ring reviewers pass a hard paywall during certification is **not documented**: ask Ring and explain it in the reviewer notes.
 
 Growth plan asks, confirmed feasible: passwordless server-verified linking, real-time subscription event logging, daily subscription reconciliation, lifecycle email triggers (at most one routine message a day, with per-type controls). No Ring data goes to advertising platforms. Matching a waitlist email to a linked account needs consent.
 
