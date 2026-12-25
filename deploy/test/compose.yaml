@@ -4,5 +4,10 @@ services:
     logging: !override
       driver: json-file
   caddy:
+    # Some GitHub machines run a proxy of their own on 127.0.0.2:443. Taking the port on
+    # every address, as the real server does, then fails with "address already in use".
+    ports: !override
+      - 127.0.0.1:80:80
+      - 127.0.0.1:443:443
     logging: !override
       driver: json-file
