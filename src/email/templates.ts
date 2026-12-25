@@ -173,10 +173,10 @@ const SAVING_STOPPED: Record<
   // erases the Everkeep account, so the email says not to.
   ring_link_ended: {
     subject: 'Everkeep: Link Ring again to keep saving clips',
-    headline: 'Ring was disconnected',
+    headline: 'Ring is signed out',
     subline: 'New Ring clips are not saved until you link Ring again.',
     steps: [
-      'Open Everkeep from the Ring app and link it again.',
+      'Open Everkeep from the Ring app to link it again.',
       'Do not remove Everkeep in Ring. That deletes your Everkeep account.',
     ],
   },

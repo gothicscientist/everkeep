@@ -74,7 +74,7 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect((await ctx.alerts.runDue()).sent).toBe(0);
   });
 
-  it('says once per link that Ring was disconnected, and how to link again', async () => {
+  it('says once per link that Ring is signed out, and how to link again', async () => {
     const mail = createMemoryMail();
     const ctx = setup({ emailTransport: mail.transport });
     const account = { accountId: 'acct-end', email: 'end@example.com' };
@@ -86,7 +86,7 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
         ctx.connections.withAuth(account.accountId, (auth) => ctx.client.getProfile(auth)),
       ).rejects.toThrow('link Ring again');
     };
-    // The plan runs out a moment after the link last worked: Ring cannot be asked any more.
+    // The plan runs out a moment after Ring was last asked, and it cannot be asked any more.
     const { refreshedAt } = (await ctx.stores.connections.get(account.accountId))!;
     await ctx.stores.billing.put({
       accountId: account.accountId,
@@ -101,7 +101,7 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect(email!.to).toBe(account.email);
     expect(email!.subject).toBe('Everkeep: Link Ring again to keep saving clips');
     for (const body of [email!.html, email!.text]) {
-      expect(body).toContain('Open Everkeep from the Ring app and link it again.');
+      expect(body).toContain('Open Everkeep from the Ring app to link it again.');
       expect(body).toContain('Do not remove Everkeep in Ring.');
       expect(body).not.toContain('/ring/link');
     }

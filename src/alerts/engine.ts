@@ -190,12 +190,13 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     user: User,
     at: number,
   ): Promise<number> {
-    const { accountId, linkedAt, refreshedAt } = connection;
+    const { accountId, linkedAt } = connection;
     if (!(await deps.stores.alerts.getPrefs(user.id)).savingStopped) return 0;
-    // The plan cannot be read any more, so what counts is the plan when the link last worked.
-    const paid = (await deps.stores.billing.get(accountId))?.coverage.some(
-      (entry) =>
-        entry.expiresAt > refreshedAt && entry.deviceIds.length + entry.locationIds.length > 0,
+    // The plan cannot be read any more, so what counts is what Ring said last.
+    const billing = await deps.stores.billing.get(accountId);
+    const paid = billing?.coverage.some(
+      ({ expiresAt, deviceIds, locationIds }) =>
+        expiresAt > billing.updatedAt && deviceIds.length + locationIds.length > 0,
     );
     if (!paid) return 0;
     return sendSavingStopped(accountId, user, 'ring_link_ended', `ring_link_ended:${linkedAt}`, at);
