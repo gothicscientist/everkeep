@@ -46,4 +46,4 @@ The template is in `src/email/templates.ts`. `src/alerts/engine.ts` sends it by 
 
 ## Make them again
 
-From `docs/design-boards/first-week`: `node capture.mjs ../../.. <folder> 2 3 4` takes the pictures and checks that each screen fits 320 px.
+From `docs/design-boards/first-week`: `node capture.mjs ../../.. <folder> 2 3 4` takes the pictures and checks each one at 320, 390 and 1280 px.

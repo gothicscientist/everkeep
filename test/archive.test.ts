@@ -428,7 +428,8 @@ describe('searching the archive', () => {
     const response = await link(context, bob, 'code-bob');
     const theirs = { ...context, cookie: response.headers['set-cookie']![0]!.split(';')[0]! };
     const { text } = await get(theirs, '/clips').expect(200);
-    expect(text).toContain('No clips yet');
+    expect(text).toContain('data-kept="0"');
+    expect(text).not.toContain('clip-list');
     expect(text).not.toContain('Garage');
     await get(theirs, '/clips?camera=d2').expect(400);
     await request(context.app).get('/clips').expect(401);
@@ -463,7 +464,10 @@ describe('searching the archive', () => {
 
   it('says when nothing matches, and never calls that an empty archive', async () => {
     const context = await customer();
-    expect((await get(context, '/clips')).text).toContain('No clips yet.');
+    // The top of the page says what comes first. An empty card would only repeat it.
+    const empty = (await get(context, '/clips')).text;
+    expect(empty).toContain('class="headline"');
+    expect(empty).not.toContain('clip-empty');
     await addClip(context, inDrive);
     const none = (await get(context, '/clips?type=ding')).text;
     expect(none).toContain('No clips match this search.');
@@ -628,7 +632,9 @@ describe('camera coverage', () => {
     const text = await linked(context);
     expect(text).toContain('No camera is being saved right now.</strong> No Google Drive or computer is connected.');
     expect(text).toContain('1 event was not saved in the past 7 days.');
-    expect(text).not.toContain('Add a camera');
+    expect(text).toContain('First connect Google Drive or a computer. Until then, no camera can be saved.');
+    expect(text).not.toContain('To add it');
+    expect(text).not.toContain('$2.99');
     expect(text).not.toContain('Everkeep is saving');
     expect(text).not.toContain('Pause TAKE');
   });
@@ -648,6 +654,13 @@ describe('camera coverage', () => {
     );
 
     context.fake.setDevices(alice.accountId, [DOOR, { ...YARD, encrypted: false }]);
+    // Encryption is off, but there is no place to save to yet.
+    expect((await check(context, 'd1').expect(200)).text).not.toContain('will be saved');
+    await context.stores.drive.put({
+      accountId: alice.accountId,
+      status: 'active',
+      connectedAt: NOW,
+    } as Parameters<typeof context.stores.drive.put>[0]);
     expect((await check(context, 'd1').expect(200)).text).toContain('New clips will be saved.');
     expect((await check(context, 'd3').expect(200)).text).toContain(
       'Yard is not in your plan. To add it, open Ring My Apps in the Ring app',
@@ -733,9 +746,10 @@ describe('camera coverage', () => {
     context.fake.failNext('GET /v1/devices', 400);
     const text = await linked(context);
     expect(text).toContain('Ring is not answering. This is from Dec 25, 2026, 3:00 PM.');
-    expect(text).toContain('In your plan: 1 of 2 cameras.');
+    expect(text).toContain('When Ring last answered: 1 of 2 cameras in your plan.');
     expect(text).not.toContain('Everkeep is saving');
-    expect(text).not.toContain('Add a camera');
+    expect(text).not.toContain('To add it');
+    expect(text).not.toContain('$2.99');
     expect(text).not.toMatch(/class="chip( off)?">(Not s|S)aving/);
   });
 });

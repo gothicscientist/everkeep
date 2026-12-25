@@ -67,13 +67,24 @@ jobs:
       - name: Check the server template
         run: pipx run cfn-lint==1.64.0 --region us-east-1 --template deploy/cloudformation.yaml
   companion-container:
-    runs-on: ubuntu-latest
+    # NAS come with either kind of processor.
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    strategy:
+      fail-fast: false # one kind may fail for a reason of its own
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@v4
-      - name: Check the NAS companion container
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Unpack and run the NAS package
         shell: bash
-        run: sudo --preserve-env=CI bash companion/test/container.test.sh
+        run: sudo --preserve-env=CI env "PATH=$PATH" bash companion/test/container.test.sh
   companion-windows:
     runs-on: windows-latest
     timeout-minutes: 15

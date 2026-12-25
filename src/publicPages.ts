@@ -45,7 +45,7 @@ export function publicPages(pc: boolean): PublicPage[] {
       '**No video library on our servers.** New clips pass through server memory straight to ' + where + ' and are not stored on our disk.',
       '**No ads, no data sales, no AI training, no biometrics.** We never build profiles, sell data, run facial recognition, or train AI models on your footage.',
       '**Narrow Google Drive access.** We ask Google only for the files and folders that Everkeep creates, so we cannot see the rest of your Drive.',
-      '**Delete anytime.** Delete your account in Settings, or remove Everkeep in the Ring app under **My Apps**.',
+      '**Delete anytime.** Delete your account in Settings. If you have one linked Ring account, removing Everkeep in the Ring app under **My Apps** also deletes your Everkeep account.',
     ],
     sections: [
       {
@@ -127,7 +127,7 @@ export function publicPages(pc: boolean): PublicPage[] {
       {
         heading: '7. Your choices, consent withdrawal, and deletion',
         blocks: [
-          ['p', 'You can withdraw consent or delete your Everkeep server data at any time: delete your account in Everkeep (**Settings → Delete my account**), remove Everkeep in the Ring app (**My Apps → Everkeep**), end Drive access on your Google Account\'s ' + linkedApps + ', or email [email:privacy]. See our [page:delete-data|Data Deletion Instructions] for step-by-step details.'],
+          ['p', 'You can withdraw consent or delete your Everkeep server data at any time: delete your account in Everkeep (**Settings → Delete my account**), remove Everkeep in the Ring app (**My Apps → Everkeep**; this deletes the data for that Ring account, and your Everkeep account if it was your last linked Ring account), end Drive access on your Google Account\'s ' + linkedApps + ', or email [email:privacy]. See our [page:delete-data|Data Deletion Instructions] for step-by-step details.'],
           ['p', 'Questions or privacy requests: email [email:privacy] or write to {{company}}, {{address}}.'],
         ],
       },
@@ -229,7 +229,7 @@ export function publicPages(pc: boolean): PublicPage[] {
       {
         heading: '2. Remove Everkeep from the Ring app',
         blocks: [
-          ['p', 'If you remove Everkeep in Ring **My Apps** first, Ring ends our access and tells Everkeep automatically. When we get that message, we delete your account data as well.'],
+          ['p', 'If you remove Everkeep in Ring **My Apps** first, Ring ends our access to that Ring account and tells Everkeep automatically. When we get that message, we delete the data for that Ring account. If it was your last linked Ring account, we delete your Everkeep account too.'],
         ],
       },
       {

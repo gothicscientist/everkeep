@@ -1,0 +1,34 @@
+# Everkeep saves your new Ring clips on this NAS.
+services:
+  everkeep:
+    # The official Node.js image. Everkeep itself is in the "app" folder next to this file.
+    image: node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+    container_name: everkeep
+    restart: unless-stopped
+    working_dir: /app
+    command: [node, dist/companion/main.js, start]
+    volumes:
+      # Your clips. To save somewhere else, change only the part before ":/clips".
+      - ./clips:/clips
+      # The connection to your account. Keep this folder.
+      - ./config:/config
+      - ./app:/app:ro
+    environment:
+      # The name on your Everkeep page.
+      EVERKEEP_NAME: Home NAS
+      # Set to 1 for one start after you move to another clips folder.
+      EVERKEEP_NEW_FOLDER: "0"
+      EVERKEEP_SERVER: https://everkeep.invalid
+      EVERKEEP_CONTAINER: "1"
+      EVERKEEP_COMPANION_DIR: /config
+      EVERKEEP_FOLDER: /clips
+    healthcheck:
+      test: [CMD, node, dist/companion/main.js, status]
+      interval: 60s
+      timeout: 10s
+      start_period: 30s
+    # Everkeep starts by becoming the owner of the clips folder, and holds no other rights.
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
+    security_opt: ["no-new-privileges:true"]

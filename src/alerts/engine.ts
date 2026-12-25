@@ -32,7 +32,7 @@ import type {
   User,
 } from '../store/types.js';
 import { dateAndTime, timeRanges } from '../time.js';
-import { noPlace, readPlace } from '../ui/cameraSaving.js';
+import { noPlace, readPlace, savingState } from '../ui/cameraSaving.js';
 import { formatDuration, offlineNotes } from './offlineNotes.js';
 import type { UnsubscribeCategory, UnsubscribeTokens } from './unsubscribe.js';
 
@@ -55,6 +55,8 @@ export interface AlertEngineDeps {
   companyName: string;
   postalAddress: string;
   pc: boolean;
+  /** Whether Ring answered the latest question about this plan. Undefined after a restart. */
+  planAnswered: (accountId: string) => boolean | undefined;
   logger: Logger;
   now?: () => number;
 }
@@ -506,30 +508,45 @@ export function createAlertEngine(deps: AlertEngineDeps) {
         const cameras = (await deps.stores.cameras.list([accountId])).filter((c) => !c.removedAt);
         const byId = new Map(cameras.map((c) => [c.deviceId, c]));
 
-        // Clips of a camera that is still not in the plan are no failure: the email names that camera.
-        const notInPlan = new Set(
-          hasActivePlan
-            ? cameras.filter((c) => !isCameraInPlan(c, activeCoverage, at)).map((c) => c.deviceId)
+        const place = await readPlace(deps, accountId, at);
+        const nothingSaves =
+          hasActivePlan && !place.ready && place.state !== 'ready'
+            ? noPlace(place.state, deps.pc)
+            : undefined;
+        // Only what Ring confirmed. While it is silent, a camera may well be paid for by now.
+        const planKnown = deps.planAnswered(accountId) === true;
+        const states = cameras.map((camera) => ({
+          camera,
+          state: savingState(camera, {
+            paid: isCameraInPlan(camera, activeCoverage, at),
+            planKnown,
+            current: true,
+            place: place.state,
+          }),
+        }));
+        // Clips of a camera that is not in the plan are no failure: the email names that camera.
+        const unpaid = new Set(
+          hasActivePlan || !planKnown
+            ? states
+                .filter(({ camera }) => !isCameraInPlan(camera, activeCoverage, at))
+                .map(({ camera }) => camera.deviceId)
             : [],
         );
         const failedMonth = monthClips.filter(
           (c) =>
-            c.status === 'not_saved' &&
-            !(c.reason === 'not_subscribed' && notInPlan.has(c.deviceId)),
+            c.status === 'not_saved' && !(c.reason === 'not_subscribed' && unpaid.has(c.deviceId)),
         );
-        // Only what Ring confirmed, and only with a plan: without one, nothing is saved at all.
+        // Without a plan, nothing is saved at all, so no single camera is named.
         const notSaving = hasActivePlan
-          ? cameras
-              .filter((c) => c.isCamera && (c.encrypted || notInPlan.has(c.deviceId)))
-              .map((c) => ({
-                camera: c.name,
-                why: c.encrypted ? ('encrypted' as const) : ('not_in_plan' as const),
-              }))
+          ? states.flatMap(({ camera: { name, isCamera }, state }) =>
+              isCamera && (state === 'encrypted' || state === 'not_in_plan')
+                ? [{ camera: name, why: state }]
+                : [],
+            )
           : [];
-
-        const place = await readPlace(deps, accountId, at);
-        const nothingSaves =
-          hasActivePlan && place !== 'ready' ? noPlace(place, deps.pc) : undefined;
+        const unconfirmed = states
+          .filter(({ camera, state }) => camera.isCamera && state === 'plan_unknown')
+          .map(({ camera }) => camera.name);
 
         // Per-camera counts for the month.
         const perCam = new Map<string, number>();
@@ -561,7 +578,11 @@ export function createAlertEngine(deps: AlertEngineDeps) {
 
         const anyFailed = monthClips.some((c) => c.status === 'not_saved');
         if (savedMonth.length > 0 || anyFailed || counts.kept > 0) {
-          const activeCameras = cameras.filter((c) => isCameraInPlan(c, activeCoverage, at)).length;
+          // A number that may have changed is not worth a big one.
+          const activeCameras =
+            unconfirmed.length > 0
+              ? 0
+              : cameras.filter((c) => isCameraInPlan(c, activeCoverage, at)).length;
           const rendered = renderMonthlyDigestEmail({
             monthLabel: prev.label,
             monthCount: savedMonth.length,
@@ -575,6 +596,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
             notes: gapNotes,
             notSaving,
             nothingSaves,
+            unconfirmed,
             camerasUrl: `${deps.publicBaseUrl}/ring/linked`,
             openUrl,
             failedUrl: `${deps.publicBaseUrl}/clips?show=not_saved`,

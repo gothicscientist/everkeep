@@ -286,6 +286,7 @@ export function compose(deps: ComposeDeps) {
     companyName,
     postalAddress,
     pc: companion !== undefined,
+    planAnswered: billing.answered,
     logger,
     now: deps.now,
   });

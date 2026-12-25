@@ -197,6 +197,12 @@ export function createCoverage(options: CoverageOptions) {
     /** False when the latest check failed or is overdue: do not present what is stored as true now. */
     isCurrent: (accountId: string) => answered.get(accountId)?.ok ?? !overdue.has(accountId),
 
+    /**
+     * False when Ring did not answer the latest question about the plan. Then "no plan" is not
+     * known, also when a later check of only the cameras worked.
+     */
+    isPlanCurrent: (accountId: string) => billing.answered(accountId) ?? !overdue.has(accountId),
+
     /** False after a restart, until the first check: what is stored can be from long ago. */
     wasChecked: (accountId: string) => answered.has(accountId),
 
@@ -205,7 +211,10 @@ export function createCoverage(options: CoverageOptions) {
      * A silent Ring holds the page for a few seconds only; the check itself goes on.
      */
     async checkFirst(accountIds: string[]): Promise<void> {
-      await Promise.all(accountIds.filter((id) => !answered.has(id)).map(firstCheck));
+      await Promise.all(accountIds
+          .filter((id) => !answered.has(id) || billing.answered(id) === undefined)
+          .map(firstCheck),
+      );
     },
 
     /** `asOf` is set when Ring did not answer and this is what it said before. */

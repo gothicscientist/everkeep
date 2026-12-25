@@ -581,11 +581,20 @@ const NOT_SAVING_WHY = {
 function notSavingLine(
   cameras: { camera: string; why: keyof typeof NOT_SAVING_WHY }[],
   nothingSaves: string | undefined,
+  unconfirmed: string[],
 ): string {
   if (nothingSaves) return `No camera is being saved now: ${nothingSaves}.`;
-  if (cameras.length === 0) return '';
-  const list = cameras.map(({ camera, why }) => `${camera} (${NOT_SAVING_WHY[why]})`);
-  return `Not being saved now: ${new Intl.ListFormat('en-US').format(list)}.`;
+  const names = (list: string[]) => new Intl.ListFormat('en-US').format(list);
+  return [
+    cameras.length > 0
+      ? `Not being saved now: ${names(cameras.map(({ camera, why }) => `${camera} (${NOT_SAVING_WHY[why]})`))}.`
+      : '',
+    unconfirmed.length > 0
+      ? `Ring did not answer, so your plan is not confirmed for ${names(unconfirmed)}.`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export function renderMonthlyDigestEmail(input: {
@@ -603,6 +612,8 @@ export function renderMonthlyDigestEmail(input: {
   notSaving: { camera: string; why: 'not_in_plan' | 'encrypted' }[];
   /** Why no camera at all is saved now, such as "Google Drive is not connected". */
   nothingSaves?: string;
+  /** Cameras that may be in the plan by now: Ring did not answer. Never called "not in your plan". */
+  unconfirmed?: string[];
   camerasUrl: string;
   openUrl: string;
   failedUrl: string;
@@ -640,7 +651,7 @@ export function renderMonthlyDigestEmail(input: {
     ]);
   }
   // The plain line says which cameras are not saved. A big "0 not saved" would deny it.
-  const notSaving = notSavingLine(input.notSaving, input.nothingSaves);
+  const notSaving = notSavingLine(input.notSaving, input.nothingSaves, input.unconfirmed ?? []);
   if (!failed && !notSaving) stats.push(['0', 'not saved']);
   if (stats.length === 1 && !hasTotal) stats.length = 0;
 

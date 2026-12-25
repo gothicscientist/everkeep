@@ -109,16 +109,21 @@ describe('whether a camera is saving', () => {
   const fine = { encrypted: false, online: true };
 
   it('names the first broken link', () => {
-    expect(savingState(fine, true, true, 'ready')).toBe('saving');
-    expect(savingState({ encrypted: true, online: false }, false, false, 'none')).toBe('encrypted');
-    expect(savingState({ ...fine, online: false }, false, true, 'none')).toBe('not_in_plan');
-    expect(savingState(fine, true, false, 'ready')).toBe('no_answer');
-    expect(savingState({ online: true }, true, true, 'ready')).toBe('unconfirmed');
+    const known = { paid: true, planKnown: true, current: true, place: 'ready' as const };
+    const unpaid = { ...known, paid: false };
+    expect(savingState(fine, known)).toBe('saving');
+    expect(savingState({ encrypted: true, online: false }, { paid: false, planKnown: false, current: false, place: 'none' })).toBe('encrypted');
+    expect(savingState({ ...fine, online: false }, { ...unpaid, place: 'none' })).toBe('not_in_plan');
+    // A silent Ring is not "no plan", also when it did answer about the cameras.
+    expect(savingState(fine, { ...unpaid, planKnown: false })).toBe('plan_unknown');
+    expect(savingState(fine, { ...known, planKnown: false })).toBe('saving');
+    expect(savingState(fine, { ...known, current: false })).toBe('no_answer');
+    expect(savingState({ online: true }, known)).toBe('unconfirmed');
     for (const place of ['none', 'signed_out', 'full'] as const) {
-      expect(savingState({ ...fine, online: false }, true, true, place)).toBe('no_place');
+      expect(savingState({ ...fine, online: false }, { ...known, place })).toBe('no_place');
     }
-    expect(savingState({ ...fine, online: false, motionOff: true }, true, true, 'ready')).toBe('offline');
-    expect(savingState({ ...fine, motionOff: true }, true, true, 'ready')).toBe('motion_off');
+    expect(savingState({ ...fine, online: false, motionOff: true }, known)).toBe('offline');
+    expect(savingState({ ...fine, motionOff: true }, known)).toBe('motion_off');
   });
 
   it('offers only a camera that Everkeep could really save', () => {
@@ -171,8 +176,12 @@ describe('the Cameras page', () => {
       const page = await context.read('/ring/linked');
       expect(page, why).toContain(`No camera is being saved right now.</strong> ${why}.`);
       expect(page, why).not.toContain('class="chip">Saving');
-      expect(page, why).not.toContain('Add a camera');
       expect(page, why).not.toContain(PRICE);
+      // Settings leads here, so it says what comes first instead of leading nowhere.
+      const add = page.split('id="add-camera"');
+      expect(add, why).toHaveLength(2);
+      expect(add[1], why).toMatch(/^>Add a camera<\/h3><p>First (connect|reconnect|free up space in) Google Drive\. Until then, no camera can be saved\.<\/p>/);
+      expect(await context.read('/settings'), why).toContain('href="/ring/linked#add-camera"');
       expect(await context.row('/settings', 'Front Door')).toContain(`Not saving · ${why}`);
     }
   });
@@ -283,5 +292,205 @@ describe('the monthly email', () => {
     const [mail] = await context.monthly();
     expect(mail!.text).not.toMatch(/being saved now/);
     expect(mail!.text).not.toContain('See your cameras');
+  });
+});
+
+/** Two Ring accounts of one customer: Front Door, Garage and Shed, and a cabin. */
+async function withCabin(cabinPaid: string[], cabinDrive: boolean) {
+  const context = await customer([DOOR, GARAGE, SHED], ['d1']);
+  await link(context, second, 'code-2');
+  context.fake.setDevices(second.accountId, [{ id: 'c1', name: 'Cabin' }, { id: 'c2', name: 'Barn' }]);
+  context.fake.setSubscriptions(
+    second.accountId,
+    cabinPaid.length > 0 ? [{ devices: cabinPaid, expiresAt: NOW + 45 * DAY }] : [],
+  );
+  await context.maintain();
+  if (cabinDrive) await context.connectDrive(second.accountId);
+  return context;
+}
+const PAGES = ['/ring/linked', '/settings', '/clips', '/clips?camera=d2'];
+const DO_NOT_PAY = 'If you already paid, do not pay again.';
+
+describe('Garage was just paid for, and Ring does not answer about the plan', () => {
+  it.each([1, 2])('stays unconfirmed on every page until Ring answers (%i Ring accounts)', async (accounts) => {
+    const context = accounts === 1 ? await customer([DOOR, GARAGE, SHED], ['d1']) : await withCabin(['c1', 'c2'], true);
+    await context.clip(saved());
+    expect(await context.read('/clips')).toContain('data-coverage-nudge');
+    await context.clip({ deviceId: 'd2', deviceName: 'Garage', status: 'not_saved', reason: 'not_subscribed' });
+    context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1', 'd2'], expiresAt: NOW + 45 * DAY }]);
+    context.fake.silencePlan(alice.accountId);
+    const silent = async (when: string) => {
+      for (const path of PAGES) {
+        const text = await context.read(path);
+        expect(text, `${when} ${path}`).not.toMatch(/not in your plan|data-coverage-nudge|1 event was/i);
+        if (path !== '/settings') expect(text, `${when} ${path}`).not.toContain('$2.99');
+      }
+      expect(await context.row('/ring/linked', 'Garage'), when).toMatch(/Garage : Plan not confirmed\./);
+      expect(await context.row('/settings', 'Garage'), when).toContain('Plan not confirmed');
+      expect(await context.read('/ring/linked'), when).toContain(DO_NOT_PAY);
+      const settings = await context.read('/settings');
+      expect(settings, when).toContain(DO_NOT_PAY);
+      expect(settings, when).toContain('in your ' + (accounts === 1 ? 'plan' : 'plans') + ' when Ring last answered.');
+      expect(await context.read('/clips?camera=d2&show=kept'), when).toContain(
+        'Ring did not answer, so Everkeep cannot tell whether Garage is in your plan.',
+      );
+    };
+    await context.read('/ring/linked?checked=1');
+    await silent('after the check');
+    // Only the cameras answer again. That says nothing about the plan.
+    await context.coverage.sync(alice.accountId);
+    expect(context.coverage.isCurrent(alice.accountId)).toBe(true);
+    const clips = await context.read('/clips');
+    expect(clips).not.toContain('data-coverage-nudge');
+    expect(clips).not.toContain('$2.99');
+    expect(await context.read('/clips?camera=d2&show=kept')).toContain('cannot tell whether Garage is in your plan');
+    await silent('after a camera refresh');
+
+    context.fake.silencePlan(alice.accountId, false);
+    await context.read('/settings');
+    expect(await context.row('/settings', 'Garage')).toContain('Saving · In your plan');
+    expect(await context.read('/settings')).not.toContain(DO_NOT_PAY);
+  });
+
+  it('says so in both formats of the monthly email, and blames nobody', async () => {
+    const context = await customer([DOOR, GARAGE, SHED], ['d1']);
+    await context.clip(saved());
+    await context.clip({ deviceId: 'd2', deviceName: 'Garage', status: 'not_saved', reason: 'not_subscribed' });
+    context.fake.silencePlan(alice.accountId);
+    const mails = await context.monthly();
+    expect(mails).toHaveLength(1);
+    for (const body of [mails[0]!.html, mails[0]!.text]) {
+      expect(body).toContain('Ring did not answer, so your plan is not confirmed for Garage.');
+      expect(body).toContain('Not being saved now: Shed (video encryption is on).');
+      expect(body).not.toMatch(/not in your plan|cameras? in your plan|wasn't saved|\$/);
+      expect(body).not.toMatch(/0<\/|^0 not saved$/m);
+    }
+  });
+});
+
+describe('two Ring accounts', () => {
+  it('offers a camera only in an account where it would be saved', async () => {
+    // The first account saves. The second has a plan, but nowhere to save to.
+    const context = await withCabin(['c1'], false);
+    let nudge = /<aside class="nudge"[\s\S]*?<\/aside>/.exec(await context.read('/clips'))![0];
+    expect(nudge).toContain('Garage is not in your plan.');
+    expect(nudge).not.toContain('Barn is');
+    expect(nudge).not.toContain('Ring account with Cabin');
+    expect(await context.read('/clips?camera=c1')).toContain(
+      'Cabin is not being saved now: Google Drive is not connected.',
+    );
+    await context.connectDrive(second.accountId);
+    nudge = /<aside class="nudge"[\s\S]*?<\/aside>/.exec(await context.read('/clips'))![0];
+    expect(nudge).toContain('2 cameras are not being saved');
+    expect(nudge).toContain('Garage and Barn are not in your plan.');
+  });
+
+  it('offers nothing in an account without a plan', async () => {
+    const context = await withCabin([], true);
+    const nudge = /<aside class="nudge"[\s\S]*?<\/aside>/.exec(await context.read('/clips'))![0];
+    expect(nudge).not.toMatch(/Cabin is|Barn is/);
+  });
+
+  it('leads "Add another camera" to the account that can have one', async () => {
+    const context = await withCabin(['c1'], true);
+    await context.signDriveOut();
+    const page = await context.read('/ring/linked');
+    expect(page.split('id="add-camera"')).toHaveLength(2);
+    expect(page.split('id="add-camera"')[1]).toMatch(/^>Add a camera<\/h3><p>Barn is not in your plan\./);
+  });
+});
+
+describe('"Add another camera" in Settings', () => {
+  it('always leads to something', async () => {
+    const paid = await customer([DOOR, GARAGE], ['d1']);
+    const states: Record<string, () => void | Promise<void>> = {
+      paid: () => undefined,
+      'Ring is silent about an active plan': () => paid.fake.silencePlan(alice.accountId),
+      'no answer about cameras': () => {
+        paid.fake.silencePlan(alice.accountId, false);
+        paid.fake.failNext('GET /v1/devices', 400);
+      },
+      'plan ended': () => {
+        paid.fake.setSubscriptions(alice.accountId, []);
+      },
+      'every camera encrypted': () => paid.fake.setDevices(alice.accountId, [SHED]),
+      'no cameras': () => paid.fake.setDevices(alice.accountId, []),
+    };
+    for (const [name, change] of Object.entries(states)) {
+      await change();
+      expect((await paid.read('/ring/linked')).split('id="add-camera"'), name).toHaveLength(2);
+    }
+  });
+});
+
+describe('after video encryption is turned off', () => {
+  const check = async (context: Awaited<ReturnType<typeof customer>>) => {
+    context.fake.setDevices(alice.accountId, [DOOR, { ...SHED, encrypted: false }]);
+    const res = await request(context.app)
+      .post('/api/cameras/check')
+      .set('Cookie', context.cookie)
+      .set('Origin', ORIGIN)
+      .type('form')
+      .send({ accountId: alice.accountId, deviceId: 'd3' })
+      .expect(200);
+    expect(res.text).toContain('Shed is not encrypted');
+    return res.text;
+  };
+
+  it.each([['paid', ['d1', 'd3']], ['not paid', ['d1']]])('names the place to save first (%s)', async (_, paid) => {
+    const none = await customer([DOOR, SHED], paid, { drive: false });
+    const out = await customer([DOOR, SHED], paid);
+    await out.signDriveOut();
+    const full = await customer([DOOR, SHED], paid);
+    await full.clip({ reason: 'storage_full' });
+    for (const [context, words] of [
+      [none, 'Google Drive is not connected. First connect Google Drive.'],
+      [out, 'Google Drive is signed out. First reconnect Google Drive.'],
+      [full, 'Google Drive is full. First free up space in Google Drive.'],
+    ] as const) {
+      const text = await check(context);
+      expect(text).toContain(`${words} Until then, no camera can be saved.`);
+      expect(text).not.toContain('$2.99');
+      expect(text).not.toContain('New clips will be saved');
+    }
+  });
+
+  it('offers or promises only what is true once there is a place', async () => {
+    expect(await check(await customer([DOOR, SHED], ['d1', 'd3']))).toContain('New clips will be saved.');
+    expect(await check(await customer([DOOR, SHED], ['d1']))).toContain('Shed is not in your plan. To add it,');
+    const silent = await customer([DOOR, SHED], ['d1']);
+    silent.fake.silencePlan(alice.accountId);
+    const text = await check(silent);
+    expect(text).toContain(`your plan is not confirmed. ${DO_NOT_PAY}`);
+    expect(text).not.toContain('$2.99');
+    // Paid a moment ago, and the webhook has not come: the check asks for the plan too.
+    const justPaid = await customer([DOOR, SHED], ['d1']);
+    justPaid.fake.setSubscriptions(alice.accountId, [{ devices: ['d1', 'd3'], expiresAt: NOW + 45 * DAY }]);
+    expect(await check(justPaid)).toContain('New clips will be saved.');
+  });
+});
+
+describe('motion detection off on the only paid camera', () => {
+  it('says on every page that doorbell presses can still be saved', async () => {
+    const context = await customer([{ ...DOOR, motion: 'off' }, GARAGE], ['d1']);
+    const only = 'only doorbell button presses can be saved';
+    const cameras = await context.read('/ring/linked');
+    expect(cameras).toContain(only);
+    expect(cameras).toContain('Doorbell button presses can still be saved.');
+    expect(cameras).not.toContain('Everkeep is saving 0');
+    const clips = await context.read('/clips');
+    expect(clips).toContain('Saving new clips');
+    expect(clips).toContain(only);
+    expect(clips).not.toContain('walk past a camera');
+    expect(await context.row('/settings', 'Front Door')).toContain(only);
+    await context.clip(saved());
+    const later = await context.read('/clips');
+    expect(later).toContain('Front Door');
+    expect(later).toContain(only);
+    // With no place to save to, a press is not saved either.
+    await context.signDriveOut();
+    for (const path of ['/ring/linked', '/settings', '/clips']) {
+      expect(await context.read(path), path).not.toContain('presses can');
+    }
   });
 });

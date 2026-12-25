@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPaid, nextStep, type Situation } from '../src/ui/nextStep.js';
+import { allEncrypted, isPaid, nextStep, type Situation } from '../src/ui/nextStep.js';
 
 const fine: Situation = {
   live: true,
@@ -20,8 +20,11 @@ describe('the one next step on Clips', () => {
   it('never says saving works while something stops it, and names the way out', () => {
     const cases: [string, Partial<Situation>, string, string | undefined][] = [
       ['Ring signed out, although the rest is fine', { ringSignedOut: true }, 'Ring is signed out', undefined],
-      ['no plan', { ...stopped, planActive: false }, 'No active plan', 'Check my plan'],
-      ['plan over', { ...stopped, planActive: false, planEnded: 'Dec 15, 2026' }, 'Your plan ended Dec 15, 2026', 'Check my plan'],
+      ['no plan', { ...stopped, planActive: false }, 'No active plan', 'How to start'],
+      ['plan over', { ...stopped, planActive: false, planEnded: 'Dec 15, 2026' }, 'Your plan ended Dec 15, 2026', 'How to restart'],
+      ['plan not known', { ...stopped, planActive: false, planUnknown: true }, 'Plan not confirmed', 'Check again'],
+      ['plan over, or renewed while Ring was silent', { ...stopped, planActive: false, planUnknown: true, planEnded: 'Dec 15, 2026' }, 'Plan not confirmed', 'Check again'],
+      ['no plan, and none could save anything', { ...stopped, planActive: false, nothingToSave: true, allEncrypted: true }, 'No camera to save', 'Review cameras'],
       ['no Drive yet', { ...stopped, driveStatus: 'none' }, 'Not saving yet', 'Connect Google Drive'],
       ['Drive signed out', { ...stopped, driveStatus: 'needs_reconnect' }, 'Google Drive signed out', 'Reconnect Drive'],
       ['Drive full', { ...stopped, driveFull: true }, 'Google Drive is full', 'See what fills it'],
@@ -45,15 +48,35 @@ describe('the one next step on Clips', () => {
   });
 
   it('sends each button to the page that has the answer', () => {
-    // Settings has the end date and how to restart; Your cameras lists what Ring shares.
+    // Your cameras has the price, the steps in the Ring app and what Ring shares.
     for (const planEnded of [undefined, 'Dec 15, 2026']) {
-      expect(nextStep({ ...fine, ...stopped, planActive: false, planEnded }).action?.href).toBe('/settings');
+      expect(nextStep({ ...fine, ...stopped, planActive: false, planEnded }).action?.href).toBe('/ring/linked');
     }
     expect(nextStep({ ...fine, nothingToSave: true }).action?.href).toBe('/ring/linked');
     expect(nextStep({ ...fine, nothingToSave: true }).detail).toBe('None of them can be saved right now.');
     expect(nextStep({ ...fine, nothingToSave: true, noCameras: true }).detail).toBe(
       'Everkeep has no camera from Ring right now.',
     );
+  });
+
+  it('says nothing about paying while Ring is silent or no camera could be saved', () => {
+    for (const change of [{ planUnknown: true }, { allEncrypted: true }]) {
+      for (const planEnded of [undefined, 'Dec 15, 2026']) {
+        const step = nextStep({ ...fine, ...stopped, planActive: false, nothingToSave: true, planEnded, ...change });
+        expect(JSON.stringify(step)).not.toMatch(/\$|start your plan|restart|no active plan/i);
+      }
+    }
+    // An old doubt does not matter once the plan is active.
+    expect(nextStep({ ...fine, planUnknown: true }).live).toBe(true);
+  });
+
+  it('counts a camera as encrypted only when Ring said so', () => {
+    const camera = (encrypted?: boolean, isCamera = true) => ({ isCamera, encrypted });
+    expect(allEncrypted([camera(true), camera(true)])).toBe(true);
+    expect(allEncrypted([camera(true), camera(undefined, false)])).toBe(true); // perhaps a sensor
+    expect(allEncrypted([camera(true), camera(undefined)])).toBe(false);
+    expect(allEncrypted([camera(true), camera(false)])).toBe(false);
+    expect(allEncrypted([])).toBe(false);
   });
 
   it('asks for Google Drive first when clips already wait for it', () => {
@@ -63,7 +86,7 @@ describe('the one next step on Clips', () => {
 
   it('counts the clips that wait, in words that fit the number', () => {
     const none = { ...fine, ...stopped, driveStatus: 'none' as const };
-    expect(nextStep(none).detail).toBe('Then every new clip saves itself.');
+    expect(nextStep(none).detail).toBe('Then new clips save themselves.');
     expect(nextStep({ ...none, copying: 1 }).detail).toBe('1 clip is waiting. Connect today to save it.');
     expect(nextStep({ ...none, copying: 1200 }).detail).toBe(
       '1,200 clips are waiting. Connect today to save them.',

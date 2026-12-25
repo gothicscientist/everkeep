@@ -1,4 +1,4 @@
-// Photographs a new customer's first week in the REAL Everkeep app, at phone and desktop width.
+// Photographs and checks a new customer's first week in the REAL Everkeep app, at 320, 390 and 1280 px.
 // Ring and Google are the in-process fakes from test/helpers, so names and clips are sample data.
 // Everything else (linking, webhooks, backup, pages) is the code customers use.
 // Run: node capture.mjs <app checkout with node_modules> <folder for the pictures> [scene ...]
@@ -41,7 +41,8 @@ const vite = await createVite({
   server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
 });
 const { setup, link, linkParams, ORIGIN } = await vite.ssrLoadModule('/test/helpers/setup.ts');
-const { renderFirstClipSavedEmail } = await vite.ssrLoadModule('/src/email/templates.ts');
+const { renderFirstClipSavedEmail, renderMonthlyDigestEmail } = await vite.ssrLoadModule('/src/email/templates.ts');
+const { offlineNotes } = await vite.ssrLoadModule('/src/alerts/offlineNotes.ts');
 const { deliver, ringPayload } = await vite.ssrLoadModule('/test/helpers/webhooks.ts');
 
 const SECOND = 1000;
@@ -112,6 +113,43 @@ async function firstDays() {
     await house.ctx.backup.runDue();
   }
   return house;
+}
+
+const SUBSCRIPTIONS = 'GET /v1/accounts/me/subscriptions';
+/** Paid a minute ago, but Ring does not answer "Check my plan". One refusal for each screen size, and spares. */
+async function unanswered(path) {
+  const house = await connected({ plan: false });
+  house.ctx.fake.setSubscriptions(customer.accountId, [{ devices: CAMERAS.map(({ id }) => id), expiresAt: planEnds }]);
+  house.ctx.fake.failNext(SUBSCRIPTIONS, ...Array(12).fill(403));
+  await request(house.ctx.app).get('/ring/linked?checked=1').set('Cookie', house.cookie).expect(200);
+  return { ...house, path };
+}
+/** No plan, and video encryption is on for every camera. */
+async function encrypted(path) {
+  const house = await linked({ plan: false });
+  house.ctx.fake.setDevices(customer.accountId, CAMERAS.map((camera) => ({ ...camera, encrypted: true })));
+  await house.ctx.maintain();
+  return { ...house, path };
+}
+
+/** Plan, Google Drive and cameras work for one Ring account. The other just paid, but Ring does not answer. */
+async function twoAccounts(path, names = ['Barn', 'Gate']) {
+  const house = await connected();
+  const second = { accountId: 'ava1.ring.account.second', email: customer.email };
+  now += 26 * 60 * MINUTE;
+  await link(house.ctx, second, 'code-2');
+  house.ctx.fake.setDevices(second.accountId, names.map((name, index) => ({ id: `second-${index}`, name })));
+  await house.ctx.maintain();
+  house.ctx.fake.silencePlan(second.accountId);
+  await request(house.ctx.app).get('/ring/linked?checked=1').set('Cookie', house.cookie).expect(200);
+  return { ...house, path };
+}
+/** The plan is active, and video encryption is on for every camera. */
+async function paidEncrypted(path) {
+  const house = await linked();
+  house.ctx.fake.setDevices(customer.accountId, CAMERAS.map((camera) => ({ ...camera, encrypted: true })));
+  await house.ctx.maintain();
+  return { ...house, path };
 }
 
 const letter = { emailsUrl: `${ORIGIN}/settings/emails`, stopUrl: `${ORIGIN}/alerts/unsubscribe`, companyName: 'Company name', postalAddress: 'Postal address' };
@@ -254,7 +292,8 @@ const scenes = {
   },
   '38-checked-no-answer': async () => {
     const house = await linked({ plan: false });
-    house.ctx.fake.failNext('GET /v1/accounts/me/subscriptions', 403);
+    // One refusal for each screen size, and spares.
+    house.ctx.fake.failNext('GET /v1/accounts/me/subscriptions', ...Array(9).fill(403));
     return { ...house, path: '/ring/linked?checked=1' };
   },
   '39-settings-ring-signed-out': async () => {
@@ -267,9 +306,61 @@ const scenes = {
     await house.ctx.stores.connections.replace({ ...conn, status: 'needs_relink', version: conn.version + 1 }, conn.version);
     return { ...house, path: '/settings' };
   },
+  '40-resubscribed': async () => {
+    planEnds = at('15', '09:00:00');
+    const house = await firstDays();
+    now = planEnds + 60 * MINUTE;
+    house.ctx.fake.setSubscriptions(customer.accountId, []);
+    await house.ctx.maintain();
+    house.ctx.fake.setSubscriptions(customer.accountId, [{ devices: CAMERAS.map(({ id }) => id), expiresAt: planEnds + 31 * 24 * 60 * MINUTE }]);
+    return { ...house, path: '/ring/linked?checked=1' };
+  },
+  // Ring did not answer: the plan stays unknown on every page.
+  '42-no-answer-cameras': () => unanswered('/ring/linked?checked=1'),
+  '43-no-answer-clips': () => unanswered('/clips'),
+  '44-no-answer-settings': () => unanswered('/settings'),
+  '45-no-answer-setup': () => unanswered('/onboarding'),
+  // Every camera is encrypted: that comes before anything about paying.
+  '46-encrypted-cameras': () => encrypted('/ring/linked'),
+  '47-encrypted-clips': () => encrypted('/clips'),
+  '48-encrypted-settings': () => encrypted('/settings'),
+  '49-encrypted-setup': () => encrypted('/onboarding'),
+  '50-two-accounts-no-plan': async () => {
+    const house = await linked({ plan: false });
+    const second = { accountId: 'ava1.ring.account.second', email: customer.email };
+    await link(house.ctx, second, 'code-2');
+    house.ctx.fake.setDevices(second.accountId, [{ id: 'barn', name: 'Barn' }, { id: 'gate', name: 'Gate' }]);
+    await house.ctx.maintain();
+    return { ...house, path: '/ring/linked' };
+  },
+  // One of two Ring accounts is paid. What is true for it says nothing about the other.
+  '52-one-of-two-settings': () => twoAccounts('/settings'),
+  '53-one-of-two-clips': () => twoAccounts('/clips'),
+  '54-one-of-two-setup': () => twoAccounts('/onboarding'),
+  '55-one-of-two-cameras': () => twoAccounts('/ring/linked'),
+  '56-same-names': () => twoAccounts('/settings', CAMERAS.map(({ name }) => name)),
+  // Paid, but every camera is encrypted.
+  '57-paid-encrypted-setup': () => paidEncrypted('/onboarding'),
+  '58-paid-encrypted-cameras': () => paidEncrypted('/ring/linked?checked=1'),
+  '59-paid-encrypted-settings': () => paidEncrypted('/settings'),
   // The first-clip email. The template is real; the values are samples.
   '41-email-first-clip': async () =>
     email(renderFirstClipSavedEmail({ ...letter, camera: 'Front Door', timeText: 'Dec 1, 2026, 9:12 AM', openUrl: `${ORIGIN}/clips` })),
+  // Two cameras went offline on one night and came back on different days.
+  '51-email-monthly-offline': async () => {
+    const gap = (deviceId, startedAt, endedAt) => ({ accountId: customer.accountId, deviceId, startedAt, startExact: true, endedAt, endExact: true });
+    const november = (day, time) => RealDate.parse(`2026-11-${day}T${time}:00-05:00`);
+    const notes = offlineNotes([
+      gap('Front Door', november('03', '10:00'), november('03', '11:00')),
+      gap('Garage', november('09', '21:00'), november('10', '08:00')),
+      gap('Front Door', november('09', '22:00'), november('11', '08:00')),
+    ], { from: RealDate.parse('2026-11-01T00:00:00-04:00'), before: at('01', '00:00:00') }, 'America/New_York', (id) => id);
+    return email(renderMonthlyDigestEmail({
+      ...letter, notes, notSaving: [], camerasUrl: `${ORIGIN}/ring/linked`, monthLabel: 'November 2026', monthCount: 42, totalSaved: 118, past180Days: 0, activeCameras: 2, failedCount: 0, pc: false,
+      cameraCounts: [{ camera: 'Front Door', clips: 27 }, { camera: 'Garage', clips: 15 }],
+      openUrl: `${ORIGIN}/clips`, failedUrl: `${ORIGIN}/clips?show=failed`,
+    }));
+  },
 };
 
 // ---- Chrome ----
@@ -293,9 +384,54 @@ const call = (method, params = {}) => new Promise((done) => {
   waiting.set((serial += 1), done);
   socket.send(JSON.stringify({ id: serial, method, params }));
 });
-const evaluate = async (expression) => (await call('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+const evaluate = async (expression) => (await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
 
-const SIZES = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
+/** Runs in the page: width, contrast and finger size. */
+const measure = `(async () => {
+  await document.fonts.ready;
+  const faults = [];
+  if (document.documentElement.scrollWidth > innerWidth) faults.push('wider than the screen');
+  const numbers = (c) => { const n = (c.match(/[\\d.]+/g) ?? []).map(Number); return [n[0], n[1], n[2], n[3] ?? 1]; };
+  const light = ([r, g, b]) => [r, g, b].map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (words.nextNode()) {
+    const text = words.currentNode.data.trim();
+    const el = words.currentNode.parentElement;
+    if (!text || el.closest('script, style, .sr-only, .skip') || !el.checkVisibility({ opacityProperty: true })) continue;
+    const range = document.createRange();
+    range.selectNodeContents(words.currentNode);
+    const box = range.getBoundingClientRect();
+    if (box.width < 1 || box.height < 1) continue;
+    if (box.right > innerWidth + 0.5 || box.left < -0.5) faults.push('"' + text.slice(0, 40) + '" leaves the screen');
+    // Words that stick out of their own cell run into the next one.
+    const cell = el.closest('td');
+    if (cell && box.right > cell.getBoundingClientRect().right + 0.5) faults.push('"' + text.slice(0, 40) + '" leaves its column');
+    const style = getComputedStyle(el);
+    let behind = el, picture = false;
+    while (behind && numbers(getComputedStyle(behind).backgroundColor)[3] === 0) {
+      if (getComputedStyle(behind).backgroundImage !== 'none') picture = true;
+      behind = behind.parentElement;
+    }
+    // A color over a gradient or the drawn night sky cannot be read from the styles.
+    if (el.closest('.vault, .solo-hero') || picture || (behind && getComputedStyle(behind).backgroundImage !== 'none')) continue;
+    const [a, b] = [light(numbers(style.color)), light(behind ? numbers(getComputedStyle(behind).backgroundColor) : [255, 255, 255])];
+    const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const size = parseFloat(style.fontSize);
+    const need = size >= 24 || (size >= 18.66 && style.fontWeight >= 700) ? 3 : 4.5;
+    if (ratio < need) faults.push('"' + text.slice(0, 40) + '" has contrast ' + ratio.toFixed(2));
+    // The chart uses 11 px at 320 px, to leave room for four digits.
+    if (size < (el.closest('.bars') ? 11 : 12)) faults.push('"' + text.slice(0, 40) + '" is ' + size + ' px');
+  }
+  for (const el of document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, summary')) {
+    if (!el.checkVisibility({ visibilityProperty: true }) || el.matches('.skip') || el.closest('[inert]')) continue;
+    if (getComputedStyle(el).display === 'inline') continue;
+    const { height, width } = el.getBoundingClientRect();
+    if (width && height < 43.9) faults.push('"' + (el.innerText || el.name).trim().slice(0, 40) + '" is ' + Math.round(height) + ' px tall');
+  }
+  return [...new Set(faults)];
+})()`;
+
+const SIZES = { small: { width: 320, height: 640 }, phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
 const problems = [];
 
 try {
@@ -313,14 +449,10 @@ try {
       await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       await call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}${path}` });
       await sleep(500);
-      if ((await evaluate('document.documentElement.scrollWidth')) > width) problems.push(`${name}-${size} is wider than the screen`);
+      for (const fault of await evaluate(measure)) problems.push(`${name}-${size}: ${fault}`);
       const { data } = await call('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(out, `${name}-${size}.png`), data, 'base64');
     }
-    // The smallest phone: nothing may leave the screen.
-    await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
-    await sleep(100);
-    if ((await evaluate('document.documentElement.scrollWidth')) > 320) problems.push(`${name} is wider than a 320 px screen`);
     server.close();
     log(`captured ${name}`);
   }

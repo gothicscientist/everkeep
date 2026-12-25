@@ -9,7 +9,7 @@ Plain English about what Everkeep collects, what stays on your side, and how you
 - **No video library on our servers.** New clips pass through server memory straight to your own Google Drive and are not stored on our disk.
 - **No ads, no data sales, no AI training, no biometrics.** We never build profiles, sell data, run facial recognition, or train AI models on your footage.
 - **Narrow Google Drive access.** We ask Google only for the files and folders that Everkeep creates, so we cannot see the rest of your Drive.
-- **Delete anytime.** Delete your account in Settings, or remove Everkeep in the Ring app under **My Apps**.
+- **Delete anytime.** Delete your account in Settings. If you have one linked Ring account, removing Everkeep in the Ring app under **My Apps** also deletes your Everkeep account.
 
 ## 1. Who we are
 
@@ -75,6 +75,6 @@ We do not embed third-party ad trackers inside the Everkeep app. We may disclose
 
 ## 7. Your choices, consent withdrawal, and deletion
 
-You can withdraw consent or delete your Everkeep server data at any time: delete your account in Everkeep (**Settings → Delete my account**), remove Everkeep in the Ring app (**My Apps → Everkeep**), end Drive access on your Google Account's [linked apps page](https://myaccount.google.com/connections), or email `privacy@[domain]`. See our [Data Deletion Instructions](./delete-data.md) for step-by-step details.
+You can withdraw consent or delete your Everkeep server data at any time: delete your account in Everkeep (**Settings → Delete my account**), remove Everkeep in the Ring app (**My Apps → Everkeep**; this deletes the data for that Ring account, and your Everkeep account if it was your last linked Ring account), end Drive access on your Google Account's [linked apps page](https://myaccount.google.com/connections), or email `privacy@[domain]`. See our [Data Deletion Instructions](./delete-data.md) for step-by-step details.
 
 Questions or privacy requests: email `privacy@[domain]` or write to [Company legal name], [Postal address].

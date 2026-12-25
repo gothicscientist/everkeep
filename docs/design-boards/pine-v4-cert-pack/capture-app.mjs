@@ -283,8 +283,9 @@ try {
     const { id } = await missingPackage(house);
     const path = `/incidents/${id}`;
     await photograph(house, [
-      { name: 'incident-download', path, width: 860, height: 1200, parts: ['.inc-page .chip', '.inc-page .chip.warn', '.inc-page a.btn, .inc-page button.btn'], pad: [8, 12, 8] },
-      { name: 'incident-lanes', path, width: 860, height: 1200, parts: ['.lane-row', '.lane-grid .lane-row:last-child'], pad: [20, 2, 12] },
+      { name: 'incident-download', path, width: 390, height: 1200, parts: ['.inc-page a.btn, .inc-page button.btn'], pad: [14, 6, 7] },
+      // Two cameras, not three, so their names stay readable in a 160 px store picture.
+      { name: 'incident-lanes', path, width: 860, height: 1200, parts: ['.lane-grid .lane-row:nth-last-child(2)', '.lane-grid .lane-row:last-child'], pad: [16, -2, 0] },
     ]);
     const files = house.ctx.google.videos().map(({ path: file }) => file).slice(-4);
     if (files.length !== 4) throw new Error('The app saved no clips, so these captures are not usable');

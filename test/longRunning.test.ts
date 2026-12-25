@@ -291,6 +291,7 @@ describe('answers about a subscription', () => {
       } as unknown as RingClient,
       connections: {
         withAuth: (_id: string, use: (auth: object) => unknown) => use({}),
+        onRemoval: () => {},
       } as unknown as RingConnections,
     });
     const covered = async () =>

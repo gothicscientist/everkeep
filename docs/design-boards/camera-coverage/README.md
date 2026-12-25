@@ -33,8 +33,24 @@ The offline notes on Clips and Cameras, the encryption steps, the warning about 
 
 ![Monthly email](png/email-before-after-390.png)
 
+## After the review
+
+These pictures are newer than the ones above. The Cameras page now also shows "Add a camera" without a Google Drive, with what to do first and no price.
+
+| Case | Now |
+| --- | --- |
+| Garage was just paid for, and Ring does not answer about the plan | "Plan not confirmed" on Cameras and Settings, in the search and in the email, and no offer, until Ring answers about the plan. An answer about the cameras is not enough |
+| Two Ring accounts, one without a Google Drive | Only the account that is saving gets an offer |
+| Encryption was just turned off | "Check again" looks at Google Drive first, then the plan. It offers or promises nothing while clips have no place to go |
+| "Add another camera" in Settings | Always leads to a part of Cameras that exists |
+| Motion detection is off on the only paid camera | "Only doorbell button presses can be saved", not "saving 0 of 2" |
+
+![Just paid, and Ring does not answer](png/plan-not-confirmed-390.png)
+
+![Two accounts, encryption turned off, motion detection off](png/after-review-390.png)
+
 ## Checked
 
-`node capture.mjs <app checkout> <folder>` opens 19 scenes in Chrome at 320, 390 and 1280 px. It looks for text that is cut off, too small or too pale, and small buttons.
+`node capture.mjs <app checkout> <folder>` opens 32 scenes in Chrome at 320, 390 and 1280 px. It looks for text that is cut off, too small or too pale, and small buttons.
 
 Not tested: a real Ring account, the exact screens in Ring My Apps for adding a camera, real email apps, Safari, Firefox, real phones and screen readers. We have no data yet on whether more people add a camera.

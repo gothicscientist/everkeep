@@ -42,5 +42,5 @@ npm run companion -- status
 `start` pairs automatically when needed and prints a code that the signed-in customer types on
 their cameras page. Settings live in `~/.everkeep` (set `EVERKEEP_COMPANION_DIR` to move them),
 with Windows DPAPI protection on Windows. See [companion/README.md](./companion/README.md) for the
-Windows background startup task (`companion/windows/`) and the hardened NAS Docker image
-(`companion/Dockerfile` and `companion/compose.yaml`).
+Windows background startup task (`companion/windows/`) and the NAS package
+(`companion/nas/`).

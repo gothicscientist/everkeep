@@ -45,6 +45,7 @@ const { setup, link, ORIGIN } = await vite.ssrLoadModule('/test/helpers/setup.ts
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
+const CABIN = 'ava1.ring.account.cabin';
 const customer = { accountId: 'ava1.ring.account.sample', email: 'sample@example.com' };
 const DOOR = { id: 'front', name: 'Front Door' };
 const DRIVE = { id: 'drive', name: 'Driveway' };
@@ -53,8 +54,11 @@ const SHED = { id: 'shed', name: 'Shed', encrypted: true };
 const NURSERY = { id: 'nursery', name: 'Nursery', encrypted: true };
 const LONG = { id: 'long', name: 'BackyardGateCameraNextToTheOldGardenShed1234' };
 
-/** A linked household. `plan` lists the paid cameras; `clips` are the saved ones per camera. */
-async function home({ cameras, plan, drive = true, clips = 6, missed = {} }) {
+/**
+ * A linked household. `plan` lists the paid cameras; `clips` are the saved ones per camera.
+ * `paidNow` were just paid for, and Ring does not answer about the plan. `cabin` is a second account without a Drive.
+ */
+async function home({ cameras, plan, drive = true, clips = 6, missed = {}, paidNow, cabin }) {
   now = RealDate.parse('2026-11-10T14:00:00Z');
   const mail = [];
   const ctx = setup({
@@ -85,10 +89,21 @@ async function home({ cameras, plan, drive = true, clips = 6, missed = {} }) {
   for (const camera of cameras) {
     for (let i = 0; i < (missed[camera.id] ?? 0); i++) await add(camera, 'not_saved', now - (i + 1) * 90 * MINUTE, 'not_subscribed');
   }
+  if (cabin) {
+    await link(ctx, { ...customer, accountId: CABIN }, 'code-2');
+    ctx.fake.setDevices(CABIN, cabin.cameras);
+    ctx.fake.setSubscriptions(CABIN, [{ devices: cabin.plan, expiresAt: now + 45 * DAY }]);
+  }
   await ctx.maintain();
+  if (paidNow) {
+    ctx.fake.setSubscriptions(customer.accountId, [{ devices: paidNow, expiresAt: RealDate.parse('2026-12-31T12:00:00Z') }]);
+    ctx.fake.silencePlan(customer.accountId);
+    // They come back from Ring and check, and Ring does not answer.
+    await request(ctx.app).get('/ring/linked?checked=1').set('Cookie', cookie).expect(200);
+  }
   /** The email that the real alert engine sends on the 2nd of December. */
   const monthly = async () => {
-    ctx.fake.setSubscriptions(customer.accountId, [{ devices: plan, expiresAt: RealDate.parse('2026-12-31T12:00:00Z') }]);
+    if (!paidNow) ctx.fake.setSubscriptions(customer.accountId, [{ devices: plan, expiresAt: RealDate.parse('2026-12-31T12:00:00Z') }]);
     for (const day of ['2026-12-02T15:00:00Z', '2026-12-03T16:00:00Z']) {
       now = RealDate.parse(day);
       await ctx.maintain();
@@ -99,7 +114,15 @@ async function home({ cameras, plan, drive = true, clips = 6, missed = {} }) {
     writeFileSync(join(out, 'monthly.txt'), `${found.subject}\n\n${found.text}\n`);
     return { ctx: { app: (_req, res) => res.setHeader('content-type', 'text/html; charset=utf-8').end(found.html) }, cookie: '', path: '/' };
   };
-  return { ctx, cookie, monthly, at: (path) => ({ ctx, cookie, path }) };
+  /** What "Check again" answers after the customer turned encryption off for this camera. */
+  const checked = async ({ id }) => {
+    ctx.fake.setDevices(customer.accountId, cameras.map((camera) => (camera.id === id ? { ...camera, encrypted: false } : camera)));
+    const { text } = await request(ctx.app).post('/api/cameras/check').set('Cookie', cookie).set('Origin', ORIGIN)
+      .type('form').send({ accountId: customer.accountId, deviceId: id }).expect(200);
+    const served = (req, res) => (req.url === '/' ? res.setHeader('content-type', 'text/html; charset=utf-8').end(text) : ctx.app(req, res));
+    return { ctx: { app: served }, cookie, path: '/' };
+  };
+  return { ctx, cookie, monthly, checked, at: (path) => ({ ctx, cookie, path }) };
 }
 
 const allSaving = { cameras: [DOOR, DRIVE], plan: ['front', 'drive'] };
@@ -109,6 +132,9 @@ const mixed = {
 };
 const long = { cameras: [DOOR, LONG, { ...LONG, id: 'long2', name: `${LONG.name}Two` }, GARAGE], plan: ['front'], missed: { long: 1 } };
 const unsure = { cameras: [{ ...DOOR, missing: ['configurations'] }, DRIVE], plan: ['front', 'drive'] };
+const justPaid = { ...oneOut, cameras: [DOOR, DRIVE, GARAGE], paidNow: ['front', 'drive', 'garage'] };
+const twoAccounts = { ...allSaving, cabin: { cameras: [{ id: 'cabin', name: 'Cabin' }, { id: 'barn', name: 'Barn' }], plan: ['cabin'] } };
+const pressesOnly = { cameras: [{ ...DOOR, motion: 'off' }, GARAGE], plan: ['front'] };
 
 const scenes = {
   'cameras-all': async () => (await home(allSaving)).at('/ring/linked'),
@@ -118,6 +144,16 @@ const scenes = {
   'cameras-unsure': async () => (await home(unsure)).at('/ring/linked'),
   'cameras-long': async () => (await home(long)).at('/ring/linked'),
   'cameras-motion-off': async () => (await home({ cameras: [DOOR, { ...DRIVE, motion: 'off' }], plan: ['front', 'drive'] })).at('/ring/linked'),
+  'cameras-just-paid': async () => (await home(justPaid)).at('/ring/linked?checked=1'),
+  'cameras-presses-only': async () => (await home(pressesOnly)).at('/ring/linked'),
+  'cameras-two-accounts': async () => (await home(twoAccounts)).at('/ring/linked'),
+  'check-paid-no-drive': async () => (await home({ cameras: [DOOR, SHED], plan: ['front', 'shed'], drive: false })).checked(SHED),
+  'check-unpaid-no-drive': async () => (await home({ cameras: [DOOR, SHED], plan: ['front'], drive: false })).checked(SHED),
+  'check-unpaid': async () => (await home({ cameras: [DOOR, SHED], plan: ['front'] })).checked(SHED),
+  'clips-just-paid': async () => (await home(justPaid)).at('/clips'),
+  'clips-presses-only': async () => (await home(pressesOnly)).at('/clips'),
+  'clips-two-accounts': async () => (await home(twoAccounts)).at('/clips'),
+  'clips-search-just-paid': async () => (await home(justPaid)).at('/clips?camera=garage&show=kept'),
   'clips-all': async () => (await home(allSaving)).at('/clips'),
   'clips-one-out': async () => (await home(oneOut)).at('/clips'),
   'clips-mixed': async () => (await home(mixed)).at('/clips'),
@@ -125,6 +161,9 @@ const scenes = {
   'clips-search-out': async () => (await home(oneOut)).at('/clips?camera=garage'),
   'clips-search-encrypted': async () => (await home(mixed)).at('/clips?camera=shed'),
   'settings-mixed': async () => (await home(mixed)).at('/settings'),
+  'settings-just-paid': async () => (await home(justPaid)).at('/settings'),
+  'settings-two-accounts': async () => (await home(twoAccounts)).at('/settings'),
+  'email-just-paid': async () => (await home(justPaid)).monthly(),
   'email-all': async () => (await home(allSaving)).monthly(),
   'email-one-out': async () => (await home(oneOut)).monthly(),
   'email-mixed': async () => (await home(mixed)).monthly(),

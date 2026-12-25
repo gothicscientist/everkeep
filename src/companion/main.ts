@@ -14,12 +14,14 @@
  * EVERKEEP_NAME and EVERKEEP_NEW_FOLDER=1.
  */
 import { spawn } from 'node:child_process';
+import { access, constants } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMounted } from './folder.js';
 import { askStatus, askStop, claimInstance, listenForStop } from './instance.js';
 import { fileLog } from './logFile.js';
+import { actAsOwner } from './owner.js';
 import { run, type Status } from './run.js';
 import { SettingsStore } from './settings.js';
 import { serverUrl, unpair } from './sync.js';
@@ -64,6 +66,10 @@ async function start(home: string, values: Values, pairOnly: boolean): Promise<v
     for (const needed of [folder, home]) {
       if (!(await isMounted(needed))) throw new Error(`Connect a folder of your NAS to ${needed}`);
     }
+    // Or the customer would type a code that cannot be kept.
+    await access(home, constants.W_OK).catch(() => {
+      throw new Error(`Everkeep cannot write in ${home}. Give it the same owner as ${folder}.`);
+    });
   }
 
   let status: Status = { phase: 'starting', message: 'Starting', folder, saved: 0 };
@@ -142,6 +148,9 @@ async function main(): Promise<void> {
     },
   });
   const home = resolve(values.config || env.EVERKEEP_COMPANION_DIR || join(homedir(), '.everkeep'));
+  if (env.EVERKEEP_CONTAINER === '1') {
+    await actAsOwner([env.EVERKEEP_FOLDER, home].filter((folder) => folder !== undefined));
+  }
   switch (positionals[0]) {
     case 'start':
       return start(home, values, false);

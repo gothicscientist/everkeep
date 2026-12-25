@@ -7,13 +7,23 @@ import type { DriveDestination } from '../drive/destination.js';
 import type { CameraRecord, Stores } from '../store/types.js';
 import { PRICE } from './plan.js';
 
-/** Where clips of a Ring account go. Only 'ready' saves anything. */
-export type Place = 'ready' | 'full' | 'signed_out' | 'none';
+export interface Place {
+  driveStatus: 'none' | 'active' | 'needs_reconnect';
+  /** Clips are waiting because Google Drive has no room for them. */
+  driveFull: boolean;
+  pcPaired: number;
+  /** In one word. Only 'ready' saves anything. */
+  state: 'ready' | 'full' | 'signed_out' | 'none';
+  /** New clips have somewhere to go right now. */
+  ready: boolean;
+}
 
 export type SavingState =
   | 'saving'
   | 'encrypted'
   | 'not_in_plan'
+  /** Ring did not answer about the plan, so this camera may be paid for by now. */
+  | 'plan_unknown'
   /** Ring did not answer, so what it said last may no longer be true. */
   | 'no_answer'
   /** Ring did not say whether video encryption is on. */
@@ -29,13 +39,18 @@ type Facts = Pick<CameraRecord, 'encrypted' | 'motionOff'> & { online?: boolean 
 /** The first broken link, in the order that the customer has to fix it. */
 export function savingState(
   camera: Facts,
-  paid: boolean,
-  /** Ring answered the latest check. */
-  current: boolean,
-  place: Place,
+  known: {
+    paid: boolean;
+    /** Ring answered the latest question about the plan. */
+    planKnown: boolean;
+    /** Ring answered the latest check of the cameras. */
+    current: boolean;
+    place: Place['state'];
+  },
 ): SavingState {
+  const { paid, planKnown, current, place } = known;
   if (camera.encrypted) return 'encrypted';
-  if (!paid) return 'not_in_plan';
+  if (!paid) return planKnown ? 'not_in_plan' : 'plan_unknown';
   if (!current) return 'no_answer';
   if (camera.encrypted === undefined) return 'unconfirmed';
   if (place !== 'ready') return 'no_place';
@@ -45,7 +60,10 @@ export function savingState(
 
 const DAY_MS = 24 * 60 * 60_000;
 
-/** Where new clips of one Ring account go right now. A computer keeps working while Google Drive does not. */
+/**
+ * Where new clips of one Ring account go right now. A computer keeps working while Google Drive
+ * does not. Every page and email reads it here, so no two can disagree.
+ */
 export async function readPlace(
   deps: {
     stores: Pick<Stores, 'clips' | 'companions'>;
@@ -53,21 +71,38 @@ export async function readPlace(
     pc: boolean;
   },
   accountId: string,
-  at: number,
+  now: number,
 ): Promise<Place> {
-  if (deps.pc && (await deps.stores.companions.listByAccount(accountId)).length > 0) return 'ready';
-  const status = (await deps.drive?.status(accountId)) ?? 'none';
-  if (status !== 'active') return status === 'none' ? 'none' : 'signed_out';
+  const driveStatus = (await deps.drive?.status(accountId)) ?? 'none';
   // Clips wait for up to a day, so an older one is not about now.
-  return (await deps.stores.clips.waitingForSpace(accountId, at - 3 * DAY_MS)) ? 'full' : 'ready';
+  const driveFull =
+    driveStatus === 'active' && (await deps.stores.clips.waitingForSpace(accountId, now - 3 * DAY_MS));
+  const pcPaired = deps.pc ? (await deps.stores.companions.listByAccount(accountId)).length : 0;
+  const drive = { none: 'none', needs_reconnect: 'signed_out', active: driveFull ? 'full' : 'ready' } as const;
+  const state = pcPaired > 0 ? 'ready' : drive[driveStatus];
+  return { driveStatus, driveFull, pcPaired, state, ready: state === 'ready' };
 }
 
 /** Why there is no place to save to. `pc` is true where a computer could be one too. */
-export function noPlace(place: Exclude<Place, 'ready'>, pc: boolean): string {
+export function noPlace(place: Exclude<Place['state'], 'ready'>, pc: boolean): string {
   if (place === 'full') return 'Google Drive is full';
   if (place === 'signed_out') return 'Google Drive is signed out';
   return pc ? 'No Google Drive or computer is connected' : 'Google Drive is not connected';
 }
+
+/** What to do about it, before anything else about a camera. Without a price: nothing could be saved yet. */
+export function placeFirst(place: Exclude<Place['state'], 'ready'>, pc: boolean): string {
+  const fix = {
+    full: 'free up space in Google Drive',
+    signed_out: 'reconnect Google Drive',
+    none: `connect Google Drive${pc ? ' or a computer' : ''}`,
+  }[place];
+  return `First ${fix}. Until then, no camera can be saved.`;
+}
+
+/** Ring may still report these, so "nothing is saved" would not be true. */
+export const PRESSES_ONLY =
+  'Motion detection is off in Ring, so only doorbell button presses can be saved.';
 
 /** Never suggest paying for a sensor, or for a camera that is or may turn out to be encrypted. */
 export const isWorthAdding = (

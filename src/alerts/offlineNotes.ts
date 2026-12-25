@@ -64,7 +64,7 @@ function byDay(gap: OfflineGap, month: { from: number; before: number }, timeZon
 
 /**
  * One line per camera and day, because a flaky camera would fill the list with the same line.
- * The first three are named, and the offline times in none or only part of them are counted.
+ * The first three are named. After them: how long a named outage went on, then a count of the others.
  */
 export function offlineNotes(
   gaps: OfflineGap[],
@@ -86,7 +86,8 @@ export function offlineNotes(
     line.gaps.push(...part.gaps);
   }
   const inOrder = [...lines.values()].sort((a, b) => a.from - b.from);
-  const notes = inOrder.slice(0, SHOWN).map((line) => {
+  const shown = inOrder.slice(0, SHOWN);
+  const notes = shown.map((line) => {
     const name = nameOf(line.deviceId);
     const [date, last] = [dateOf(line.from), dateOf(line.last)];
     const since = 'continuing from the day before';
@@ -100,7 +101,15 @@ export function offlineNotes(
         : `all day from ${date} to ${last}`;
     return `${name} was offline ${when}${line.continued ? `, ${since}` : ''}.`;
   });
-  const more = new Set(inOrder.slice(SHOWN).flatMap((line) => line.gaps)).size;
+  const named = new Set(shown.flatMap((line) => line.gaps));
+  /** Each outage that has a day after the named lines, with its last such day. */
+  const later = new Map(inOrder.slice(SHOWN).flatMap((line) => line.gaps.map((gap) => [gap, line.last])));
+  for (const [gap, last] of later) {
+    if (!named.has(gap)) continue;
+    // Always with the name: the line above can be about another camera.
+    notes.push(`${nameOf(gap.deviceId)} stayed offline into ${dateOf(last)}.`);
+  }
+  const more = [...later.keys()].filter((gap) => !named.has(gap)).length;
   if (more > 0) {
     notes.push(`There ${more === 1 ? 'was 1 more offline time' : `were ${more} more offline times`}.`);
   }
