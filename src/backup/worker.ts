@@ -13,6 +13,7 @@
  * this worker only works out which recording it should ask for.
  */
 import { createHash } from 'node:crypto';
+import { crc32 } from 'node:zlib';
 import type { Billing } from '../billing/ring.js';
 import { DriveError } from '../drive/api.js';
 import type { Logger } from '../log.js';
@@ -198,6 +199,7 @@ export function createBackup(options: BackupOptions) {
         name: file.name,
         bytes: clip.data.length,
         sha256,
+        crc32: crc32(clip.data),
         savedAt: now(),
       });
       return true;

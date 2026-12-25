@@ -13,7 +13,6 @@ import { createTokenCipher } from '../src/crypto.js';
 import { createDriveApi, DriveError } from '../src/drive/api.js';
 import { createDriveDestination } from '../src/drive/destination.js';
 import { createGoogleOAuth, DRIVE_SCOPE } from '../src/drive/oauth.js';
-import { buildZipParts, createZip } from '../src/incidents/zip.js';
 import { silentLogger } from '../src/log.js';
 import type { DriveConnection, DriveStore, ErasureWatch } from '../src/store/types.js';
 import { fakeMp4 } from './helpers/fakeRing.js';
@@ -61,6 +60,12 @@ function memoryDriveStore(): DriveStore {
     },
   };
 }
+
+const contentOf = async (pieces: AsyncIterable<Uint8Array>) => {
+  const all: Uint8Array[] = [];
+  for await (const piece of pieces) all.push(piece);
+  return Buffer.concat(all).toString();
+};
 
 const NEVER_ERASED: ErasureWatch = { erased: () => false };
 
@@ -143,11 +148,11 @@ describe('Google Drive HTTP 401 forced refresh and retry', () => {
 
     // Two concurrent downloads both hit 401 on access-1 (still 60 min before expiry).
     const [one, two] = await Promise.all([
-      dest.download('acc-1', 'file-1'),
-      dest.download('acc-1', 'file-2'),
+      contentOf(dest.read('acc-1', 'file-1', 7, new AbortController().signal)),
+      contentOf(dest.read('acc-1', 'file-2', 7, new AbortController().signal)),
     ]);
-    expect(one?.toString()).toBe('mp4-one');
-    expect(two?.toString()).toBe('mp4-two');
+    expect(one).toBe('mp4-one');
+    expect(two).toBe('mp4-two');
     expect(refreshCalls).toBe(1);
     expect(seenRefreshTokens).toEqual(['refresh-1']);
 
@@ -196,7 +201,7 @@ describe('Google Drive HTTP 401 forced refresh and retry', () => {
     });
 
     await dest.connect('acc-1', 'auth-code', NEVER_ERASED);
-    await expect(dest.download('acc-1', 'file-1')).rejects.toBeInstanceOf(NoDestinationError);
+    await expect(dest.info('acc-1', 'file-1')).rejects.toBeInstanceOf(NoDestinationError);
     expect(await dest.status('acc-1')).toBe('needs_reconnect');
   });
 
@@ -396,24 +401,7 @@ describe('Transient network-error retries on idempotent Drive and AWS calls', ()
   });
 });
 
-describe('Zero-copy streaming Case Bundle ZIP export', () => {
-  it('buildZipParts matches createZip byte-for-byte without copying payload buffers', () => {
-    const pdf = Buffer.from('%PDF-1.4\nsummary');
-    const mp4 = Buffer.from('\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom', 'latin1');
-    const entries = [
-      { name: 'case-summary.pdf', data: pdf, mtime: Date.UTC(2026, 11, 25, 12, 0, 0) },
-      { name: '01-front-door.mp4', data: mp4, mtime: Date.UTC(2026, 11, 25, 12, 1, 0) },
-    ];
-    const { parts, totalBytes } = buildZipParts(entries);
-    const joined = Buffer.concat(parts);
-    const built = createZip(entries);
-    expect(totalBytes).toBe(built.length);
-    expect(joined.equals(built)).toBe(true);
-    // Zero-copy check: the original payload Buffer instances are yielded directly.
-    expect(parts.includes(pdf)).toBe(true);
-    expect(parts.includes(mp4)).toBe(true);
-  });
-
+describe('Streaming Case Bundle ZIP export', () => {
   it('streams export.zip with exact Content-Length and intact ZIP entries', async () => {
     const now = Date.parse('2026-12-25T20:00:00Z');
     const context = setup({ now: () => now - 60_000 });

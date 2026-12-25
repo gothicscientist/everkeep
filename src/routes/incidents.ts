@@ -5,28 +5,29 @@
  * Zero server-side video retention: owner-supplied MP4s upload directly to the
  * customer's Google Drive, and ZIP exports stream MP4s on demand from Drive.
  */
-import { createHash, randomUUID } from 'node:crypto';
-import { Readable } from 'node:stream';
+import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
+import { crc32 } from 'node:zlib';
 import Busboy from 'busboy';
 import express, { type Request, Router } from 'express';
 import type { Coverage } from '../backup/coverage.js';
 import { NoDestinationError } from '../backup/destination.js';
+import { createMemoryBudget } from '../backup/memoryBudget.js';
 import { safeName } from '../backup/naming.js';
 import { DriveError } from '../drive/api.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml } from '../html.js';
+import { bundleVideos } from '../incidents/bundle.js';
 import { layoutLane, type LaneItem, type LaneStatus } from '../incidents/lanes.js';
 import { inspectMp4 } from '../incidents/mp4.js';
 import { renderCaseSummaryPdf } from '../incidents/pdf.js';
 import {
   buildIncidentTimeline,
-  type BundleClipFile,
   endNotKnown,
   exportState,
   notInDrive,
 } from '../incidents/timeline.js';
-import { buildZipParts, type ZipEntry } from '../incidents/zip.js';
+import { streamZip, ZipContentError } from '../incidents/zip.js';
 import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
 import type {
@@ -41,6 +42,8 @@ import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
 import { clipTick, clipType, gapTimes, RING_KEEPS_MS } from './archive.js';
 
 const DEFAULT_MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
+/** For uploads alone, so that they can never hold up the saving of Ring clips. */
+const UPLOAD_MEMORY_BUDGET = 512 * 1024 * 1024;
 const MAX_TITLE_LEN = 120;
 const MAX_NOTE_LEN = 8_000;
 const MAX_CAMERA_NAME_LEN = 80;
@@ -89,10 +92,20 @@ interface ParsedUpload {
   file?: { name: string; data: Buffer };
 }
 
+/** The most video that a request can hold. The form around it makes this a little high. */
+function uploadSize(req: Request, maxFileBytes: number): number {
+  const declared = Number(req.get('content-length'));
+  return Number.isInteger(declared) && declared > 0 ? Math.min(declared, maxFileBytes) : maxFileBytes;
+}
+
 function parseMultipart(req: Request, maxFileBytes: number): Promise<ParsedUpload> {
   const contentType = req.get('content-type') ?? '';
   if (!contentType.toLowerCase().startsWith('multipart/form-data')) {
     return Promise.reject(new UploadError(400, 'Upload failed', 'Use an MP4 file.'));
+  }
+  // It may have waited for its turn, and a request that is gone sends no more events.
+  if (req.destroyed) {
+    return Promise.reject(new UploadError(400, 'Upload failed', 'Upload interrupted.'));
   }
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -105,7 +118,6 @@ function parseMultipart(req: Request, maxFileBytes: number): Promise<ParsedUploa
       if (settled) return;
       settled = true;
       cleanup();
-      chunks.length = 0;
       reject(err);
     };
     const onAbort = () => {
@@ -118,7 +130,6 @@ function parseMultipart(req: Request, maxFileBytes: number): Promise<ParsedUploa
 
     const fields: Record<string, string> = {};
     let file: { name: string; data: Buffer } | undefined;
-    const chunks: Buffer[] = [];
     let fileTooLarge = false;
 
     try {
@@ -141,18 +152,19 @@ function parseMultipart(req: Request, maxFileBytes: number): Promise<ParsedUploa
 
     busboy.on('file', (_fieldName, stream, info) => {
       const filename = info.filename || 'clip.mp4';
+      // Straight to its final place: joining pieces would need the memory of the video twice.
+      const data = Buffer.allocUnsafeSlow(uploadSize(req, maxFileBytes));
+      let received = 0;
       stream.on('data', (chunk: Buffer) => {
-        if (!fileTooLarge) chunks.push(chunk);
+        received += chunk.copy(data, received);
       });
       stream.on('limit', () => {
         fileTooLarge = true;
-        chunks.length = 0;
         stream.resume();
       });
       stream.on('end', () => {
-        if (!fileTooLarge) {
-          file = { name: filename, data: Buffer.concat(chunks) };
-        }
+        // Never past what arrived: the rest of the memory was not cleared.
+        if (!fileTooLarge) file = { name: filename, data: data.subarray(0, received) };
       });
       stream.on('error', () => fail(new UploadError(400, 'Upload failed', 'Upload interrupted.')));
     });
@@ -257,6 +269,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   const { sessions, stores, logger, publicBaseUrl, drive } = deps;
   const pcEnabled = deps.pc ?? false;
   const maxUploadBytes = deps.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
+  const inUploadBudget = createMemoryBudget(UPLOAD_MEMORY_BUDGET);
   const now = deps.now ?? Date.now;
   const router = Router();
   const form = express.urlencoded({ extended: false, limit: '32kb' });
@@ -1006,125 +1019,129 @@ ${deleteSection}
       );
     };
 
-    let parsed: ParsedUpload;
-    try {
-      parsed = await parseMultipart(req, maxUploadBytes);
-    } catch (error) {
-      if (error instanceof UploadError) {
-        refuse(error.status, error.heading, error.message);
-        return;
-      }
-      throw error;
-    }
-
-    if (!parsed.file || parsed.file.data.length === 0) {
-      refuse(400, 'Upload failed', 'Use an MP4 file.');
-      return;
-    }
-    const info = inspectMp4(parsed.file.data);
-    if (!info) {
-      refuse(
-        400,
-        'Upload failed',
-        'We could not read this file as a video. It may be damaged. Use an MP4 file.',
-      );
-      return;
-    }
-
-    const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
-    const date = (parsed.fields.date ?? '').trim();
-    const time = (parsed.fields.time ?? '').trim();
-    const ranges =
-      date && time ? timeRanges({ from: date, fromTime: time, to: date, toTime: time }, timeZone) : undefined;
-    if (!ranges || ranges.length === 0) {
-      refuse(400, 'Check the date and time', 'Enter a valid date and time for this clip.');
-      return;
-    }
-    const eventTime = ranges[0]!.from;
-
-    const cameras = await stores.cameras.list([incident.accountId]);
-    const pickedId = (parsed.fields.deviceId ?? '').trim();
-    const picked = pickedId ? cameras.find((c) => c.deviceId === pickedId) : undefined;
-    if (pickedId && !picked) {
-      refuse(400, 'Camera not found', 'Pick one of your cameras or enter a camera name.');
-      return;
-    }
-    const typedName = cleanCameraName(parsed.fields.cameraName);
-    const cameraName = picked?.name ?? typedName;
-    if (!cameraName) {
-      refuse(400, 'Camera name needed', 'Pick a camera or enter a camera name.');
-      return;
-    }
-
-    if (!drive || !(await drive.ready(incident.accountId))) {
-      refuse(400, 'Google Drive not connected', 'Connect Google Drive before adding a clip.');
-      return;
-    }
-
-    const manualId = randomUUID();
-    const base = safeName(parsed.file.name.replace(/\.mp4$/i, ''), 'clip');
-    const fileName = `${base}.mp4`;
-    const createdAt = now();
-
-    let driveFileId: string;
-    let saved = false;
-    try {
-      await stores.watchErasures(async (watch) => {
-        driveFileId = await drive.save(incident.accountId, {
-          folders: [
-            { key: 'manual:root', name: 'Added clips' },
-            { key: `manual:day:${date}`, name: date },
-          ],
-          name: `${safeName(cameraName, 'Camera')} ${time.replace(':', '-')} ${fileName}`,
-          key: `manual:${manualId}:${info.sha256}`,
-          data: parsed.file!.data,
-        });
-        if (watch.erased(incident.accountId)) {
-          await drive.remove(incident.accountId, driveFileId).catch(() => {});
+    // The body waits in the network until there is memory for it.
+    await inUploadBudget(uploadSize(req, maxUploadBytes), async () => {
+      let parsed: ParsedUpload;
+      try {
+        parsed = await parseMultipart(req, maxUploadBytes);
+      } catch (error) {
+        if (error instanceof UploadError) {
+          refuse(error.status, error.heading, error.message);
           return;
         }
-        saved = await stores.incidents.addManualClip({
-          id: manualId,
-          incidentId: incident.id,
-          accountId: incident.accountId,
-          deviceId: picked?.deviceId,
-          cameraName,
-          eventTime,
-          durationSec: info.durationSec,
-          fileName,
-          bytes: info.bytes,
-          sha256: info.sha256,
-          driveFileId,
-          createdAt,
-        });
-        if (!saved) {
-          await drive.remove(incident.accountId, driveFileId).catch(() => {});
-        }
-      });
-    } catch (error) {
-      if (error instanceof NoDestinationError) {
+        throw error;
+      }
+
+      if (!parsed.file || parsed.file.data.length === 0) {
+        refuse(400, 'Upload failed', 'Use an MP4 file.');
+        return;
+      }
+      const info = inspectMp4(parsed.file.data);
+      if (!info) {
+        refuse(
+          400,
+          'Upload failed',
+          'We could not read this file as a video. It may be damaged. Use an MP4 file.',
+        );
+        return;
+      }
+
+      const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
+      const date = (parsed.fields.date ?? '').trim();
+      const time = (parsed.fields.time ?? '').trim();
+      const ranges =
+        date && time ? timeRanges({ from: date, fromTime: time, to: date, toTime: time }, timeZone) : undefined;
+      if (!ranges || ranges.length === 0) {
+        refuse(400, 'Check the date and time', 'Enter a valid date and time for this clip.');
+        return;
+      }
+      const eventTime = ranges[0]!.from;
+
+      const cameras = await stores.cameras.list([incident.accountId]);
+      const pickedId = (parsed.fields.deviceId ?? '').trim();
+      const picked = pickedId ? cameras.find((c) => c.deviceId === pickedId) : undefined;
+      if (pickedId && !picked) {
+        refuse(400, 'Camera not found', 'Pick one of your cameras or enter a camera name.');
+        return;
+      }
+      const typedName = cleanCameraName(parsed.fields.cameraName);
+      const cameraName = picked?.name ?? typedName;
+      if (!cameraName) {
+        refuse(400, 'Camera name needed', 'Pick a camera or enter a camera name.');
+        return;
+      }
+
+      if (!drive || !(await drive.ready(incident.accountId))) {
         refuse(400, 'Google Drive not connected', 'Connect Google Drive before adding a clip.');
         return;
       }
-      if (error instanceof DriveError) {
-        logger.error('manual clip upload failed', {
-          accountId: incident.accountId,
-          status: error.httpStatus,
+
+      const manualId = randomUUID();
+      const base = safeName(parsed.file.name.replace(/\.mp4$/i, ''), 'clip');
+      const fileName = `${base}.mp4`;
+      const createdAt = now();
+
+      let driveFileId: string;
+      let saved = false;
+      try {
+        await stores.watchErasures(async (watch) => {
+          driveFileId = await drive.save(incident.accountId, {
+            folders: [
+              { key: 'manual:root', name: 'Added clips' },
+              { key: `manual:day:${date}`, name: date },
+            ],
+            name: `${safeName(cameraName, 'Camera')} ${time.replace(':', '-')} ${fileName}`,
+            key: `manual:${manualId}:${info.sha256}`,
+            data: parsed.file!.data,
+          });
+          if (watch.erased(incident.accountId)) {
+            await drive.remove(incident.accountId, driveFileId).catch(() => {});
+            return;
+          }
+          saved = await stores.incidents.addManualClip({
+            id: manualId,
+            incidentId: incident.id,
+            accountId: incident.accountId,
+            deviceId: picked?.deviceId,
+            cameraName,
+            eventTime,
+            durationSec: info.durationSec,
+            fileName,
+            bytes: info.bytes,
+            sha256: info.sha256,
+            crc32: crc32(parsed.file!.data),
+            driveFileId,
+            createdAt,
+          });
+          if (!saved) {
+            await drive.remove(incident.accountId, driveFileId).catch(() => {});
+          }
         });
-        const msg = error.storageFull
-          ? 'Google Drive is full. Free up space and try again.'
-          : 'Google Drive could not save that file right now. Try again in a moment.';
-        refuse(502, 'Upload failed', msg);
+      } catch (error) {
+        if (error instanceof NoDestinationError) {
+          refuse(400, 'Google Drive not connected', 'Connect Google Drive before adding a clip.');
+          return;
+        }
+        if (error instanceof DriveError) {
+          logger.error('manual clip upload failed', {
+            accountId: incident.accountId,
+            status: error.httpStatus,
+          });
+          const msg = error.storageFull
+            ? 'Google Drive is full. Free up space and try again.'
+            : 'Google Drive could not save that file right now. Try again in a moment.';
+          refuse(502, 'Upload failed', msg);
+          return;
+        }
+        throw error;
+      }
+
+      if (!saved) {
+        send(res, 404, 'Incident not found', '<p><a href="/incidents">Back to incidents</a></p>');
         return;
       }
-      throw error;
-    }
-
-    if (!saved) {
-      send(res, 404, 'Incident not found', '<p><a href="/incidents">Back to incidents</a></p>');
-      return;
-    }
-    res.redirect(303, `/incidents/${encodeURIComponent(incident.id)}`);
+      res.redirect(303, `/incidents/${encodeURIComponent(incident.id)}`);
+    });
   });
 
   router.get('/incidents/:id/summary.pdf', async (req, res) => {
@@ -1154,6 +1171,8 @@ ${deleteSection}
   });
 
   router.get('/incidents/:id/export.zip', async (req, res) => {
+    const gone = new AbortController();
+    res.on('close', () => gone.abort());
     const user = await signedIn(req);
     if (!user) {
       send(res, 401, 'Not signed in', SIGN_IN);
@@ -1167,80 +1186,62 @@ ${deleteSection}
     const { incident } = found;
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
     const timeline = await buildIncidentTimeline(stores, incident, timeZone, now(), deps.coverage);
-    const videoEntries: ZipEntry[] = [];
     const driveReady = drive ? await drive.ready(incident.accountId) : false;
 
-    async function fetchForBundle(file: BundleClipFile, fallbackTime: number) {
-      if (!file.driveFileId) return; // only on a PC or NAS: the note is already on the file
-      if (!drive || !driveReady) {
-        file.exportNote = 'Google Drive not connected at export time';
-        return;
-      }
-      try {
-        const data = await drive.download(incident.accountId, file.driveFileId);
-        if (!data) {
-          file.exportNote = 'File missing from Google Drive at export time';
-          return;
-        }
-        const actualHash = createHash('sha256').update(data).digest('hex');
-        if (file.sha256 && actualHash !== file.sha256) {
-          file.exportNote = 'Warning: Google Drive copy no longer matches save-time SHA-256';
-        }
-        if (file.bytes === undefined) file.bytes = data.length;
-        videoEntries.push({
-          name: file.bundleName,
-          data,
-          mtime: file.savedAt ?? fallbackTime,
-        });
-      } catch (error) {
-        if (error instanceof NoDestinationError || error instanceof DriveError) {
-          file.exportNote = 'Google Drive unavailable at export time';
-          logger.error('case export download failed', {
-            accountId: incident.accountId,
-            error: error.name,
-          });
-          return;
-        }
-        throw error;
-      }
-    }
-
     let savedVideos = timeline.manualClips.length;
-    for (const item of timeline.ringClips) {
+    for (const { clip, files } of timeline.ringClips) {
       // A saved clip is at least one video, also when Everkeep has no file on record for it.
-      savedVideos += item.clip.status === 'saved' ? Math.max(1, item.files.length) : item.files.length;
-      for (const file of item.files) {
-        await fetchForBundle(file, item.eventTime);
-      }
+      savedVideos += clip.status === 'saved' ? Math.max(1, files.length) : files.length;
     }
-    for (const item of timeline.manualClips) {
-      await fetchForBundle(item.file, item.eventTime);
-    }
-    const included = videoEntries.length;
-    const leftOut = savedVideos - included;
-    timeline.zipVideos = { included, leftOut };
-
-    const pdf = await renderCaseSummaryPdf(timeline);
-    const { parts, totalBytes } = buildZipParts([
-      { name: 'case-summary.pdf', data: pdf, mtime: timeline.preparedAt },
-      ...videoEntries,
-    ]);
-    videoEntries.length = 0;
-    const filename = headerFilename(incident.title, '-bundle.zip');
-    res.status(200).set({
-      'Content-Type': 'application/zip',
-      'Content-Length': String(totalBytes),
-      'Content-Disposition': `attachment; filename="${filename}"`,
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      // app.js tells the customer when the ZIP does not hold every saved video.
-      'Everkeep-Videos-Included': String(included),
-      'Everkeep-Videos-Left-Out': String(leftOut),
-    });
     try {
-      await pipeline(Readable.from(parts), res);
-    } catch {
-      logger.info('case export interrupted', { accountId: incident.accountId });
+      const videos = await bundleVideos(
+        [
+          ...timeline.ringClips.flatMap(({ files, eventTime }) =>
+            files.map((file) => ({ file, mtime: eventTime })),
+          ),
+          ...timeline.manualClips.map(({ file, eventTime }) => ({ file, mtime: eventTime })),
+        ],
+        {
+          drive: driveReady ? drive : undefined,
+          accountId: incident.accountId,
+          stop: gone.signal,
+          logger,
+        },
+      );
+      const included = videos.length;
+      const leftOut = savedVideos - included;
+      timeline.zipVideos = { included, leftOut };
+
+      const pdf = await renderCaseSummaryPdf(timeline);
+      const zip = streamZip([
+        {
+          name: 'case-summary.pdf',
+          bytes: pdf.length,
+          crc32: crc32(pdf),
+          mtime: timeline.preparedAt,
+          content: () => [pdf],
+        },
+        ...videos,
+      ]);
+      res.status(200).set({
+        'Content-Type': 'application/zip',
+        'Content-Length': String(zip.totalBytes),
+        'Content-Disposition': `attachment; filename="${headerFilename(incident.title, '-bundle.zip')}"`,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        // app.js tells the customer when the ZIP does not hold every saved video.
+        'Everkeep-Videos-Included': String(included),
+        'Everkeep-Videos-Left-Out': String(leftOut),
+      });
+      // A failure cuts the connection, so the browser reports it instead of keeping a broken ZIP.
+      await pipeline(zip.pieces, res);
+    } catch (error) {
+      if (!gone.signal.aborted && !res.headersSent) throw error;
+      if (error instanceof DriveError || error instanceof ZipContentError) {
+        logger.error('case export failed', { accountId: incident.accountId, error: error.name });
+      } else {
+        logger.info('case export interrupted', { accountId: incident.accountId });
+      }
     }
   });
 

@@ -54,37 +54,53 @@ function dosDateTime(epochMs: number): { time: number; date: number } {
   return { time, date };
 }
 
-const MAX_ZIP_ENTRIES = 0xffff;
-const MAX_ZIP_UINT32 = 0xffffffff;
+/** What the headers of one file say. */
+export interface ZipFileInfo {
+  name: string;
+  bytes: number;
+  crc32: number;
+  mtime?: number;
+}
 
-export interface ZipParts {
-  /** Ordered headers, file payloads (zero-copy references), central directory, and EOCD. */
-  parts: Buffer[];
+/** A file whose content is read only when its turn in the ZIP comes. */
+export interface ZipSource extends ZipFileInfo {
+  content: () => Iterable<Uint8Array> | AsyncIterable<Uint8Array>;
+}
+
+/** The content was not what the headers, already sent, had promised. */
+export class ZipContentError extends Error {
+  constructor(name: string) {
+    super(`The content of ${name} is not what its ZIP header says`);
+    this.name = 'ZipContentError';
+  }
+}
+
+const UINT16 = 0xffff;
+const UINT32 = 0xffffffff;
+/** The first header of a file has room for a size below 4 GiB. */
+export const MAX_ZIP_FILE_BYTES = UINT32 - 1;
+
+interface ZipLayout {
+  /** One for each file: the header right before its content. */
+  headers: Buffer[];
+  /** The list of files that ends the ZIP. */
+  end: Buffer;
   totalBytes: number;
 }
 
 /**
- * Builds standard UTF-8 ZIP archive parts (STORE method, CRC-32 verified) without
- * copying every entry payload into a second contiguous buffer.
+ * Everything in a UTF-8 ZIP except the content of the files (STORE method). Past 4 GiB or
+ * 65,534 files the list at the end uses ZIP64, which Windows, macOS and Linux all open.
  */
-export function buildZipParts(entries: ZipEntry[]): ZipParts {
-  if (entries.length > MAX_ZIP_ENTRIES) {
-    throw new Error(`ZIP archive exceeds ${MAX_ZIP_ENTRIES} entries`);
-  }
-  const parts: Buffer[] = [];
-  const centralParts: Buffer[] = [];
+export function layOut(files: ZipFileInfo[]): ZipLayout {
+  const headers: Buffer[] = [];
+  const list: Buffer[] = [];
   let offset = 0;
-  let centralSize = 0;
 
-  for (const entry of entries) {
-    const nameBytes = Buffer.from(entry.name, 'utf8');
-    const data = entry.data;
-    const crc = crc32(data) >>> 0;
-    const { time, date } = dosDateTime(entry.mtime ?? Date.now());
-    const size = data.length;
-    if (size > MAX_ZIP_UINT32 || offset > MAX_ZIP_UINT32) {
-      throw new Error('ZIP archive exceeds 4 GiB limit');
-    }
+  for (const file of files) {
+    const nameBytes = Buffer.from(file.name, 'utf8');
+    const { time, date } = dosDateTime(file.mtime ?? Date.now());
+    if (file.bytes > MAX_ZIP_FILE_BYTES) throw new Error('A file in a ZIP must be smaller than 4 GiB');
 
     const local = Buffer.alloc(30 + nameBytes.length);
     local.writeUInt32LE(0x04034b50, 0); // local file header signature
@@ -93,60 +109,121 @@ export function buildZipParts(entries: ZipEntry[]): ZipParts {
     local.writeUInt16LE(0, 8); // compression method: STORE
     local.writeUInt16LE(time, 10);
     local.writeUInt16LE(date, 12);
-    local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(size, 18);
-    local.writeUInt32LE(size, 22);
+    local.writeUInt32LE(file.crc32, 14);
+    local.writeUInt32LE(file.bytes, 18);
+    local.writeUInt32LE(file.bytes, 22);
     local.writeUInt16LE(nameBytes.length, 26);
     local.writeUInt16LE(0, 28); // extra field length
     nameBytes.copy(local, 30);
 
-    const central = Buffer.alloc(46 + nameBytes.length);
+    const far = offset >= UINT32;
+    const version = far ? 45 : 20;
+    const central = Buffer.alloc(46 + nameBytes.length + (far ? 12 : 0));
     central.writeUInt32LE(0x02014b50, 0); // central file header signature
-    central.writeUInt16LE((3 << 8) | 20, 4); // made by Unix, so that the rights below count
-    central.writeUInt16LE(20, 6); // version needed
+    central.writeUInt16LE((3 << 8) | version, 4); // made by Unix, so that the rights below count
+    central.writeUInt16LE(version, 6); // version needed
     central.writeUInt16LE(0x0800, 8); // UTF-8 flag
     central.writeUInt16LE(0, 10); // STORE
     central.writeUInt16LE(time, 12);
     central.writeUInt16LE(date, 14);
-    central.writeUInt32LE(crc, 16);
-    central.writeUInt32LE(size, 20);
-    central.writeUInt32LE(size, 24);
+    central.writeUInt32LE(file.crc32, 16);
+    central.writeUInt32LE(file.bytes, 20);
+    central.writeUInt32LE(file.bytes, 24);
     central.writeUInt16LE(nameBytes.length, 28);
-    central.writeUInt16LE(0, 30); // extra
+    central.writeUInt16LE(far ? 12 : 0, 30); // extra
     central.writeUInt16LE(0, 32); // comment
     central.writeUInt16LE(0, 34); // disk number
     central.writeUInt16LE(0, 36); // internal attrs
     // Without rights, Linux unpacks a folder that nobody but root can open.
-    const attributes = entry.name.endsWith('/') ? (0o040755 << 16) | 0x10 : 0o100644 << 16;
+    const attributes = file.name.endsWith('/') ? (0o040755 << 16) | 0x10 : 0o100644 << 16;
     central.writeUInt32LE(attributes >>> 0, 38); // external attrs
-    central.writeUInt32LE(offset, 42); // relative offset of local header
+    central.writeUInt32LE(far ? UINT32 : offset, 42); // relative offset of local header
     nameBytes.copy(central, 46);
+    if (far) {
+      const extra = 46 + nameBytes.length;
+      central.writeUInt16LE(0x0001, extra); // ZIP64
+      central.writeUInt16LE(8, extra + 2);
+      central.writeBigUInt64LE(BigInt(offset), extra + 4);
+    }
 
-    parts.push(local, data);
-    centralParts.push(central);
-    offset += local.length + data.length;
-    centralSize += central.length;
+    headers.push(local);
+    list.push(central);
+    offset += local.length + file.bytes;
   }
 
-  if (offset > MAX_ZIP_UINT32 || centralSize > MAX_ZIP_UINT32) {
-    throw new Error('ZIP archive exceeds 4 GiB limit');
+  const listBytes = list.reduce((sum, part) => sum + part.length, 0);
+  if (files.length >= UINT16 || offset >= UINT32 || listBytes >= UINT32) {
+    const zip64 = Buffer.alloc(56 + 20);
+    zip64.writeUInt32LE(0x06064b50, 0); // ZIP64 end of central directory signature
+    zip64.writeBigUInt64LE(44n, 4); // bytes that follow in this record
+    zip64.writeUInt16LE((3 << 8) | 45, 12);
+    zip64.writeUInt16LE(45, 14);
+    zip64.writeUInt32LE(0, 16); // disk number
+    zip64.writeUInt32LE(0, 20); // central dir disk
+    zip64.writeBigUInt64LE(BigInt(files.length), 24);
+    zip64.writeBigUInt64LE(BigInt(files.length), 32);
+    zip64.writeBigUInt64LE(BigInt(listBytes), 40);
+    zip64.writeBigUInt64LE(BigInt(offset), 48);
+    zip64.writeUInt32LE(0x07064b50, 56); // where to find the record above
+    zip64.writeUInt32LE(0, 60);
+    zip64.writeBigUInt64LE(BigInt(offset + listBytes), 64);
+    zip64.writeUInt32LE(1, 72); // number of disks
+    list.push(zip64);
   }
   const eocd = Buffer.alloc(22);
   eocd.writeUInt32LE(0x06054b50, 0); // end of central directory signature
   eocd.writeUInt16LE(0, 4); // disk number
   eocd.writeUInt16LE(0, 6); // central dir disk
-  eocd.writeUInt16LE(entries.length, 8);
-  eocd.writeUInt16LE(entries.length, 10);
-  eocd.writeUInt32LE(centralSize, 12);
-  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(Math.min(files.length, UINT16), 8);
+  eocd.writeUInt16LE(Math.min(files.length, UINT16), 10);
+  eocd.writeUInt32LE(Math.min(listBytes, UINT32), 12);
+  eocd.writeUInt32LE(Math.min(offset, UINT32), 16);
   eocd.writeUInt16LE(0, 20); // comment length
+  list.push(eocd);
 
-  parts.push(...centralParts, eocd);
-  return { parts, totalBytes: offset + centralSize + eocd.length };
+  const end = Buffer.concat(list);
+  return { headers, end, totalBytes: offset + end.length };
 }
 
-/** Builds a standard UTF-8 ZIP buffer (STORE method, CRC-32 verified). */
+/**
+ * A ZIP whose exact size is known before any content is read. Content is passed on piece by
+ * piece, and checked on the way: it throws instead of finishing a ZIP with a damaged file.
+ */
+export function streamZip(files: ZipSource[]): {
+  totalBytes: number;
+  pieces: AsyncGenerator<Uint8Array, void>;
+} {
+  const { headers, end, totalBytes } = layOut(files);
+  async function* pieces() {
+    for (const [index, file] of files.entries()) {
+      yield headers[index]!;
+      let bytes = 0;
+      let crc = 0;
+      for await (const piece of file.content()) {
+        bytes += piece.byteLength;
+        crc = crc32(piece, crc);
+        if (bytes > file.bytes) throw new ZipContentError(file.name);
+        yield piece;
+      }
+      if (bytes !== file.bytes || crc !== file.crc32) throw new ZipContentError(file.name);
+    }
+    yield end;
+  }
+  return { totalBytes, pieces: pieces() };
+}
+
+/** A whole ZIP in memory, for small content. */
 export function createZip(entries: ZipEntry[]): Buffer {
-  const { parts, totalBytes } = buildZipParts(entries);
-  return Buffer.concat(parts, totalBytes);
+  const { headers, end, totalBytes } = layOut(
+    entries.map(({ name, data, mtime }) => ({
+      name,
+      bytes: data.length,
+      crc32: crc32(data),
+      mtime,
+    })),
+  );
+  return Buffer.concat(
+    [...entries.flatMap(({ data }, index) => [headers[index]!, data]), end],
+    totalBytes,
+  );
 }
