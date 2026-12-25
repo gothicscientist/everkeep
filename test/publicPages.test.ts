@@ -84,6 +84,7 @@ describe('public pages', () => {
         'Google API Services User Data Policy</a>, including the Limited Use requirements.',
     );
     expect(privacy).toContain('deleted within 14 days');
+    expect(privacy).toContain('once when your first clip is saved');
     expect(privacy).toContain('in business since 2026');
     expect(privacy).toContain('<a href="mailto:privacy@everkeep.test">privacy@<wbr>everkeep.test</a>');
 

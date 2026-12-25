@@ -153,6 +153,183 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect(mail.sent).toHaveLength(0);
   });
 
+  describe('first clip saved', () => {
+    const DAY = 86_400_000;
+
+    /** A paying customer with Google Drive connected and one camera, Front Door. */
+    async function customer(accountId = 'acct-first') {
+      const mail = createMemoryMail();
+      const time = { now: Date.now() + 60_000 };
+      const ctx = setup({ emailTransport: mail.transport, now: () => time.now });
+      const { stores } = ctx;
+      async function addAccount(id: string, code?: string) {
+        await link(ctx, { accountId: id, email: 'first@example.com' }, code);
+        await stores.billing.put({
+          accountId: id,
+          coverage: [{ deviceIds: ['cam-1'], locationIds: [], expiresAt: time.now + 60 * DAY }],
+          updatedAt: time.now,
+        });
+        await stores.drive.put({
+          accountId: id,
+          sealedTokens: 'sealed',
+          status: 'active',
+          connectedAt: time.now,
+        });
+        await stores.cameras.put({
+          accountId: id,
+          deviceId: 'cam-1',
+          name: 'Front Door',
+          isCamera: true,
+          encrypted: false,
+          checkedAt: time.now,
+        });
+      }
+      await addAccount(accountId);
+      const user = (await stores.users.findByEmail('first@example.com'))!;
+      await stores.users.setTimeZone(user.id, 'America/New_York');
+      // Off, so that a test run at the end of a month does not get the summary too.
+      await stores.alerts.setPrefs(user.id, { monthlyDigest: false }, time.now);
+
+      /** Saved in Google Drive, or only on a computer. */
+      const save = (id: string, { inDrive = true, account = accountId } = {}) =>
+        stores.clips.add({
+          id,
+          accountId: account,
+          deviceId: 'cam-1',
+          kind: 'motion',
+          eventTime: time.now,
+          createdAt: time.now,
+          status: 'saved',
+          attempts: 0,
+          ...(inDrive && {
+            saved: {
+              start: time.now,
+              end: time.now + 30_000,
+              prerollOffset: null,
+              fileIds: [`file-${id}`],
+              files: [
+                { id: `file-${id}`, name: `${id}.mp4`, bytes: 1, sha256: 'a', savedAt: time.now },
+              ],
+            },
+          }),
+        });
+      const camera = (state: 'online' | 'offline') =>
+        stores.cameras.observe({ accountId, deviceId: 'cam-1', at: time.now, state, source: 'event' });
+      const run = async () => {
+        const before = mail.sent.length;
+        await ctx.alerts.runDue();
+        return mail.sent.slice(before).map((email) => email.subject);
+      };
+      return { ...ctx, mail, time, user, addAccount, save, camera, run };
+    }
+
+    const FIRST = 'Your first clip is saved';
+
+    it('is sent once ever, for a copy in Google Drive, and stops with all emails', async () => {
+      const c = await customer();
+      expect(await c.run()).toEqual([]);
+      await c.save('on-pc', { inDrive: false });
+      expect(await c.run()).toEqual([]);
+
+      c.time.now += 60_000;
+      const savedAt = c.time.now;
+      await c.save('in-drive');
+      expect(await c.run()).toEqual([FIRST]);
+      const [email] = c.mail.sent;
+      const local = (options: Intl.DateTimeFormatOptions) =>
+        new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', ...options }).format(savedAt);
+      expect(email!.to).toBe('first@example.com');
+      expect(email!.text).toContain(
+        `Front Door, ${local({ dateStyle: 'medium' })}, ${local({ timeStyle: 'short' })}`,
+      );
+
+      // Not for later clips, and not for a second Ring account of the same customer.
+      c.time.now += 2 * DAY;
+      await c.save('later');
+      await c.addAccount('acct-second', 'code-2');
+      await c.save('second', { account: 'acct-second' });
+      expect(await c.run()).toEqual([]);
+
+      const stop = /<(.+)>/.exec(email!.headers!['List-Unsubscribe']!)![1]!;
+      await request(c.app)
+        .post(stop.replace(ORIGIN, ''))
+        .type('form')
+        .send({ 'List-Unsubscribe': 'One-Click' })
+        .expect(200);
+      expect(await c.stores.alerts.getPrefs(c.user.id)).toEqual({
+        savingStopped: false,
+        cameraOffline: false,
+        monthlyDigest: false,
+      });
+    });
+
+    it('is not sent when every email is off, and is sent when one is on', async () => {
+      const c = await customer();
+      const off = { savingStopped: false, cameraOffline: false, monthlyDigest: false };
+      await c.stores.alerts.setPrefs(c.user.id, off, c.time.now);
+      await c.save('clip');
+      expect(await c.run()).toEqual([]);
+      await c.stores.alerts.setPrefs(c.user.id, { monthlyDigest: true }, c.time.now);
+      expect(await c.run()).toEqual([FIRST]);
+    });
+
+    it('is not sent when saving has stopped, or when the first clip is old news', async () => {
+      const ended = await customer();
+      await ended.save('clip');
+      await ended.stores.billing.put({
+        accountId: 'acct-first',
+        coverage: [{ deviceIds: ['cam-1'], locationIds: [], expiresAt: ended.time.now - 1 }],
+        updatedAt: ended.time.now,
+      });
+      expect(await ended.run()).toEqual([]);
+
+      const signedOut = await customer();
+      await signedOut.save('clip');
+      const drive = (await signedOut.stores.drive.get('acct-first'))!;
+      await signedOut.stores.drive.put({ ...drive, status: 'needs_reconnect' });
+      expect(await signedOut.run()).toEqual(['Everkeep: Reconnect Google Drive to keep saving clips']);
+
+      const old = await customer();
+      await old.save('clip');
+      old.time.now += 3 * DAY + 1;
+      await old.save('new');
+      expect(await old.run()).toEqual([]);
+    });
+
+    it('waits a day after an offline alert', async () => {
+      const c = await customer();
+      await c.camera('online');
+      c.time.now += 60_000;
+      await c.camera('offline');
+      c.time.now += 20 * 60_000;
+      await c.save('clip');
+      expect(await c.run()).toEqual(['Front Door is offline']);
+      c.time.now += DAY - 1;
+      expect(await c.run()).toEqual([]);
+      c.time.now += 1;
+      expect(await c.run()).toEqual([FIRST]);
+    });
+
+    it('holds an offline alert and the monthly summary back for a day', async () => {
+      const c = await customer();
+      await c.stores.alerts.setPrefs(c.user.id, { monthlyDigest: true }, c.time.now);
+      await c.camera('online');
+      // The last evening of a month, so the summary is due the next morning.
+      const today = new Date(c.time.now);
+      c.time.now = Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1, 2);
+      await c.save('clip');
+      expect(await c.run()).toEqual([FIRST]);
+      await c.camera('offline');
+      c.time.now += DAY - 1;
+      expect(await c.run()).toEqual([]);
+      c.time.now += 1;
+      const sent = await c.run();
+      expect(sent).toHaveLength(2);
+      expect(sent[0]).toBe('Front Door is offline');
+      expect(sent[1]).toMatch(/^1 clip saved in /);
+    });
+  });
+
   it('waits 15 minutes before alerting offline cameras, coalesces drops, and sends one recovery email', async () => {
     let clock = Date.parse('2026-12-25T18:00:00Z');
     const mail = createMemoryMail();

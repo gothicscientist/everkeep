@@ -76,7 +76,7 @@ export function publicPages(pc: boolean): PublicPage[] {
             'Transfer new motion and doorbell clips to ' + where + ' as plain MP4 files.',
             'Show your searchable clip index, camera online/offline gaps, and subscription status. The small pictures next to your clips come from Ring when you open the page; our servers do not store them.',
             'Group clips into incidents and generate downloadable case exports and clear summaries when you ask.',
-            'Send sign-in codes, and the emails you can turn off in Settings: when saving stops, when a camera goes offline or comes back, and a monthly summary.',
+            'Send sign-in codes, and the emails you can turn off in Settings: once when your first clip is saved, when saving stops, when a camera goes offline or comes back, and a monthly summary.',
             'Protect accounts against unauthorized access, troubleshoot issues you report, and meet legal obligations.',
           ]],
           ['p', '**What we never do:** we do not sell your personal information, use your Ring or Google data for advertising or marketing profiles, train AI or machine-learning models on your footage or notes, collect biometric identifiers (such as facial geometry or voiceprints), or share clips with law enforcement on your behalf. Only you decide whether to download and share a file.'],
