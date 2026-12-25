@@ -1,6 +1,6 @@
 # Design Board: Everkeep MVP and Pricing (v1)
 
-- **Status:** Ready to merge. Product and billing locked by the Founder. Price locked by the Founder at $2.99 per camera per month. Screens are in [Board 002](002-visual-design-board-v2.md)
+- **Status:** Ready to merge. Product and billing locked by the Founder. Price locked by the Founder at $2.99 per camera per month. Screens are in [Board 002](002-visual-design-board-pine-v3.md)
 - **Owner:** Product, Pricing & Design Lead
 - **Target Milestone:** Certification as soon as the build passes preflight. Ring's own deadlines: submission recommended by February 15, certified and live by March 1, 2027
 - **Last Updated:** 2026-12-25
