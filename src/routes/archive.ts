@@ -14,6 +14,7 @@ import type {
   ArchiveQuery,
   CameraRecord,
   ClipRecord,
+  IncidentRecord,
   NotSavedReason,
   OfflineGap,
   Stores,
@@ -40,8 +41,11 @@ export interface ArchiveRouterDeps {
 
 /** Ring keeps videos for at most this long. */
 export const RING_KEEPS_MS = 180 * 24 * 60 * 60_000;
-const DAY_MS = 24 * 60 * 60_000;
+const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
 const PAGE_SIZE = 50;
+/** The newest incidents that a clip can be added to right here. The rest are one tap away. */
+const INCIDENTS_OFFERED = 3;
 
 const TYPES = {
   motion: 'Motion',
@@ -94,6 +98,14 @@ export function clipStatus(clip: ClipRecord, onPc: boolean): string {
   return `Not saved${clip.reason ? `: ${NOT_SAVED[clip.reason]}` : ''}`;
 }
 
+/** Such as "42s" or "1m 35s". Empty when there is no video, or its length is not known. */
+function clipLength(clip: ClipRecord): string {
+  const video = clip.status === 'not_saved' ? undefined : (clip.saved ?? clip.recording);
+  const seconds = video ? Math.round((video.end - video.start) / 1000) : 0;
+  if (!(seconds > 0)) return '';
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
 /** Waiting is not a failure: only a clip that was not saved gets the red mark. */
 export function clipTick(status: ClipRecord['status']): string {
   const [cls, mark] =
@@ -130,6 +142,11 @@ const cursorText = ({ time, id }: ArchiveCursor) => `${time}_${id}`;
 function parseCursor(value: string): ArchiveCursor | undefined {
   const [, time, id] = /^(\d{1,15})_(.+)$/.exec(value) ?? [];
   return time && id ? { time: Number(time), id } : undefined;
+}
+
+/** An incident that a clip can be added to, and the clips it has already. */
+interface OpenIncident extends IncidentRecord {
+  clipIds: Set<string>;
 }
 
 interface Search {
@@ -195,12 +212,47 @@ export function archiveRouter(deps: ArchiveRouterDeps): Router {
   /** Shares simultaneous in-flight picture fetches without caching any image after it finishes. */
   const inFlightPictures = new Map<string, Promise<Buffer | undefined>>();
 
+  const searchUrl = (params: Record<string, string>) => {
+    const text = new URLSearchParams(params).toString();
+    return escapeHtml(text ? `/clips?${text}` : '/clips');
+  };
+
+  /** What the list is limited to, in words, each with a link that takes it away. */
+  function chips(params: Record<string, string>, cameras: CameraRecord[]): string {
+    const { camera, type, show, from, fromTime, to, toTime, view } = params;
+    // Already the customer's own date and time, so no time zone changes it.
+    const day = (date: string, time?: string) => {
+      const at = dateAndTime(Date.parse(`${date}T${time ?? '00:00'}Z`), 'UTC');
+      return time ? `${at.date}, ${at.time}` : at.date;
+    };
+    const active: [string, string[]][] = [];
+    if (view) active.push(['Past 180 days', ['view']]);
+    if (camera) {
+      active.push([cameras.find(({ deviceId }) => deviceId === camera)?.name ?? 'Camera', ['camera']]);
+    }
+    if (type && isKey(TYPES, type)) active.push([TYPES[type], ['type']]);
+    if (show && isKey(SHOWS, show)) active.push([SHOWS[show], ['show']]);
+    if (from) active.push([`From ${day(from, fromTime)}`, ['from', 'fromTime']]);
+    if (to) active.push([`To ${day(to, toTime)}`, ['to', 'toTime']]);
+    if (active.length === 0) return '';
+    const links = active.map(([label, names]) => {
+      const rest = Object.entries(params).filter(
+        ([name]) => name !== 'after' && !names.includes(name),
+      );
+      return `<li><a class="clip-chip" href="${searchUrl(Object.fromEntries(rest))}"><span class="sr-only">Remove filter: </span><span>${escapeHtml(label)}</span><span class="x" aria-hidden="true">×</span></a></li>`;
+    });
+    if (active.length > 1) links.push('<li><a class="clip-clear" href="/clips">Clear all</a></li>');
+    return `<ul class="clip-filters" aria-label="Active filters">${links.join('')}</ul>`;
+  }
+
   function filters(params: Record<string, string>, cameras: CameraRecord[], older: boolean) {
     const shows = Object.entries(SHOWS).filter(([value]) => value !== 'pc' || deps.pc);
-    // Closed until it is needed, so the newest clip is on the first screen.
-    return `<details class="panel search"${Object.keys(params).some((name) => name !== 'view' && name !== 'after') ? ' open' : ''}>
-<summary>Search clips</summary>
-<form class="filter-bar" method="get" action="/clips">
+    const active = chips(params, cameras);
+    // Closed, so the newest clip is on the first screen. The chips say what is active.
+    return `<div class="stack-sm">
+<details class="panel search clip-search">
+<summary>${active ? 'Change search' : 'Search clips'}</summary>
+<form method="get" action="/clips">
 ${older ? '<input type="hidden" name="view" value="older">' : ''}
 ${select(
   'camera',
@@ -215,9 +267,11 @@ ${input('from', 'From', 'date', params.from)}
 ${input('fromTime', 'From time', 'time', params.fromTime)}
 ${input('to', 'To', 'date', params.to)}
 ${input('toTime', 'To time', 'time', params.toTime)}
-<div class="row"><button class="btn sm" type="submit"><span>Search</span></button> <a class="btn soft sm" href="/clips"><span>Clear</span></a></div>
+<button class="btn" type="submit"><span>Search</span></button>
 </form>
-</details>`;
+</details>
+${active}
+</div>`;
   }
 
   /** The picture comes from Ring when the page is opened. We never keep one. */
@@ -263,23 +317,58 @@ ${input('toTime', 'To time', 'time', params.toTime)}
     return `<aside class="notice warn">${lines.join('')}<p>${lines.length === 1 ? 'It records nothing until it is back. Check its' : 'They record nothing until they are back. Check their'} power and Wi-Fi.</p></aside>`;
   }
 
-  function line(item: ArchiveItem, cameras: Map<string, CameraRecord>, timeZone: string): string {
+  /** Adds a saved clip to a case without leaving the list to look for it again. */
+  function addToIncident(clip: ClipRecord, incidents: OpenIncident[], more: boolean, what: string) {
+    const own = incidents.filter(({ accountId }) => accountId === clip.accountId);
+    const url = (incident: OpenIncident) => `/incidents/${encodeURIComponent(incident.id)}`;
+    const inside = own
+      .filter(({ clipIds }) => clipIds.has(clip.id))
+      .map((incident) => `<a href="${url(incident)}">In ${escapeHtml(incident.title)}</a>`);
+    const open = own
+      .filter(({ clipIds }) => !clipIds.has(clip.id))
+      .map(
+        (incident) =>
+          `<button type="submit" formaction="/api${url(incident)}/clips">${escapeHtml(incident.title)}</button>`,
+      );
+    if (open.length === 0) return inside.join('');
+    return `${inside.join('')}<details class="clip-add"><summary>Add to incident<span class="sr-only">: ${what}</span></summary><form method="post"><input type="hidden" name="clipId" value="${escapeHtml(clip.id)}">${open.join('')}${more ? '<a href="/incidents">All incidents</a>' : ''}</form></details>`;
+  }
+
+  function line(
+    item: ArchiveItem,
+    cameras: Map<string, CameraRecord>,
+    timeZone: string,
+    incidents: OpenIncident[],
+    moreIncidents: boolean,
+  ): string {
     const deviceId = (item.clip ?? item.gap).deviceId;
     const camera = cameras.get(deviceId);
     const name = escapeHtml(camera?.name ?? item.clip?.deviceName ?? 'Camera');
     if (item.gap) {
-      return `<li class="clip-row"><span class="thumb off"></span><div class="grow">${name} offline ${gapTimes(item.gap, timeZone)}</div></li>`;
+      const times = gapTimes(item.gap, timeZone).replace(/ (?=[AP]M)/g, '&nbsp;');
+      return `<li class="clip-row"><span class="thumb off"><span class="tick gap" aria-hidden="true">!</span></span><div class="clip-body"><p class="clip-top"><strong class="bad">Offline</strong> ${times}</p><p class="clip-where">${name}</p></div></li>`;
     }
     const { clip } = item;
+    const { time } = dateAndTime(item.time, timeZone);
     const module = camera?.components?.find(({ id }) => id === clip.componentId)?.name;
+    const where = `${name}${module ? ` (${escapeHtml(module)})` : ''}`;
+    const length = clipLength(clip);
     const files = clip.saved?.fileIds ?? [];
     const links = files.map((id, index) => {
-      const part = files.length > 1 ? ` part ${index + 1}` : '';
-      return ` <a href="${driveUrl(id)}">Open${part} in Google Drive</a>`;
+      // Two long links would not fit on a phone, and the line above says where the parts are.
+      const label =
+        files.length > 1
+          ? `Open part ${index + 1}<span class="sr-only"> in Google Drive: ${where}, ${time}</span>`
+          : `Open in Google Drive<span class="sr-only">: ${where}, ${time}</span>`;
+      return `<a href="${driveUrl(id)}">${label}</a>`;
     });
-    return `<li class="clip-row" data-clip="${escapeHtml(clip.id)}" data-status="${clip.status}">${thumb(clip, camera)}<div class="grow">${dateAndTime(item.time, timeZone).time} ${clipType(clip)}, ${name}${
-      module ? ` (${escapeHtml(module)})` : ''
-    }. ${clipStatus(clip, item.onPc)}.${clip.partial ? ' Ring had only part of it.' : ''}${links.join('')}</div></li>`;
+    const actions = `${links.join('')}${
+      clip.status === 'saved'
+        ? addToIncident(clip, incidents, moreIncidents, `${where}, ${time}`)
+        : ''
+    }`;
+    const tone = { saved: 'saved', waiting: 'waiting', not_saved: 'bad' }[clip.status];
+    return `<li class="clip-row" data-clip="${escapeHtml(clip.id)}" data-status="${clip.status}">${thumb(clip, camera)}<div class="clip-body"><p class="clip-top"><strong>${time}</strong> ${clipType(clip)}</p><p class="clip-where">${where}${length ? ` · ${length}` : ''}</p><p class="clip-state ${tone}">${clipStatus(clip, item.onPc)}${clip.partial ? '. Ring had only part of it.' : ''}</p></div>${actions ? `<div class="clip-actions">${actions}</div>` : ''}</li>`;
   }
 
   /** Passes one small picture from Ring to the customer, straight through. */
@@ -385,6 +474,28 @@ ${input('toTime', 'To time', 'time', params.toTime)}
     const items = found.slice(0, PAGE_SIZE);
     const counts = await stores.archive.counts(accountIds, now() - RING_KEEPS_MS);
 
+    const allIncidents = await stores.incidents.list(accountIds);
+    const incidents = await Promise.all(
+      accountIds
+        .flatMap((id) =>
+          allIncidents.filter(({ accountId }) => accountId === id).slice(0, INCIDENTS_OFFERED),
+        )
+        .map(async (incident) => ({
+          ...incident,
+          clipIds: new Set((await stores.incidents.listClips(incident.id)).map(({ id }) => id)),
+        })),
+    );
+
+    const today = dateAndTime(now(), timeZone).date;
+    // By the hour, because the day that clocks change is not 24 hours long.
+    let before = now();
+    while (dateAndTime(before, timeZone).date === today) before -= HOUR_MS;
+    const yesterday = dateAndTime(before, timeZone).date;
+    const heading = (date: string) => {
+      const word = date === today ? 'Today' : date === yesterday ? 'Yesterday' : '';
+      return word ? `<h2>${word} <span class="clip-date">${date}</span></h2>` : `<h2>${date}</h2>`;
+    };
+
     const days = new Map<string, ArchiveItem[]>();
     for (const item of items) {
       const { date } = dateAndTime(item.time, timeZone);
@@ -393,13 +504,26 @@ ${input('toTime', 'To time', 'time', params.toTime)}
     const byId = new Map(cameras.map((camera) => [camera.deviceId, camera]));
     const list = [...days].map(
       ([date, group]) =>
-        `<section class="stack-sm"><h2>${date}</h2><ul class="rows">${group.map((item) => line(item, byId, timeZone)).join('')}</ul></section>`,
+        `<section class="stack-sm">${heading(date)}<ul class="rows clip-list">${group.map((item) => line(item, byId, timeZone, incidents, allIncidents.length > incidents.length)).join('')}</ul></section>`,
     );
+    const filtered = ['camera', 'type', 'show', 'from', 'to', 'view'].some((name) => params[name]);
     if (list.length === 0) {
+      const [words, link] = filtered
+        ? [
+            params.show === 'offline'
+              ? 'No offline times match this search.'
+              : 'No clips match this search.',
+            'Clear search',
+          ]
+        : params.after
+          ? ['No earlier clips.', 'Newest clips']
+          : ['No clips yet.', ''];
       list.push(
-        Object.keys(params).length > 0
-          ? '<div class="panel"><p>Nothing found.</p></div>'
-          : '<div class="panel"><p>No clips yet.</p></div>',
+        `<div class="panel clip-empty"><p>${words}</p>${link ? `<a class="btn soft" href="/clips"><span>${link}</span></a>` : ''}</div>`,
+      );
+    } else if (filtered && !params.after && found.length <= PAGE_SIZE) {
+      list.unshift(
+        `<p class="sub">${items.length} ${items.length === 1 ? 'result' : 'results'}</p>`,
       );
     }
     const next =
@@ -452,8 +576,9 @@ ${input('toTime', 'To time', 'time', params.toTime)}
       .filter(Boolean)
       .join('');
 
-    // Conditional uncovered-camera nudge (only when saving works, never for encrypted/unknown devices).
-    const uncoveredCameras = step.live
+    // Conditional uncovered-camera nudge (only when saving works, never for encrypted/unknown devices,
+    // and not in the way of someone who is looking for a clip).
+    const uncoveredCameras = step.live && !filtered
       ? present
           .filter((camera) => camera.isCamera && camera.encrypted === false && !paid(camera))
           .map((camera) => camera.name)
@@ -463,11 +588,11 @@ ${input('toTime', 'To time', 'time', params.toTime)}
         ? `<aside class="nudge" data-coverage-nudge data-coverage-key="${escapeHtml(uncoveredCameras.join(','))}">
   <div class="stack-sm">
     <strong>${uncoveredCameras.length} ${uncoveredCameras.length === 1 ? 'camera is' : 'cameras are'} not backed up yet</strong>
-    <p class="sub">${escapeHtml(uncoveredCameras.join(', '))} · $2.99 each per month in Ring My Apps.</p>
+    <p class="sub">${escapeHtml(uncoveredCameras.join(', '))} · $2.99 ${uncoveredCameras.length === 1 ? '' : 'each '}per month in Ring My Apps.</p>
   </div>
   <div class="row">
-    <a class="btn gold sm" href="/ring/linked"><span>Review cameras</span></a>
-    <button class="btn soft sm" type="button" data-dismiss-nudge><span>Dismiss</span></button>
+    <a class="btn gold" href="/ring/linked"><span>Review cameras</span></a>
+    <button class="btn soft" type="button" data-dismiss-nudge><span>Dismiss</span></button>
   </div>
 </aside>`
         : '';
@@ -511,9 +636,9 @@ ${input('toTime', 'To time', 'time', params.toTime)}
 <p class="sr-only" role="status" data-live-said></p>
 ${notice}
 ${offer}
-${items.length > 0 || Object.keys(params).length > 0 ? filters(params, cameras, search.older) : ''}
+${items.length > 0 || filtered ? filters(params, cameras, search.older) : ''}
 ${clips}
-<p class="sub"><a href="/incidents">Incidents</a> · <a href="/ring/linked">Your cameras</a></p>`,
+<p class="clip-links"><a href="/incidents">Incidents</a><a href="/ring/linked">Your cameras</a></p>`,
       { nav: 'clips' },
     );
   });

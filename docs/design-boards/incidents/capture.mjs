@@ -551,6 +551,52 @@ const scenes = {
       expectText: 'This file is 251.00 MB. Choose an MP4 up to 250 MB.',
     };
   },
+  '16-detail-upload-damaged': async () => {
+    const house = await buildHouse();
+    const id = await house.createIncident('Side fence check');
+    return {
+      ...house,
+      path: `/incidents/${id}`,
+      afterLoad: `() => {
+        const form = document.querySelector('form[data-upload]');
+        for (let d = form.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+        form.cameraName.value = 'Neighbor driveway';
+        form.date.value = '2026-12-18';
+        form.time.value = '13:53';
+        const list = new DataTransfer();
+        list.items.add(new File(['damaged'], 'van.mp4', { type: 'video/mp4' }));
+        form.file.files = list.files;
+        form.querySelector('button').click();
+      }`,
+      expectText: 'We could not read this file as a video. It may be damaged. Use an MP4 file.',
+      expectTrue: `(() => {
+        const { cameraName, date, time, file } = document.querySelector('form[data-upload]');
+        return cameraName.value === 'Neighbor driveway' && date.value === '2026-12-18' &&
+          time.value === '13:53' && file.files[0]?.name === 'van.mp4';
+      })()`,
+    };
+  },
+  '17-detail-upload-added': async () => {
+    const house = await buildHouse();
+    const id = await house.createIncident('Side fence check');
+    const video = makeMp4('neighbor').toString('base64');
+    return {
+      ...house,
+      path: `/incidents/${id}`,
+      afterLoad: `() => {
+        const form = document.querySelector('form[data-upload]');
+        for (let d = form.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+        form.cameraName.value = 'Neighbor driveway';
+        form.date.value = '2026-12-18';
+        form.time.value = '13:53';
+        const list = new DataTransfer();
+        list.items.add(new File([Uint8Array.from(atob('${video}'), (c) => c.charCodeAt(0))], 'van.mp4', { type: 'video/mp4' }));
+        form.file.files = list.files;
+        form.querySelector('button').click();
+      }`,
+      expectTrue: `document.querySelector('.thumb.owner') !== null && document.body.innerText.includes('Neighbor driveway')`,
+    };
+  },
   '15-detail-other-scripts': async () => {
     const house = await buildHouse();
     const id = await house.createIncident('駐車場 van 🚐', 'Van 🚐 at 駐車場 at 1:51 PM.\nNeighbor Zoë saw it too.');
@@ -572,10 +618,12 @@ const problems = [];
 try {
   for (const [name, prepare] of Object.entries(scenes)) {
     if (sceneFilter && !new RegExp(sceneFilter).test(name)) continue;
-    const { ctx, cookie, path, afterLoad, pdfId, expectState, expectText, expectSegments, noGoldZip } =
+    const { ctx, cookie, path, afterLoad, pdfId, expectState, expectText, expectTrue, expectSegments, noGoldZip } =
       await prepare();
     const server = createServer((req, res) => {
       req.headers.cookie = cookie;
+      // The app accepts forms only from its own address, and here that is a local test port.
+      if (req.headers.origin) req.headers.origin = ORIGIN;
       ctx.app(req, res);
     });
     await new Promise((done) => server.listen(0, '127.0.0.1', done));
@@ -595,7 +643,10 @@ try {
       await sleep(550);
       if (afterLoad) {
         await evaluate(`(${afterLoad})()`);
-        await sleep(300);
+        await sleep(expectTrue ? 900 : 300);
+      }
+      if (expectTrue && !(await evaluate(expectTrue))) {
+        problems.push(`${name}-${size}: the form did not do its job`);
       }
 
       const audit = await evaluate(`(() => {
@@ -626,7 +677,7 @@ try {
           if (across > 1 && down > 1) covered.push(a.kind + ' and ' + b.kind);
         }
         const smallSegments = innerWidth < 700
-          ? segments.filter(({ box }) => box.height < 44 || box.width < 18)
+          ? segments.filter(({ box }) => box.height < 44 || box.width < 24)
               .map(({ kind, box }) => kind + ' ' + Math.round(box.width) + 'x' + Math.round(box.height))
           : [];
         const british = /\\bgrey\\b/i.test(text);
@@ -700,6 +751,11 @@ try {
     if (w320 > 320) {
       problems.push(`${name}-320: horizontal overflow (${w320}px > 320px)`);
     }
+    const small320 = await evaluate(`[...document.querySelectorAll('.lane-seg')]
+      .map((el) => el.getBoundingClientRect())
+      .filter((box) => box.height < 44 || box.width < 24)
+      .map((box) => box.width.toFixed(1) + 'x' + box.height.toFixed(1))`);
+    for (const small of small320) problems.push(`${name}-320: timeline block too small (${small})`);
     if (/^(02|04|09|10)-/.test(name)) {
       const fullH320 = Math.max(640, Math.min(3800, await evaluate('document.documentElement.scrollHeight')));
       await call('Emulation.setDeviceMetricsOverride', {

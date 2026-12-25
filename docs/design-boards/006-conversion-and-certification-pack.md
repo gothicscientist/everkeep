@@ -112,7 +112,7 @@ Standalone strict-CSP stylesheet, built on the design kit class names, at [`docs
 **Verified locally:**
 - `capture-app.mjs`, `build.mjs` and `render.mjs` ran without cut-off warnings. All 11 PNGs were looked at by eye and copied to `C:\Users\Bharat\OpenBot\Shared\design-boards\pine-v4-cert-pack\`.
 - `check.mjs` passes: size of all 7 store PNGs, no PC or NAS wording in the five listing frames, no clip ages, old counts or code strings, Ring's character limits and naming rule for the portal text, printed character counts, and the reduced-motion and strict-CSP checks for `motion-app.css`. It cannot read words inside the captures, so those were checked by eye.
-- `npm run check` (295 tests, with the first-week and paid-camera changes) passes and `npm audit` reports 0 vulnerabilities.
+- `npm run check` passes (lint, types, build and the full test suite, with the first-week and paid-camera changes) and `npm audit` reports 0 vulnerabilities.
 
 **Still unchecked before public launch:**
 - Frame 1: the file names against a real Drive save made by the deployed app.
