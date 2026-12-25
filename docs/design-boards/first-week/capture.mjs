@@ -1,4 +1,4 @@
-// Photographs a new customer's first week in the REAL Everkeep app, at phone and desktop width.
+// Photographs and checks a new customer's first week in the REAL Everkeep app, at 320, 390 and 1280 px.
 // Ring and Google are the in-process fakes from test/helpers, so names and clips are sample data.
 // Everything else (linking, webhooks, backup, pages) is the code customers use.
 // Run: node capture.mjs <app checkout with node_modules> <folder for the pictures> [scene ...]
@@ -254,7 +254,8 @@ const scenes = {
   },
   '38-checked-no-answer': async () => {
     const house = await linked({ plan: false });
-    house.ctx.fake.failNext('GET /v1/accounts/me/subscriptions', 403);
+    // One refusal for each screen size, and spares.
+    house.ctx.fake.failNext('GET /v1/accounts/me/subscriptions', ...Array(9).fill(403));
     return { ...house, path: '/ring/linked?checked=1' };
   },
   '39-settings-ring-signed-out': async () => {
@@ -266,6 +267,15 @@ const scenes = {
     const conn = await house.ctx.stores.connections.get(customer.accountId);
     await house.ctx.stores.connections.replace({ ...conn, status: 'needs_relink', version: conn.version + 1 }, conn.version);
     return { ...house, path: '/settings' };
+  },
+  '40-resubscribed': async () => {
+    planEnds = at('15', '09:00:00');
+    const house = await firstDays();
+    now = planEnds + 60 * MINUTE;
+    house.ctx.fake.setSubscriptions(customer.accountId, []);
+    await house.ctx.maintain();
+    house.ctx.fake.setSubscriptions(customer.accountId, [{ devices: CAMERAS.map(({ id }) => id), expiresAt: planEnds + 31 * 24 * 60 * MINUTE }]);
+    return { ...house, path: '/ring/linked?checked=1' };
   },
   // The first-clip email. The template is real; the values are samples.
   '41-email-first-clip': async () =>
@@ -293,9 +303,54 @@ const call = (method, params = {}) => new Promise((done) => {
   waiting.set((serial += 1), done);
   socket.send(JSON.stringify({ id: serial, method, params }));
 });
-const evaluate = async (expression) => (await call('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+const evaluate = async (expression) => (await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
 
-const SIZES = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
+/** Runs in the page: width, contrast and finger size. */
+const measure = `(async () => {
+  await document.fonts.ready;
+  const faults = [];
+  if (document.documentElement.scrollWidth > innerWidth) faults.push('wider than the screen');
+  const numbers = (c) => { const n = (c.match(/[\\d.]+/g) ?? []).map(Number); return [n[0], n[1], n[2], n[3] ?? 1]; };
+  const light = ([r, g, b]) => [r, g, b].map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (words.nextNode()) {
+    const text = words.currentNode.data.trim();
+    const el = words.currentNode.parentElement;
+    if (!text || el.closest('script, style, .sr-only, .skip') || !el.checkVisibility({ opacityProperty: true })) continue;
+    const range = document.createRange();
+    range.selectNodeContents(words.currentNode);
+    const box = range.getBoundingClientRect();
+    if (box.width < 1 || box.height < 1) continue;
+    if (box.right > innerWidth + 0.5 || box.left < -0.5) faults.push('"' + text.slice(0, 40) + '" leaves the screen');
+    // Words that stick out of their own cell run into the next one.
+    const cell = el.closest('td');
+    if (cell && box.right > cell.getBoundingClientRect().right + 0.5) faults.push('"' + text.slice(0, 40) + '" leaves its column');
+    const style = getComputedStyle(el);
+    let behind = el, picture = false;
+    while (behind && numbers(getComputedStyle(behind).backgroundColor)[3] === 0) {
+      if (getComputedStyle(behind).backgroundImage !== 'none') picture = true;
+      behind = behind.parentElement;
+    }
+    // A color over a gradient or the drawn night sky cannot be read from the styles.
+    if (el.closest('.vault, .solo-hero') || picture || (behind && getComputedStyle(behind).backgroundImage !== 'none')) continue;
+    const [a, b] = [light(numbers(style.color)), light(behind ? numbers(getComputedStyle(behind).backgroundColor) : [255, 255, 255])];
+    const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const size = parseFloat(style.fontSize);
+    const need = size >= 24 || (size >= 18.66 && style.fontWeight >= 700) ? 3 : 4.5;
+    if (ratio < need) faults.push('"' + text.slice(0, 40) + '" has contrast ' + ratio.toFixed(2));
+    // The chart uses 11 px at 320 px, to leave room for four digits.
+    if (size < (el.closest('.bars') ? 11 : 12)) faults.push('"' + text.slice(0, 40) + '" is ' + size + ' px');
+  }
+  for (const el of document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, summary')) {
+    if (!el.checkVisibility({ visibilityProperty: true }) || el.matches('.skip') || el.closest('[inert]')) continue;
+    if (getComputedStyle(el).display === 'inline') continue;
+    const { height, width } = el.getBoundingClientRect();
+    if (width && height < 43.9) faults.push('"' + (el.innerText || el.name).trim().slice(0, 40) + '" is ' + Math.round(height) + ' px tall');
+  }
+  return [...new Set(faults)];
+})()`;
+
+const SIZES = { small: { width: 320, height: 640 }, phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
 const problems = [];
 
 try {
@@ -313,14 +368,10 @@ try {
       await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       await call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}${path}` });
       await sleep(500);
-      if ((await evaluate('document.documentElement.scrollWidth')) > width) problems.push(`${name}-${size} is wider than the screen`);
+      for (const fault of await evaluate(measure)) problems.push(`${name}-${size}: ${fault}`);
       const { data } = await call('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(out, `${name}-${size}.png`), data, 'base64');
     }
-    // The smallest phone: nothing may leave the screen.
-    await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
-    await sleep(100);
-    if ((await evaluate('document.documentElement.scrollWidth')) > 320) problems.push(`${name} is wider than a 320 px screen`);
     server.close();
     log(`captured ${name}`);
   }

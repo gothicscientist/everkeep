@@ -20,7 +20,7 @@ import type { Sessions } from '../session.js';
 import type { CameraRecord, Stores } from '../store/types.js';
 import { dateAndTime, timeRanges } from '../time.js';
 import { GOOGLE_STORAGE, isPaid } from '../ui/nextStep.js';
-import { checkedNotice, NEW_HERE, planSteps, PRICE } from '../ui/plan.js';
+import { checkedNotice, clipsStay, NEW_HERE, planSteps, PRICE } from '../ui/plan.js';
 import { MISSING_CLIPS, noCameras, OFFLINE_MEANS } from '../ui/ringSettings.js';
 import {
   CANCEL_STEPS,
@@ -183,7 +183,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
       .send(
         page(
           'Own your Ring footage',
-          `<p>Every new Ring clip, saved automatically to ${pc ? 'your own computer and Google Drive' : 'your own Google Drive'}. Plain MP4s. Yours to keep, even if you cancel.</p>
+          `<p>New motion and doorbell clips from the cameras in your plan, saved automatically to ${pc ? 'your own computer and Google Drive' : 'your own Google Drive'}. Plain MP4s. Yours to keep, even if you cancel.</p>
 <p><strong>${PRICE}.</strong> Billed by Ring. Cancel anytime in Ring My Apps.</p>
 ${NEW_HERE}
 <div class="row act">
@@ -225,7 +225,7 @@ ${NEW_HERE}
     const known = await stores.cameras.list(accountIds);
     // Only Ring can say what is true after a restart. A customer who asks for a check gets a full one.
     const first = checked ? [] : accountIds.filter((id) => !deps.coverage.wasChecked(id));
-    // "Check my plan" leads here, often right after paying: ask Ring now.
+    // "Check my plan" leads back here, often right after paying: ask Ring now.
     // And only Ring can say that it shares no cameras.
     const again =
       !status.planActive || checked || known.every((c) => c.removedAt)
@@ -264,14 +264,14 @@ ${NEW_HERE}
       planCopy = '<span class="chip">Active</span>';
     } else if (status.paidThrough && status.paidThrough <= now()) {
       const ended = dateAndTime(status.paidThrough, timeZone).date;
-      planCopy = `<span class="chip warn">Saving is paused</span> Your plan ended ${escapeHtml(ended)}.${
+      const counts = await stores.archive.counts(accountIds, 0);
+      planCopy = `<span class="chip warn">Saving is paused</span> Your plan ended ${escapeHtml(ended)}. ${clipsStay(counts.kept)}${
         !answered && !checked ? ' Ring did not answer, so a restart may be missing here.' : ''
       }`;
       steps = `<h3>Restart your plan in Ring My Apps</h3>
-  ${planSteps(true, '/settings')}
-  <p class="sub">Saved clips stay where they are.</p>`;
+  ${planSteps(true, '/settings', checked || !answered)}`;
     } else {
-      planCopy = `<span class="chip off">Saving is paused</span>${
+      planCopy = `<span class="chip off">Not saving yet</span>${
         checked
           ? ''
           : answered
@@ -279,7 +279,7 @@ ${NEW_HERE}
             : ' Ring did not answer, so your plan may be missing here.'
       }`;
       steps = `<h3>Start your plan in the Ring Appstore</h3>
-  ${planSteps(false, '/settings')}
+  ${planSteps(false, '/settings', checked || !answered)}
   ${answered ? '' : steps}`;
     }
 

@@ -128,8 +128,9 @@ describe('camera status', () => {
       const text = await context.read(path);
       expect(text, path).toContain('<p>Ring shared no cameras with Everkeep.</p>');
       expect(text, path).toContain('Ring does not share cameras with end-to-end encryption.');
-      expect(text.split('find Everkeep in the Ring Appstore'), path).toHaveLength(2);
-      expect(text.split('Check again'), path).toHaveLength(2);
+      expect(text.split('Find Everkeep in the Ring Appstore'), path).toHaveLength(2);
+      expect(text.split('Check my plan'), path).toHaveLength(2);
+      expect(text, path).not.toContain('Check again');
     }
   });
 

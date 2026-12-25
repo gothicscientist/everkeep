@@ -18,9 +18,9 @@ Reviewed live against `https://pubstoop.com/index.md` and `https://pubstoop.com/
 | Direct Competitor | Price (/cam/mo) | 30d Clicks | 30d Linked | Link Rate | Positioning & Visual Weak Spot |
 |---|---:|---:|---:|---:|---|
 | **Footage Forever** | `$2.99` | 1,219 | 88 | **7.22%** | Small sample, but suggests `$2.99` can link about as well as `$1.99`. Leads with busy laptop/browser mockups and small copy that collapses at 160 px. |
-| **Vault** | `$1.99` | 425 | 31 | **7.29%** | Cloud/NAS storage at `$1.99`; lower click volume; generic dark-tech presentation without incident clear-record differentiation. |
+| **Vault** | `$1.99` | 425 | 31 | **7.29%** | Cloud/NAS storage at `$1.99`; lower click volume; generic dark-tech presentation. Features were not compared. |
 | **VideoArchiver** | `$2.99` | 183 | 4 | **2.19%** | Weak conversion: leads with a list of storage providers ("Drive, Dropbox, OneDrive, S3") instead of an unmistakable emotional promise. |
-| **Save To Google Drive** | `$1.99` | — | — | — | Drive-only rival ("Automatically back up Ring camera events to your own Google Drive"). Metrics not reported; reinforces why our `$2.99` listing highlights incident ZIP + PDF clear records and offline-gap visibility alongside plain Google Drive MP4s. |
+| **Save To Google Drive** | `$1.99` | — | — | — | Drive-only rival ("Automatically back up Ring camera events to your own Google Drive"). Metrics not reported; the public catalog entry is one line, so features were not compared. Never claim in public copy that it lacks something. |
 
 **Key Takeaway (`docs/DESIGN_PLAYBOOK.md`):** On Ring, the Appstore listing *is* the paywall (customers pay before Everkeep opens). Ring browse cards display only the **54 px icon** + title + 1-sentence short description + price, and detail thumbnails render around **160–171 px wide**. Therefore:
 1. **Icon separation** (deep evergreen + crisp white moon + aurora glow) beats generic blue clouds and flat gray camera icons on both light and dark store surfaces.

@@ -122,7 +122,8 @@ describe('billing config', () => {
     };
     expect(await plan(alice.accountId)).toContain('Paid through');
     const paying = await plan('someone-else');
-    expect(paying).toContain('Saving is paused');
+    expect(paying).toContain('Not saving yet');
+    expect(paying).not.toContain('Saving is paused'); // it never started
     expect(paying).not.toContain('Paid through');
   });
 });

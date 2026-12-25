@@ -149,7 +149,7 @@ There is no free trial, so a new customer has already paid when they first open 
 
 | State | The card says | Next step |
 |---|---|---|
-| No plan | Start your plan | **Check my plan** opens Settings: where to start, and **Check again** |
+| No plan | Start your plan | **How to start** opens Your cameras: numbered steps, then **Check my plan** |
 | Drive not connected | One step left | **Connect Google Drive** |
 | Connected, nothing yet | Ready for your first clip | Press the doorbell or walk past a camera |
 | First clip copying | Your first clip is on its way | None. Nothing to do |
@@ -160,7 +160,7 @@ There is no free trial, so a new customer has already paid when they first open 
 | Drive full | The count stays. Google Drive is full | **See what fills it** |
 | Drive signed out | The count stays. Google Drive signed out | **Reconnect Drive** |
 | Ring signed out | The count stays. Ring is signed out | Open Everkeep from the Ring app |
-| Plan ended | The count stays. Your plan ended, with the date | **Check my plan** opens Settings: the end date and "Restart your plan in Ring My Apps" |
+| Plan ended | The count stays. Your plan ended, with the date | **How to restart** opens Your cameras: the end date and the steps in Ring My Apps |
 
 1. **One next step per state.** One gold button at most. When there is nothing to do, show no button.
 2. **Fix the first broken link first.** Check in this order: Ring, plan, cameras, Drive. Name one problem, not four.
@@ -191,11 +191,18 @@ Ring sells the plan and takes the payment. We cannot link to the listing or char
 
 1. **Start is the Ring Appstore. Restart is Ring My Apps.** Never mix them, and never show a Subscribe button that cannot subscribe.
 2. **The price sits beside the place it is paid:** "$2.99 per camera, per month. Billed by Ring." One place in the code holds these words: `src/ui/plan.ts`.
-3. **Coming back must show a change.** **Check again** asks Ring and always answers: active, none yet, or no answer.
+3. **Coming back must show a change.** **Check my plan** asks Ring and always answers: active, none yet, or no answer. After the first answer the button says **Check again**.
 4. **"Ring did not answer" is not "no plan".** Never tell a paying customer that they have not paid.
 5. **Tick only what is true now.** A setup step goes back to undone when Google Drive signs out.
 6. **A dead end gets a way on.** Signed out and expired-link pages both offer sign-in.
 7. **An email says what happened and what to do.** No button when only the Ring app can fix it. The first-clip email comes once and sells nothing: camera data is not for marketing.
+
+8. **Say what they get beside the price,** in one sentence that is true today, before any step.
+9. **A button names what the next page gives.** "How to start" opens the steps. It never looks like the payment itself.
+10. **Ring does not tell us why a plan ended.** Say "If a payment failed", never "Your payment failed".
+11. **Someone who left sees what they still own first,** then one way back. No pressure and no countdown.
+
+Before and after pictures: [The paid path](design-boards/paid-path/README.md).
 
 ## 8. Checklists
 
@@ -246,5 +253,6 @@ When a design choice is about to be made or a result comes in, add one line belo
 | 2026-12-25 | Without a plan, pages sent new customers to Ring My Apps, where there is nothing to start, and going back to the page looked the same after paying | Captures of the path from landing to a paid camera | The paid-camera rules in section 7 |
 | 2026-12-25 | Live SVG blur filters dropped hero frame rate to 52 fps, and companion pairing uses an 8-character `XXXX-XXXX` device code approved in the signed-in web app | Local Chrome measurement & `src/routes/companion.ts` | Pre-rendered 3-layer WebP hero for 60 fps compositor motion; added zero-gamification tactile rules for timeline scrubbing, export completion, and first-session activation |
 | 2026-12-25 | On a phone, the open search form pushed the results below the first screen, and each clip was one long sentence | Captures of `/clips` in 8 states | The Clips page rules in section 7 |
-| 2026-12-25 | Ring Appstore catalog reached 110 apps: a `$1.99` Drive-only backup rival (`Save To Google Drive`) sits alongside `Vault` (`$1.99`) and `Footage Forever` (`$2.99`, 7.22% link rate), while uptime alerts (`Cam Uptime Alerts`, 7,392 clicks) remain the top click driver | Live check of `pubstoop.com/index.md` | Keep `$2.99/camera/mo` locked; emphasize what bare Drive uploaders lack (incident ZIP + PDF clear record, offline-gap tracking and alerts, searchable clip library) |
+| 2026-12-25 | Ring Appstore catalog reached 110 apps: a `$1.99` Drive-only backup rival (`Save To Google Drive`) sits alongside `Vault` (`$1.99`) and `Footage Forever` (`$2.99`, 7.22% link rate), while uptime alerts (`Cam Uptime Alerts`, 7,392 clicks) remain the top click driver | Live check of `pubstoop.com/index.md` | Keep `$2.99/camera/mo` locked; describe our own incident ZIP + PDF clear record, offline-gap tracking and alerts, and searchable clip library. Rival features were not compared: never say in public copy that a rival lacks them |
 | 2026-12-25 | Sub-44 px buttons/links and `< 16 px` mobile inputs hurt thumb accuracy and triggered iOS zoom; raising incident timeline rows to 48 px also increased the frame 4 capture height | Chrome audit of 31 screens (851 controls) and frame 4 re-capture at `0ebf219` | Enforce 44 px minimum touch targets and 16 px form text across all live screens; always re-verify listing cutouts by eye after UI geometry changes |
+| 2026-12-25 | Without a plan, "Check my plan" was the first gold button, before anyone had been told where to start or what they get. The screens promised that new clips save, but not that the clips stay theirs | Captures of 20 screens on the paid path at 320, 390 and 1280 px | Rules 8 to 11 of the paid path in section 7 |

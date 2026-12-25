@@ -20,7 +20,7 @@ How to delete your Everkeep account and server data, stop Ring billing, and deci
 
 ## 2. Remove Everkeep from the Ring app
 
-If you remove Everkeep in Ring **My Apps** first, Ring ends our access and tells Everkeep automatically. When we get that message, we delete your account data as well.
+If you remove Everkeep in Ring **My Apps** first, Ring ends our access to that Ring account and tells Everkeep automatically. When we get that message, we delete the data for that Ring account. If it was your last linked Ring account, we delete your Everkeep account too.
 
 ## 3. Request deletion by email (if you cannot sign in)
 

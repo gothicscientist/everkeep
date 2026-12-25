@@ -89,7 +89,7 @@ function problem(now: Situation): NextStep | undefined {
       status: now.planEnded ? `Your plan ended ${now.planEnded}` : 'No active plan',
       headline: now.planEnded ? 'Restart your plan' : 'Start your plan',
       detail: `New clips are not saved. ${now.planEnded ? 'Restart your plan in Ring My Apps' : 'Start your plan in the Ring Appstore'}, ${PRICE}.`,
-      action: { label: 'Check my plan', href: '/settings' },
+      action: { label: now.planEnded ? 'How to restart' : 'How to start', href: '/ring/linked' },
     };
   }
   // Before the first connection too: Google Drive alone would save nothing.
@@ -135,7 +135,7 @@ function problem(now: Situation): NextStep | undefined {
     headline: 'One step left',
     detail: waiting
       ? say(waiting, `Connect today to save ${now.copying === 1 ? 'it' : 'them'}.`)
-      : 'Then every new clip saves itself.',
+      : 'Then new clips save themselves.',
     action: { label: 'Connect Google Drive', href: '/ring/linked' },
   };
 }

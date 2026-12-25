@@ -146,19 +146,22 @@
 .fr .clips-row.pc img { width: 100%; }
 
 .fr .case-download {
-  left: 102px;
+  left: 56px;
   top: 320px;
-  width: 820px;
-  height: 332px;
+  width: 912px;
+  height: 193px;
 }
 
 .fr .case-lanes {
-  left: 82px;
-  top: 672px;
-  width: 860px;
-  height: 321px;
+  left: 56px;
+  top: 540px;
+  width: 912px;
+  height: 450px;
   background: #0b3d2a;
 }
+
+/* The start of the timeline, large enough to read the camera names at 160 px. */
+.fr .case-lanes img { width: 1953px; }
 
 /* An MP4 file */
 .fr .file-tile {

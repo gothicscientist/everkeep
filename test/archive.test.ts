@@ -428,7 +428,8 @@ describe('searching the archive', () => {
     const response = await link(context, bob, 'code-bob');
     const theirs = { ...context, cookie: response.headers['set-cookie']![0]!.split(';')[0]! };
     const { text } = await get(theirs, '/clips').expect(200);
-    expect(text).toContain('No clips yet');
+    expect(text).toContain('data-kept="0"');
+    expect(text).not.toContain('clip-list');
     expect(text).not.toContain('Garage');
     await get(theirs, '/clips?camera=d2').expect(400);
     await request(context.app).get('/clips').expect(401);
@@ -463,7 +464,10 @@ describe('searching the archive', () => {
 
   it('says when nothing matches, and never calls that an empty archive', async () => {
     const context = await customer();
-    expect((await get(context, '/clips')).text).toContain('No clips yet.');
+    // The top of the page says what comes first. An empty card would only repeat it.
+    const empty = (await get(context, '/clips')).text;
+    expect(empty).toContain('class="headline"');
+    expect(empty).not.toContain('clip-empty');
     await addClip(context, inDrive);
     const none = (await get(context, '/clips?type=ding')).text;
     expect(none).toContain('No clips match this search.');

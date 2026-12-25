@@ -896,8 +896,8 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     await context.maintain();
     const tab = await openClips(context);
     expect(tab.words()).toContain('Your plan ended Dec 27, 2026');
-    const check = tab.document.querySelector('[data-live-poll] a[href="/settings"]');
-    expect(check?.textContent).toContain('Check my plan');
+    const check = tab.document.querySelector('[data-live-poll] a[href="/ring/linked"]');
+    expect(check?.textContent).toContain('How to restart');
 
     const ended = await read(context, '/settings');
     expect(ended).toContain('Your plan ended Dec 27, 2026.');
@@ -1234,20 +1234,29 @@ describe('from first opening the app to a paid camera', () => {
     expect(start).toContain('<h1>Two steps left</h1>');
     expect(start).toContain('✓ Ring linked');
     expect(start).toContain(PRICE);
-    expect(start).toContain(START);
+    for (const step of ['Open the Ring app.', 'Find Everkeep in the Ring Appstore.', 'Choose your cameras.']) {
+      expect(start).toContain(`<li>${step}</li>`);
+    }
+    expect(start).toContain('to your own Google Drive.');
     expect(start).toContain('Not saved.');
     expect(start.indexOf('Start your plan')).toBeLessThan(start.indexOf('Connect Google Drive'));
     expect(start.match(/panel todo/g)).toHaveLength(1);
     expect(start.match(/btn gold/g)).toHaveLength(1);
     expect(start).not.toContain('Checked just now');
+    // Nothing was checked yet, so not "again".
+    expect(start).toContain('<span>Check my plan</span>');
+    expect(start).not.toContain('Check again');
+    expect(start).toContain('<h2>Then connect Google Drive</h2>');
 
     const still = await read(context, '/ring/linked?checked=1');
     expect(still).toContain('Checked just now. Ring shows no active plan yet.');
+    expect(still).toContain('<span>Check again</span>');
 
     // Paid in the Ring app. No webhook came yet: the page asks Ring.
     pay(context);
     const paid = await read(context, '/ring/linked?checked=1');
     expect(paid).toContain('Your plan is active.');
+    expect(paid).not.toContain('New clips from cameras in your plan are saved from now on.'); // nowhere to save them yet
     expect(paid).toContain('<h1>One step left</h1>');
     expect(paid).toContain('✓ Paid through Jan 24, 2027');
     expect(paid).not.toContain('Start your plan');
@@ -1268,10 +1277,38 @@ describe('from first opening the app to a paid camera', () => {
     const ended = await read(context, '/ring/linked');
     expect(ended).toContain('Restart your plan');
     expect(ended).toContain('Your plan ended Dec 27, 2026.');
-    expect(ended).toContain('Open Ring My Apps in the Ring app and restart your Everkeep plan.');
-    expect(ended).toContain('If your Ring subscription ended too, restart that one first.');
+    expect(ended).toContain('<li>Open Ring My Apps in the Ring app.</li><li>Restart your Everkeep plan.</li>');
+    // Ring does not say why a plan ended.
+    expect(ended).toContain('If a payment failed or your Ring subscription ended, fix that in the Ring app first.');
     expect(ended).not.toContain('Start your plan');
     expect(ended).not.toContain('Go to Clips');
+    expect(ended).not.toContain('saved clip'); // there is none
+
+    // What they already have comes before what to do.
+    const saveClip = (id: string, eventTime: number) =>
+      context.stores.clips.add({
+        id, accountId: alice.accountId, deviceId: 'd1', deviceName: 'Front Door', kind: 'motion',
+        eventTime, createdAt: eventTime, status: 'saved', attempts: 1,
+        saved: { start: eventTime, end: eventTime + 30_000, prerollOffset: null, fileIds: [`drive-${id}`] },
+      });
+    await saveClip('one', NOW + 60_000);
+    for (const path of ['/ring/linked', '/settings']) {
+      expect(await read(context, path), path).toContain('Your saved clip stays where it is.');
+    }
+    await saveClip('two', NOW + DAY);
+    for (const path of ['/ring/linked', '/settings']) {
+      const text = await read(context, path);
+      expect(text.match(/Your 2 saved clips stay where they are\./g), path).toHaveLength(1);
+      expect(text.indexOf('Your 2 saved clips'), path).toBeLessThan(text.indexOf('Open Ring My Apps'));
+    }
+
+    // Restarted: the check says that it worked, and that nothing else is left to do.
+    pay(context);
+    const back = await read(context, '/ring/linked?checked=1');
+    expect(back).toContain('Your plan is active. New clips from cameras in your plan are saved from now on.');
+    expect(back.match(/<span>Go to Clips<\/span>/g)).toHaveLength(1);
+    expect(back.indexOf('Go to Clips')).toBeLessThan(back.indexOf('cameras covered'));
+    expect(back).not.toContain('Restart your plan');
   });
 
   it('never says there is no plan when Ring did not answer', async () => {

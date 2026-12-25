@@ -13,7 +13,15 @@ import type { Sessions } from '../session.js';
 import type { RingConnection, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { GOOGLE_STORAGE } from '../ui/nextStep.js';
-import { checkedNotice, NEW_HERE, planSteps, PRICE, type PlanAnswer } from '../ui/plan.js';
+import {
+  checkedNotice,
+  clipsStay,
+  NEW_HERE,
+  planSteps,
+  PRICE,
+  WHAT_YOU_GET,
+  type PlanAnswer,
+} from '../ui/plan.js';
 import { MISSING_CLIPS, motionOffNotice, noCameras, OFFLINE_MEANS } from '../ui/ringSettings.js';
 
 export interface AccountRouterDeps {
@@ -176,6 +184,8 @@ export function accountRouter(deps: AccountRouterDeps): Router {
     savedZone: string | undefined,
     /** Its button is gold only when it is the next thing to do. */
     next: boolean,
+    /** The plan comes first, and the panel above says how to get one. */
+    afterPlan: boolean,
   ): Promise<{ html: string; todo: boolean; isNew: boolean }> {
     if (!deps.drive) return { html: '', todo: false, isNew: false };
     const status = await deps.drive.destination.status(accountId);
@@ -193,11 +203,11 @@ export function accountRouter(deps: AccountRouterDeps): Router {
       status === 'needs_reconnect'
         ? '<p>Google Drive stopped accepting saves. Connect it again.</p>'
         : '<p>Everkeep can only see the files it creates there. An average home may use about 11 GB a month, so check your free space.</p>';
-    const html = `<h2>Google Drive</h2>${notice}
+    const html = `<h2>${afterPlan && status === 'none' ? 'Then connect Google Drive' : 'Google Drive'}</h2>${notice}
 <form class="stack" method="post" action="/api/drive/connect">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
 ${timeZoneSelect(savedZone)}
-<div><button class="btn${next ? ' gold' : ''}" type="submit"><span>${status === 'needs_reconnect' ? 'Reconnect' : 'Connect'} Google Drive</span></button></div>
+<div><button class="btn ${next ? 'gold' : 'soft'}" type="submit"><span>${status === 'needs_reconnect' ? 'Reconnect' : 'Connect'} Google Drive</span></button></div>
 </form>${status === 'needs_reconnect' ? disconnectForm(accountId) : ''}`;
     return { html, todo: true, isNew: status === 'none' };
   }
@@ -316,12 +326,18 @@ ${timeZoneSelect(savedZone)}
     timeZone: string,
     checked: boolean,
     answer: PlanAnswer,
+    saved: number,
   ): string {
     const ended = until === undefined ? undefined : dateAndTime(until, timeZone).date;
+    const asked = checked || answer === 'no_answer';
+    const why = ended
+      ? `Your plan ended ${ended}. New clips are not saved. ${clipsStay(saved)}`.trim()
+      : WHAT_YOU_GET;
     return `<div class="panel todo"><h2>${ended ? 'Restart your plan' : 'Start your plan'}</h2>
-${checked || answer === 'no_answer' ? checkedNotice(answer) : ''}
-<p>${ended ? `Your plan ended ${ended}. New clips are not saved. ` : ''}<strong>${PRICE}.</strong> Billed by Ring.</p>
-${planSteps(ended !== undefined, '/ring/linked')}</div>`;
+${asked ? checkedNotice(answer) : ''}
+<p>${why}</p>
+<p><strong>${PRICE}.</strong> Billed by Ring.</p>
+${planSteps(ended !== undefined, '/ring/linked', asked)}</div>`;
   }
 
   router.get('/ring/linked', async (req, res) => {
@@ -353,6 +369,7 @@ ${planSteps(ended !== undefined, '/ring/linked')}</div>`;
         connection.accountId,
         user.timeZone,
         !needsPlan && !cameras.signedOut && !noSavableCamera,
+        needsPlan,
       );
       const computer = (await deps.companionSection?.(connection, timeZone)) ?? '';
       toStart ||= needsPlan && cameras.until === undefined;
@@ -370,7 +387,13 @@ ${planSteps(ended !== undefined, '/ring/linked')}</div>`;
       paidUntil = cameras.until;
       // What needs the customer comes first and stands alone. One thing at a time is marked.
       if (needsPlan) {
-        panels.push(planPanel(cameras.until, timeZone, checked, cameras.plan));
+        const counts =
+          cameras.until === undefined
+            ? undefined
+            : await deps.stores.archive.counts([connection.accountId], 0);
+        panels.push(
+          planPanel(cameras.until, timeZone, checked, cameras.plan, counts?.kept ?? 0),
+        );
         showedPlanPanel = true;
       }
       if (noSavableCamera && drive.isNew) {
@@ -409,17 +432,22 @@ ${planSteps(ended !== undefined, '/ring/linked')}</div>`;
               : ''
           }</div>`
         : '';
+    // Someone who just paid sees that it worked, and where the clips will be.
+    const goToClips = ready && !signedOut;
+    const showChecked = checked && !signedOut && !showedPlanPanel;
+    const clipsButton = '<div class="act"><a class="btn" href="/clips"><span>Go to Clips</span></a></div>\n';
     send(
       res,
       200,
       ['Your cameras', 'One step left', 'Two steps left'][left]!,
       `${signedOut ? RING_SIGNED_OUT : ''}
-${checked && !signedOut && !showedPlanPanel ? checkedNotice(answer) : ''}
+${showChecked ? checkedNotice(answer, goToClips && !trouble) : ''}
+${showChecked && goToClips ? clipsButton : ''}
 ${done}
 ${panels.join('')}
 <div class="panel">
 <p>Everkeep saves motion and doorbell clips recorded after linking, without sound.</p>
-${ready && !signedOut ? '<div class="act"><a class="btn" href="/clips"><span>Go to Clips</span></a></div>\n' : ''}<p class="sub">Signed in as ${escapeHtml(user.email)}. <a href="/account/delete">Delete my account</a></p>
+${goToClips && !showChecked ? clipsButton : ''}<p class="sub">Signed in as ${escapeHtml(user.email)}. <a href="/account/delete">Delete my account</a></p>
 </div>
 ${user.tourSeen || trouble ? '' : tour({ auto: true, pc: deps.companionSection !== undefined, end: left > 0 ? 'Finish setup' : 'Done' })}`,
       { nav: 'settings' },

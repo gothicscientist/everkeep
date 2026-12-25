@@ -523,10 +523,12 @@ ${active}
           ]
         : params.after
           ? ['No earlier clips.', 'Newest clips']
-          : ['No clips yet.', ''];
-      list.push(
-        `<div class="panel clip-empty"><p>${words}</p>${link ? `<a class="btn soft" href="/clips"><span>${link}</span></a>` : ''}</div>`,
-      );
+          : ['', '']; // The top of the page already says what comes first.
+      if (words) {
+        list.push(
+          `<div class="panel clip-empty"><p>${words}</p><a class="btn soft" href="/clips"><span>${link}</span></a></div>`,
+        );
+      }
     } else if (filtered && !params.after && found.length <= PAGE_SIZE) {
       list.unshift(
         `<p class="sub">${items.length} ${items.length === 1 ? 'result' : 'results'}</p>`,

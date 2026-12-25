@@ -293,7 +293,7 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
 ```portal:reviewer-e2e
 1. Subscription enforcement (0-day hard paywall):
    - With an active "Automatic backup" subscription: /clips shows the "Saving new clips" status and Google Drive; /settings shows "Active", "Automatic backup" and "Paid through <date>".
-   - Without a plan, nothing is saved. /ring/linked shows "Start your plan", the price and a "Check again" button.
+   - Without a plan, nothing is saved. /ring/linked shows "Start your plan", the price and a "Check my plan" button.
    - After cancelling in Ring My Apps, saving continues to the end of the paid period. Once the plan has ended, /clips shows "Your plan ended" with the date and /settings shows "Saving is paused". Files already in Google Drive stay untouched.
 
 2. Automatic plain-MP4 backup to Google Drive:
@@ -316,7 +316,7 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
    - Tick "Delete my Everkeep account", leave the Google Drive trash box unticked, and confirm. The session ends, Everkeep's server data (tokens, clip index, incidents) is erased, the Google Drive files remain, and signed-in pages no longer open.
    - Finally, remove Everkeep in Ring My Apps to verify billing cancellation and app_integration_removed webhook cleanup.
 ```
-*(3,008 / 4,000 characters.)*
+*(3,010 / 4,000 characters.)*
 
 ---
 
@@ -336,7 +336,7 @@ Complete every row before clicking **Start review process** in the Ring Develope
 - [ ] **Email Sign-In & Already-Linked Ring Deep-Link Verified For Real:** Amazon SES is out of its sandbox, and a test account received a code and signed in. Also confirm on a real Ring account what URL Ring opens when an already-linked customer launches Everkeep from Ring `My Apps` (the fallback named on `/auth/sign-in` when email sending is off). If SES is not live, remove the "Coming back later" paragraph from Reviewer Field 1.
 - [ ] **Planned Controls Confirmed:** Every "PLANNED" answer in section 3 is true in production, or removed.
 - [ ] **Public Pages:** Live on the real domain with the six company details (`COMPANY_LEGAL_NAME`, `COMPANY_POSTAL_ADDRESS`, `COMPANY_STATE`, `COMPANY_SINCE_YEAR`, `CONTACT_EMAIL_DOMAIN`, `PAGES_EFFECTIVE_DATE`) set, and re-read against the shipped features.
-- [ ] **Preflight Checklist Run:** All 6 former build gaps from the earlier review of Ring's checklist (version 2.16.2) are closed on `main` (`2c4ef9e`; see section 6.1). Run the checklist again in full on the final live build: `https://developer.amazon.com/docs/ring/certify.html#preflight-checklist`.
+- [ ] **Preflight Checklist Run:** All 6 former build gaps from the earlier review of Ring's checklist (version 2.16.2) are closed on `main` (`0ebf219`; see section 6.1). Run the checklist again in full on the final live build: `https://developer.amazon.com/docs/ring/certify.html#preflight-checklist`.
 - [ ] **Founder External Setup (`docs/CONNECTORS_AND_INFRA.md`):** Domain + TLS active, `support@`/`privacy@`/`abuse@` forwarding live, Google OAuth consent screen **In production** (`drive.file` only), AWS VM static IP live, Billing plan `Automatic backup` (`$2.99`, 0-day, Native Ring Billing) submitted, and Identity Verification (**IVV**) green.
 - [ ] **Placeholder Sweep:** Zero remaining `[Company legal name]`, `[Postal address]`, `[Year]` or `[domain]` brackets in the portal text. (The server never shows brackets on the public pages.)
 - [ ] **Drive-Only Flag Verified:** `COMPANION_ENABLED` is unset / `false` in production unless Ring Support confirmed Question #1 in writing.
@@ -345,11 +345,11 @@ Complete every row before clicking **Start review process** in the Ring Develope
 
 ---
 
-## 6. Build Status & Remaining Live-Account Gates (`main` at `2c4ef9e`)
+## 6. Build Status & Remaining Live-Account Gates (`main` at `0ebf219`)
 
-All six build gaps originally logged at `9dd2c5f` are now **built and locally verified on `main` (`2c4ef9e`)**. Only Founder-owned live accounts, real-camera media assets, company settings, and real-device checks remain before submission.
+All six build gaps originally logged at `9dd2c5f` are now **built and locally verified on `main` (`0ebf219`)**. Only Founder-owned live accounts, real-camera media assets, company settings, and real-device checks remain before submission.
 
-### 6.1 Closed Build Gaps (Built & Locally Verified on `main` `2c4ef9e`)
+### 6.1 Closed Build Gaps (Built & Locally Verified on `main` `0ebf219`)
 
 | # | Former Gap / Improvement | How It Is Fixed on `main` | PRs & Key Files |
 |---|---|---|---|
