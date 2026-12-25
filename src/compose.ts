@@ -331,6 +331,7 @@ export function compose(deps: ComposeDeps) {
     trustedProxies: config.trustedProxies,
     routers,
     notReady: deps.notReady,
+    signedIn: (req) => sessions.read(req) !== undefined,
   });
   return {
     alerts,
