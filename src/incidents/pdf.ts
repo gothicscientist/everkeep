@@ -544,7 +544,12 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
   // ---- Section 3: Times a camera was offline ----
   sectionHeading(
     'Times a camera was offline',
-    'Only what Ring reported during this incident window.',
+    // The PDF is kept for years, so a time without an end must say when that was true.
+    `Only what Ring reported during this incident window.${
+      timeline.gaps.some(({ gap }) => gap.endedAt === undefined)
+        ? ` Times without an end are as of ${prepared.date}, ${prepared.time}, when this PDF was made.`
+        : ''
+    }`,
     22,
   );
   if (timeline.gaps.length === 0) {

@@ -292,6 +292,12 @@ describe('case summary PDF words', () => {
         await pdfWords(() => context.get(`${context.incident}/summary.pdf`).expect(200)),
         await pdfWords(() => context.get(`${context.incident}/export.zip`).expect(200)),
       ];
+      // A PDF says when an offline time without an end was true.
+      for (const pdf of texts.slice(1)) {
+        expect(/Times without an end are as of \w+ \d+, \d{4}, 3:00 PM, when this PDF was made\./.test(pdf)).toBe(
+          !words.includes(' to '),
+        );
+      }
       for (const text of texts) {
         expect(text).toContain(words);
         expect(text).not.toContain(not);
