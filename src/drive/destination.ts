@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { type ClipFile, type Destination, NoDestinationError } from '../backup/destination.js';
 import type { TokenCipher } from '../crypto.js';
 import type { Logger } from '../log.js';
-import type { DriveStore } from '../store/types.js';
+import type { DriveConnection, DriveStore } from '../store/types.js';
 import { type DriveApi, DriveError } from './api.js';
 import { GoogleAuthError, type GoogleOAuth, type GoogleTokens } from './oauth.js';
 
@@ -28,21 +28,35 @@ export function createDriveDestination(options: DriveDestinationOptions) {
   const now = options.now ?? Date.now;
   const context = (accountId: string) => `drive:${accountId}`;
 
-  async function put(accountId: string, tokens: GoogleTokens, connectedAt: number) {
-    await store.put({
-      accountId,
-      sealedTokens: cipher.seal(JSON.stringify(tokens), context(accountId)),
-      status: 'active',
-      connectedAt,
-    });
+  const seal = (
+    accountId: string,
+    tokens: GoogleTokens,
+    connectedAt: number,
+  ): DriveConnection => ({
+    accountId,
+    sealedTokens: cipher.seal(JSON.stringify(tokens), context(accountId)),
+    status: 'active',
+    connectedAt,
+  });
+
+  const open = ({ accountId, sealedTokens }: DriveConnection) =>
+    JSON.parse(cipher.open(sealedTokens, context(accountId))) as GoogleTokens;
+
+  /** Best effort: once the tokens are gone from here, nobody can use the access. */
+  async function withdraw(connection: DriveConnection): Promise<void> {
+    try {
+      await oauth.revoke(open(connection).refreshToken);
+    } catch (error) {
+      logger.error('google revoke failed', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+    }
   }
 
   async function accessToken(accountId: string): Promise<string> {
     const connection = await store.get(accountId);
     if (!connection || connection.status !== 'active') throw new NoDestinationError();
-    let tokens = JSON.parse(
-      cipher.open(connection.sealedTokens, context(accountId)),
-    ) as GoogleTokens;
+    let tokens = open(connection);
     if (tokens.accessExpiresAt - now() > REFRESH_EARLY_MS) return tokens.accessToken;
 
     try {
@@ -50,12 +64,14 @@ export function createDriveDestination(options: DriveDestinationOptions) {
     } catch (error) {
       // The customer withdrew access, or the token expired.
       if (error instanceof GoogleAuthError && error.code === 'invalid_grant') {
-        await store.put({ ...connection, status: 'needs_reconnect' });
+        await store.replace({ ...connection, status: 'needs_reconnect' }, connection);
         throw new NoDestinationError();
       }
       throw error;
     }
-    await put(accountId, tokens, connection.connectedAt);
+    const refreshed = seal(accountId, tokens, connection.connectedAt);
+    // Disconnected or connected anew meanwhile: this answer no longer counts.
+    if (!(await store.replace(refreshed, connection))) throw new NoDestinationError();
     return tokens.accessToken;
   }
 
@@ -88,6 +104,8 @@ export function createDriveDestination(options: DriveDestinationOptions) {
       const existing = await api.find(token, 'everkeep_clip', value);
       if (existing) return existing;
       const parentId = await folder(accountId, token, [ROOT, ...file.folders]);
+      // The customer can delete their account while a large clip is on its way.
+      if (!(await store.get(accountId))) throw new NoDestinationError();
       return api.upload(token, {
         name: file.name,
         parentId,
@@ -111,7 +129,11 @@ export function createDriveDestination(options: DriveDestinationOptions) {
 
     /** Called once Google sends the customer back with a code. */
     async connect(accountId: string, code: string): Promise<void> {
-      await put(accountId, await oauth.exchangeCode(code), now());
+      const connection = seal(accountId, await oauth.exchangeCode(code), now());
+      if (!(await store.put(connection))) {
+        await withdraw(connection);
+        throw new NoDestinationError();
+      }
       try {
         // Make the top folder now, so the customer sees something right away.
         await folder(accountId, await accessToken(accountId), [ROOT]);
@@ -124,23 +146,15 @@ export function createDriveDestination(options: DriveDestinationOptions) {
       }
     },
 
-    /** Withdraws our access and forgets the tokens. The customer's files stay theirs. */
-    async disconnect(accountId: string): Promise<void> {
-      const connection = await store.get(accountId);
-      if (!connection) return;
-      try {
-        const tokens = JSON.parse(
-          cipher.open(connection.sealedTokens, context(accountId)),
-        ) as GoogleTokens;
-        await oauth.revoke(tokens.refreshToken);
-      } catch (error) {
-        logger.error('google revoke failed', {
-          accountId,
-          error: error instanceof Error ? error.name : 'unknown',
-        });
-      }
-      await store.delete(accountId);
+    /** Moves our folder, with every clip in it, to the customer's trash. */
+    async trashFolder(accountId: string): Promise<void> {
+      const token = await accessToken(accountId);
+      const id = await api.find(token, 'everkeep_folder', marker(accountId, ROOT.key));
+      if (id) await api.trash(token, id);
     },
+
+    /** Withdraws our access after the account was erased. The files stay the customer's. */
+    withdraw,
   };
 }
 

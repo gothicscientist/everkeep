@@ -115,6 +115,7 @@ describe('token refresh', () => {
 
   it('rotates once when several callers hit an invalid token together', async () => {
     const context = await linked();
+    const before = (await context.stores.connections.get(alice.accountId))!.version;
     context.fake.revokeAccessTokens();
     const call = (auth: { accessToken: string; hardwareId: string }) =>
       context.client.getProfile(auth);
@@ -129,7 +130,7 @@ describe('token refresh', () => {
       .calls('POST', '/oauth/token')
       .filter((r) => r.body.includes('grant_type=refresh_token'));
     expect(refreshes).toHaveLength(1);
-    expect((await context.stores.connections.get(alice.accountId))?.version).toBe(2);
+    expect((await context.stores.connections.get(alice.accountId))?.version).toBe(before + 1);
   });
 
   it('asks for a new link when Ring rejects the refresh token', async () => {

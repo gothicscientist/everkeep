@@ -22,6 +22,11 @@ export function createSessions(secret: string, secure: boolean, now: () => numbe
       });
     },
 
+    /** Signs this browser out. */
+    end(res: Response): void {
+      res.clearCookie(name, { httpOnly: true, secure, sameSite: 'lax', path: '/' });
+    },
+
     /** The signed-in user id, or undefined. */
     read(req: Request): string | undefined {
       const cookie = req.headers.cookie

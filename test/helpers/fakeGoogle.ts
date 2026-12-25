@@ -5,6 +5,7 @@ export interface FakeFile {
   parentId?: string;
   appProperties: Record<string, string>;
   data?: Buffer;
+  trashed?: boolean;
 }
 
 interface Upload {
@@ -21,6 +22,7 @@ export function createFakeGoogle() {
   let serial = 0;
   let withdrawn = false;
   let storageFull = false;
+  let trashFails = false;
   let cutUploadAfter: number | undefined;
 
   const json = (status: number, body: unknown, headers?: Record<string, string>) =>
@@ -61,7 +63,9 @@ export function createFakeGoogle() {
     if (url.pathname === '/drive/v3/files' && method === 'GET') {
       const [, key = '', value] =
         /key='([^']+)' and value='([^']+)'/.exec(url.searchParams.get('q') ?? '') ?? [];
-      const found = [...files.values()].filter((file) => file.appProperties[key] === value);
+      const found = [...files.values()].filter(
+        (file) => !file.trashed && file.appProperties[key] === value,
+      );
       return json(200, { files: found.map(({ id }) => ({ id })) });
     }
     if (url.pathname === '/drive/v3/files' && method === 'POST') {
@@ -73,6 +77,13 @@ export function createFakeGoogle() {
       const id = `folder-${(serial += 1)}`;
       files.set(id, { id, ...body, parentId: body.parents?.[0] });
       return json(200, { id });
+    }
+    if (url.pathname.startsWith('/drive/v3/files/') && method === 'PATCH') {
+      if (trashFails) return json(503, {});
+      const file = files.get(url.pathname.split('/').pop()!);
+      if (!file) return json(404, {});
+      Object.assign(file, JSON.parse(init.body as string));
+      return json(200, { id: file.id });
     }
     if (url.pathname.startsWith('/drive/v3/files/') && method === 'DELETE') {
       return new Response(null, {
@@ -134,6 +145,13 @@ export function createFakeGoogle() {
     },
     setStorageFull(full: boolean) {
       storageFull = full;
+    },
+    setTrashFails(fails: boolean) {
+      trashFails = fails;
+    },
+    /** Paths of what was moved to the trash itself; Google takes the contents along. */
+    trashed() {
+      return [...files.values()].filter((file) => file.trashed).map(pathOf);
     },
     cutNextUpload(afterBytes: number) {
       cutUploadAfter = afterBytes;

@@ -207,10 +207,13 @@ The URL handoff keeps local backups off our servers. It is **our design and need
 
 **Google sign-in:** the Google consent screen must be set to "In production". In "Testing", Google expires refresh tokens after 7 days.
 
-**Removal and deletion**
-- `app_integration_removed`: stop jobs, delete tokens and all server data, revoke companion and Google tokens.
-- In-app "delete my account": same deletion, confirmation, audit record without personal data, then instructions to remove the app in Ring My Apps.
-- Files in the customer's Drive or on their disk stay under their control. Deletion offers to remove them in the same step. Ring's "all copies" wording against customer-owned files is still to be checked.
+**Removal and deletion** (built)
+- One database step erases every row of the Ring account, its queued webhooks and, with the last Ring account, the customer. The list of tables comes from the schema, so a new table with an `account_id` column is covered by itself.
+- Work already under way cannot write data back: inserts need a linked account, everything else only changes rows that still exist.
+- `app_integration_removed` runs this. A removal older than the current link is ignored, because Ring can deliver late.
+- "Delete my account" runs the same step after a confirmation, then withdraws Google access and signs the browser out. It says before and after that Ring keeps charging until the customer cancels in Ring My Apps.
+- `deletions` records when and who asked (customer or Ring), and never whose data it was.
+- Clips in the customer's Drive or on their disk stay theirs. Deletion offers to move the Everkeep Drive folder to the trash. It cannot remove files from a PC or NAS. Ring's "all copies" wording against customer-owned files is still to be checked.
 
 **Reconcile (daily):** device list and subscriptions, to repair missed or silent changes.
 

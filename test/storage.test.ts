@@ -8,7 +8,6 @@ import { loadDatabasePath } from '../src/config.js';
 import { createTokenCipher } from '../src/crypto.js';
 import { silentLogger } from '../src/log.js';
 import { openSqliteStores, type SqliteStores } from '../src/store/sqlite.js';
-import type { RingConnection } from '../src/store/types.js';
 import { createQueue } from '../src/webhooks/queue.js';
 import { link, setup } from './helpers/setup.js';
 import { deliver, ringPayload } from './helpers/webhooks.js';
@@ -42,32 +41,55 @@ function opened(path = ':memory:'): SqliteStores {
   return stores;
 }
 
-const connection: RingConnection = {
-  accountId: 'a',
-  userId: 'u',
-  sealedTokens: 'sealed',
-  hardwareId: 'h',
-  status: 'active',
-  linkedAt: 1,
-  refreshedAt: 1,
-  version: 1,
-};
+/** Links Ring account "a", as the link form does. */
+async function linkedStores(email = 'alice@example.com', stores = opened(), at = 1) {
+  const pending = { accountId: 'a', sealedTokens: `sealed-${at}`, hardwareId: 'h', createdAt: at };
+  await stores.pendingLinks.put(pending);
+  const user = (await stores.link(pending, email, at))!;
+  return { stores, user, pending, connection: (await stores.connections.get('a'))! };
+}
 
 describe('stores', () => {
   it('refuses a stale token write', async () => {
-    const { connections } = opened();
-    await connections.put(connection);
+    const { stores, connection } = await linkedStores();
+    const { connections } = stores;
     expect(await connections.replace({ ...connection, version: 2 }, 1)).toBe(true);
     expect(await connections.replace({ ...connection, version: 2 }, 1)).toBe(false);
-    expect(await connections.listByUser('u')).toEqual([{ ...connection, version: 2 }]);
+    expect(await connections.listByUser(connection.userId)).toEqual([
+      { ...connection, version: 2 },
+    ]);
   });
 
   it('keeps one user per email, whatever its spelling', async () => {
-    const { users } = opened();
-    const first = await users.findOrCreateByEmail('Alice@Example.com ');
-    expect(await users.findOrCreateByEmail('alice@example.com')).toEqual(first);
+    const { stores, user: first } = await linkedStores('Alice@Example.com ');
+    const { users } = stores;
+    expect((await linkedStores('alice@example.com', stores, 2)).user).toEqual(first);
     await users.setTimeZone(first.id, 'America/Chicago');
     expect((await users.findById(first.id))?.timeZone).toBe('America/Chicago');
+  });
+
+  it('forgets the old email when it changed at Ring', async () => {
+    const { stores, user } = await linkedStores();
+    await linkedStores('new@example.com', stores, 2);
+    expect(await stores.users.findById(user.id)).toBeUndefined();
+  });
+
+  it('links nothing when the token was deleted or replaced meanwhile', async () => {
+    const { pendingLinks, link, connections } = opened();
+    const pending = { accountId: 'a', sealedTokens: 'old', hardwareId: 'h', createdAt: 0 };
+    expect(await link(pending, 'alice@example.com', 1)).toBeUndefined();
+    await pendingLinks.put({ ...pending, sealedTokens: 'new' });
+    expect(await link(pending, 'alice@example.com', 1)).toBeUndefined();
+    expect(await connections.list()).toEqual([]);
+    expect(await pendingLinks.list()).toHaveLength(1);
+  });
+
+  it('never accepts a token write from before an account was deleted', async () => {
+    const { stores, connection } = await linkedStores();
+    await stores.erase('a', 'customer', 5);
+    const again = await linkedStores('alice@example.com', stores, 10);
+    expect(await stores.connections.replace(connection, connection.version)).toBe(false);
+    expect(await stores.connections.get('a')).toEqual(again.connection);
   });
 
   it('lets one request at a time claim a pending link', async () => {

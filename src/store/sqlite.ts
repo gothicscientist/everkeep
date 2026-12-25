@@ -64,7 +64,14 @@ const MIGRATIONS = [
     PRIMARY KEY (clip_id, companion_id));
   CREATE INDEX local_copies_account ON local_copies (account_id);
   `,
+  // Proof that deletions happen. It must never say whose data it was.
+  `
+  CREATE TABLE deletions (deleted_at INTEGER NOT NULL, source TEXT NOT NULL);
+  `,
 ];
+
+/** Condition for writes that must not outlive the Ring account. Takes its id. */
+const STILL_LINKED = 'EXISTS (SELECT 1 FROM connections WHERE account_id = ?)';
 
 export interface SqliteStores extends Stores {
   /** Throws if the stored tokens were encrypted with a different key. */
@@ -114,6 +121,19 @@ export function openSqliteStores(path: string): SqliteStores {
       .map((row) => JSON.parse(String(row.data)) as T);
   }
 
+  /** All of it happens, or none of it. */
+  function atomically<T>(work: () => T): T {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = work();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   /** The tables that are just one JSON record per Ring account. */
   function byAccount<T extends { accountId: string }>(table: 'billing' | 'drive') {
     return {
@@ -121,18 +141,36 @@ export function openSqliteStores(path: string): SqliteStores {
         return one<T>(`SELECT data FROM ${table} WHERE account_id = ?`, accountId);
       },
       async put(record: T) {
-        run(
-          `INSERT INTO ${table} (account_id, data) VALUES (?, ?)
-           ON CONFLICT (account_id) DO UPDATE SET data = excluded.data`,
-          record.accountId,
-          JSON.stringify(record),
+        return (
+          run(
+            `INSERT INTO ${table} (account_id, data) SELECT ?, ? WHERE ${STILL_LINKED}
+             ON CONFLICT (account_id) DO UPDATE SET data = excluded.data`,
+            record.accountId,
+            JSON.stringify(record),
+            record.accountId,
+          ) === 1
         );
-      },
-      async delete(accountId: string) {
-        run(`DELETE FROM ${table} WHERE account_id = ?`, accountId);
       },
     };
   }
+
+  // Read from the schema, so erasing cannot miss a table that is added later.
+  const accountTables = db
+    .prepare(
+      `SELECT t.name FROM sqlite_master t JOIN pragma_table_info(t.name) c
+       WHERE t.type = 'table' AND c.name = 'account_id'`,
+    )
+    .all()
+    .map((row) => String(row.name));
+
+  const deleteUnlinkedUser = (id: string) =>
+    run(
+      `DELETE FROM users WHERE id = ?1
+       AND NOT EXISTS (SELECT 1 FROM connections WHERE user_id = ?1)`,
+      id,
+    );
+
+  const checkpoint = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
 
   function user(where: 'id' | 'email', value: string): User | undefined {
     const row = db.prepare(`SELECT * FROM users WHERE ${where} = ?`).get(value);
@@ -146,29 +184,110 @@ export function openSqliteStores(path: string): SqliteStores {
   }
 
   return {
-    billing: byAccount<BillingRecord>('billing'),
-    drive: byAccount<DriveConnection>('drive'),
-
-    users: {
-      async findById(id) {
-        return user('id', id);
-      },
-      async findOrCreateByEmail(email) {
-        const normalized = email.trim().toLowerCase();
+    async link(pending, email, at) {
+      const { accountId, hardwareId, sealedTokens } = pending;
+      const normalized = email.trim().toLowerCase();
+      return atomically(() => {
+        const claimed = run(
+          `DELETE FROM pending_links
+           WHERE account_id = ? AND json_extract(data, '$.sealedTokens') = ?`,
+          accountId,
+          sealedTokens,
+        );
+        if (!claimed) return undefined;
         run(
           `INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)
            ON CONFLICT (email) DO NOTHING`,
           randomUUID(),
           normalized,
-          Date.now(),
+          at,
         );
-        return user('email', normalized)!;
+        const customer = user('email', normalized)!;
+        const existing = one<RingConnection>(
+          'SELECT data FROM connections WHERE account_id = ?',
+          accountId,
+        );
+        const connection: RingConnection = {
+          accountId,
+          userId: customer.id,
+          sealedTokens,
+          hardwareId,
+          status: 'active',
+          linkedAt: at,
+          refreshedAt: pending.createdAt,
+          // Never a number used before, even if the account was deleted in between:
+          // a refresh that started back then must not overwrite these tokens.
+          version: Math.max((existing?.version ?? 0) + 1, at),
+        };
+        run(
+          `INSERT INTO connections (account_id, user_id, version, data) VALUES (?, ?, ?, ?)
+           ON CONFLICT (account_id) DO UPDATE SET
+             user_id = excluded.user_id, version = excluded.version, data = excluded.data`,
+          accountId,
+          connection.userId,
+          connection.version,
+          JSON.stringify(connection),
+        );
+        // The email at Ring can change. Do not keep the old one.
+        if (existing && existing.userId !== customer.id) deleteUnlinkedUser(existing.userId);
+        return customer;
+      });
+    },
+
+    async erase(accountId, source, at) {
+      const erased = atomically(() => {
+        const connection = one<RingConnection>(
+          'SELECT data FROM connections WHERE account_id = ?',
+          accountId,
+        );
+        const drive = one<DriveConnection>(
+          'SELECT data FROM drive WHERE account_id = ?',
+          accountId,
+        );
+        for (const table of accountTables) {
+          run(`DELETE FROM ${table} WHERE account_id = ?`, accountId);
+        }
+        // The ids stay, so a webhook Ring sends again is still recognised.
+        run(
+          `UPDATE inbox SET due_at = NULL, job = NULL
+           WHERE job IS NOT NULL AND json_extract(job, '$.accountId') = ?`,
+          accountId,
+        );
+        if (connection) {
+          deleteUnlinkedUser(connection.userId);
+          run('INSERT INTO deletions (deleted_at, source) VALUES (?, ?)', at, source);
+        }
+        return { drive };
+      });
+      checkpoint();
+      return erased;
+    },
+
+    billing: byAccount<BillingRecord>('billing'),
+    drive: {
+      ...byAccount<DriveConnection>('drive'),
+      async replace(connection, previous) {
+        return (
+          run(
+            `UPDATE drive SET data = ?
+             WHERE account_id = ? AND json_extract(data, '$.sealedTokens') = ?`,
+            JSON.stringify(connection),
+            connection.accountId,
+            previous.sealedTokens,
+          ) === 1
+        );
+      },
+    },
+
+    users: {
+      async findById(id) {
+        return user('id', id);
       },
       async setTimeZone(id, timeZone) {
         run('UPDATE users SET time_zone = ? WHERE id = ?', timeZone, id);
       },
       async delete(id) {
-        run('DELETE FROM users WHERE id = ?', id);
+        deleteUnlinkedUser(id);
       },
     },
 
@@ -223,17 +342,6 @@ export function openSqliteStores(path: string): SqliteStores {
       async listByUser(userId) {
         return many<RingConnection>('SELECT data FROM connections WHERE user_id = ?', userId);
       },
-      async put(connection) {
-        run(
-          `INSERT INTO connections (account_id, user_id, version, data) VALUES (?, ?, ?, ?)
-           ON CONFLICT (account_id) DO UPDATE SET
-             user_id = excluded.user_id, version = excluded.version, data = excluded.data`,
-          connection.accountId,
-          connection.userId,
-          connection.version,
-          JSON.stringify(connection),
-        );
-      },
       async replace(connection, expectedVersion) {
         return (
           run(
@@ -247,28 +355,33 @@ export function openSqliteStores(path: string): SqliteStores {
           ) === 1
         );
       },
-      async delete(accountId) {
-        run('DELETE FROM connections WHERE account_id = ?', accountId);
-      },
     },
 
     clips: {
       async get(id) {
         return one<ClipRecord>('SELECT data FROM clips WHERE id = ?', id);
       },
-      async put(record) {
+      async add(record) {
         run(
           `INSERT INTO clips (id, account_id, event_id, event_time, next_attempt_at, data)
-           VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT (id) DO UPDATE SET
-             event_id = excluded.event_id, next_attempt_at = excluded.next_attempt_at,
-             data = excluded.data`,
+           SELECT ?, ?, ?, ?, ?, ? WHERE ${STILL_LINKED}
+           ON CONFLICT (id) DO NOTHING`,
           record.id,
           record.accountId,
           record.eventId ?? null,
           record.eventTime,
           record.nextAttemptAt ?? null,
           JSON.stringify(record),
+          record.accountId,
+        );
+      },
+      async update(record) {
+        run(
+          'UPDATE clips SET event_id = ?, next_attempt_at = ?, data = ? WHERE id = ?',
+          record.eventId ?? null,
+          record.nextAttemptAt ?? null,
+          JSON.stringify(record),
+          record.id,
         );
       },
       async delete(id) {
@@ -293,10 +406,6 @@ export function openSqliteStores(path: string): SqliteStores {
           accountId,
           eventId,
         );
-      },
-      async deleteByAccount(accountId) {
-        run('DELETE FROM clips WHERE account_id = ?', accountId);
-        run('DELETE FROM local_copies WHERE account_id = ?', accountId);
       },
     },
 
@@ -332,25 +441,32 @@ export function openSqliteStores(path: string): SqliteStores {
         return (
           run(
             `UPDATE pairings SET account_id = ?
-             WHERE secret_hash = ? AND account_id IS NULL AND expires_at > ?`,
+             WHERE secret_hash = ? AND account_id IS NULL AND expires_at > ? AND ${STILL_LINKED}`,
             accountId,
             secretHash,
             now,
+            accountId,
           ) === 1
         );
       },
       async deletePairing(secretHash) {
         run('DELETE FROM pairings WHERE secret_hash = ?', secretHash);
       },
-      async put(companion) {
-        run(
-          `INSERT INTO companions (id, account_id, token_hash, data) VALUES (?, ?, ?, ?)
-           ON CONFLICT (id) DO UPDATE SET data = excluded.data`,
-          companion.id,
-          companion.accountId,
-          companion.tokenHash,
-          JSON.stringify(companion),
+      async add(companion) {
+        return (
+          run(
+            `INSERT INTO companions (id, account_id, token_hash, data)
+             SELECT ?, ?, ?, ? WHERE ${STILL_LINKED}`,
+            companion.id,
+            companion.accountId,
+            companion.tokenHash,
+            JSON.stringify(companion),
+            companion.accountId,
+          ) === 1
         );
+      },
+      async setLastSeen(id, at) {
+        run("UPDATE companions SET data = json_set(data, '$.lastSeenAt', ?) WHERE id = ?", at, id);
       },
       async findByTokenHash(tokenHash) {
         return one<Companion>('SELECT data FROM companions WHERE token_hash = ?', tokenHash);
@@ -384,7 +500,7 @@ export function openSqliteStores(path: string): SqliteStores {
       async putCopy(copy) {
         run(
           `INSERT INTO local_copies (clip_id, companion_id, account_id, version, status, data)
-           VALUES (?, ?, ?, ?, ?, ?)
+           SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM clips WHERE id = ?)
            ON CONFLICT (clip_id, companion_id) DO UPDATE SET
              version = excluded.version, status = excluded.status, data = excluded.data`,
           copy.clipId,
@@ -393,6 +509,7 @@ export function openSqliteStores(path: string): SqliteStores {
           copy.version,
           copy.status,
           JSON.stringify(copy),
+          copy.clipId,
         );
       },
       async hasSavedCopy(clipId) {
@@ -401,11 +518,6 @@ export function openSqliteStores(path: string): SqliteStores {
             .prepare("SELECT 1 FROM local_copies WHERE clip_id = ? AND status = 'saved' LIMIT 1")
             .get(clipId) !== undefined
         );
-      },
-      async deleteByAccount(accountId) {
-        run('DELETE FROM companions WHERE account_id = ?', accountId);
-        run('DELETE FROM pairings WHERE account_id = ?', accountId);
-        run('DELETE FROM local_copies WHERE account_id = ?', accountId);
       },
     },
 
@@ -436,7 +548,8 @@ export function openSqliteStores(path: string): SqliteStores {
       },
       async retry(requestId, at) {
         run(
-          'UPDATE inbox SET due_at = ?, attempts = attempts + 1 WHERE request_id = ?',
+          `UPDATE inbox SET due_at = ?, attempts = attempts + 1
+           WHERE request_id = ? AND job IS NOT NULL`,
           at,
           requestId,
         );
@@ -462,9 +575,7 @@ export function openSqliteStores(path: string): SqliteStores {
       }
     },
 
-    checkpoint() {
-      db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    },
+    checkpoint,
 
     close() {
       db.close();

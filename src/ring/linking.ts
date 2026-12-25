@@ -86,19 +86,10 @@ export function createRingLinking(options: LinkingOptions) {
         }
         await client.completeLink(auth);
 
-        const user = await stores.users.findOrCreateByEmail(email);
-        const existing = await stores.connections.get(accountId);
-        await stores.connections.put({
-          accountId,
-          userId: user.id,
-          sealedTokens: link.sealedTokens,
-          hardwareId,
-          status: 'active',
-          linkedAt: now(),
-          refreshedAt: link.createdAt,
-          version: (existing?.version ?? 0) + 1,
-        });
-        await stores.pendingLinks.delete(accountId);
+        const user = await stores.link(link, email, now());
+        // Deleted, or Ring sent a newer token, while we were talking to Ring. A
+        // reload finds out which.
+        if (!user) return { status: 'busy' };
         logger.info('ring account linked', { accountId });
         return { status: 'linked', user, accountId };
       } catch (error) {

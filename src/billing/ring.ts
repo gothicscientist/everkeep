@@ -16,8 +16,6 @@ export interface Billing {
   isEntitled(accountId: string, device: DeviceRef): Promise<boolean>;
   /** Re-reads Ring, in case a webhook was missed. */
   reconcile(accountId: string): Promise<void>;
-  /** The Ring account is gone: forget what we know. Ring ends the charging. */
-  removeAccount(accountId: string): Promise<void>;
   onSubscriptionEvent(
     accountId: string,
     type: 'subscription_activated' | 'subscription_deactivated',
@@ -70,10 +68,6 @@ export function createRingBilling(options: RingBillingOptions): Billing {
 
     async reconcile(accountId) {
       await reconcile(accountId);
-    },
-
-    async removeAccount(accountId) {
-      await store.delete(accountId);
     },
 
     async onSubscriptionEvent(accountId, type, deviceIds) {

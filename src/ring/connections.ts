@@ -4,15 +4,17 @@
  */
 import type { TokenCipher } from '../crypto.js';
 import type { Logger } from '../log.js';
-import type { RingConnection, Stores } from '../store/types.js';
+import type { Erased, EraseSource, RingConnection, Stores } from '../store/types.js';
 import type { RingAuth, RingClient, RingTokens } from './client.js';
 import { RingApiError } from './http.js';
 
 const REFRESH_EARLY_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
+/** Ring's clock and ours can differ a little. */
+const CLOCK_MARGIN_MS = 60_000;
 
-/** Removes one kind of customer data when a Ring account is removed. */
-export type RemovalHook = (accountId: string, userId: string | undefined) => Promise<void>;
+/** Runs after a Ring account's data is erased, to withdraw access elsewhere. */
+export type RemovalHook = (accountId: string, erased: Erased) => Promise<void>;
 
 export class NeedsRelinkError extends Error {
   constructor() {
@@ -143,16 +145,25 @@ export function createRingConnections(options: ConnectionsOptions) {
       removalHooks.push(hook);
     },
 
+    /**
+     * True if Ring gave us access after this moment, so a removal from back then
+     * is about an earlier link. Close calls count as "no": linking again is a
+     * smaller harm than keeping data that should be gone.
+     */
+    async linkedAfter(accountId: string, time: number): Promise<boolean> {
+      const linkedAt = (await stores.connections.get(accountId))?.linkedAt;
+      const waiting = (await stores.pendingLinks.list()).find(
+        (link) => link.accountId === accountId,
+      );
+      return Math.max(linkedAt ?? 0, waiting?.createdAt ?? 0) > time + CLOCK_MARGIN_MS;
+    },
+
     /** Deletes everything held for a Ring account. Safe to run twice. */
-    async remove(accountId: string): Promise<void> {
-      const userId = (await stores.connections.get(accountId))?.userId;
-      for (const hook of removalHooks) await hook(accountId, userId);
-      await stores.pendingLinks.delete(accountId);
-      await stores.connections.delete(accountId);
-      if (userId && (await stores.connections.listByUser(userId)).length === 0) {
-        await stores.users.delete(userId);
-      }
-      logger.info('ring account removed', { accountId });
+    async remove(accountId: string, source: EraseSource = 'ring'): Promise<void> {
+      const erased = await stores.erase(accountId, source, now());
+      for (const hook of removalHooks) await hook(accountId, erased);
+      // No account id: the log outlives the customer.
+      logger.info('ring account removed', { source });
     },
   };
 }

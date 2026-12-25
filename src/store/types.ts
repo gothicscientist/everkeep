@@ -35,8 +35,8 @@ export interface RingConnection {
 
 export interface UserStore {
   findById(id: string): Promise<User | undefined>;
-  findOrCreateByEmail(email: string): Promise<User>;
   setTimeZone(id: string, timeZone: string): Promise<void>;
+  /** Does nothing while a Ring account is still linked to this user. */
   delete(id: string): Promise<void>;
 }
 
@@ -54,10 +54,8 @@ export interface ConnectionStore {
   get(accountId: string): Promise<RingConnection | undefined>;
   list(): Promise<RingConnection[]>;
   listByUser(userId: string): Promise<RingConnection[]>;
-  put(connection: RingConnection): Promise<void>;
   /** Conditional write: false if the stored version is no longer `expectedVersion`. */
   replace(connection: RingConnection, expectedVersion: number): Promise<boolean>;
-  delete(accountId: string): Promise<void>;
 }
 
 /** What we last learned from Ring about a customer's payment. */
@@ -70,8 +68,8 @@ export interface BillingRecord {
 
 export interface BillingStore {
   get(accountId: string): Promise<BillingRecord | undefined>;
-  put(record: BillingRecord): Promise<void>;
-  delete(accountId: string): Promise<void>;
+  /** False once the Ring account is gone. */
+  put(record: BillingRecord): Promise<boolean>;
 }
 
 /** A webhook whose work is not done yet. */
@@ -92,6 +90,7 @@ export interface InboxStore {
   add(requestId: string, job: string, now: number): Promise<boolean>;
   /** Unfinished jobs that are due, oldest first. */
   due(now: number, limit: number): Promise<InboxJob[]>;
+  /** Ignored if the job was erased while it ran. */
   retry(requestId: string, at: number): Promise<void>;
   /** Erases the job and keeps only the id. */
   finish(requestId: string): Promise<void>;
@@ -107,8 +106,10 @@ export interface DriveConnection {
 
 export interface DriveStore {
   get(accountId: string): Promise<DriveConnection | undefined>;
-  put(connection: DriveConnection): Promise<void>;
-  delete(accountId: string): Promise<void>;
+  /** False once the Ring account is gone. */
+  put(connection: DriveConnection): Promise<boolean>;
+  /** False if the stored tokens are no longer the ones in `previous`. */
+  replace(connection: DriveConnection, previous: DriveConnection): Promise<boolean>;
 }
 
 export type NotSavedReason =
@@ -172,7 +173,10 @@ export interface ClipRecord {
 
 export interface ClipStore {
   get(id: string): Promise<ClipRecord | undefined>;
-  put(record: ClipRecord): Promise<void>;
+  /** Starts a record. Ignored if it exists, or once the Ring account is gone. */
+  add(record: ClipRecord): Promise<void>;
+  /** Changes a record. A deleted one stays deleted, however late the write. */
+  update(record: ClipRecord): Promise<void>;
   delete(id: string): Promise<void>;
   /** Records whose nextAttemptAt has arrived, oldest first. */
   listDue(now: number): Promise<ClipRecord[]>;
@@ -180,7 +184,6 @@ export interface ClipStore {
   listByAccount(accountId: string): Promise<ClipRecord[]>;
   /** Records already matched to this Ring event. */
   listByEvent(accountId: string, eventId: string): Promise<ClipRecord[]>;
-  deleteByAccount(accountId: string): Promise<void>;
 }
 
 /** The Everkeep program on a customer's PC or NAS, paired with one Ring account. */
@@ -222,20 +225,25 @@ export interface CompanionStore {
   /** False when too many pairings are already waiting. Expired ones are dropped first. */
   addPairing(pairing: Pairing, now: number, limit: number): Promise<boolean>;
   findPairing(by: { code: string } | { secretHash: string }, now: number): Promise<Pairing | undefined>;
-  /** False if it is gone or someone already approved it. */
+  /** False if it is gone, someone already approved it, or the Ring account is gone. */
   approvePairing(secretHash: string, accountId: string, now: number): Promise<boolean>;
   deletePairing(secretHash: string): Promise<void>;
-  put(companion: Companion): Promise<void>;
+  /** False once the Ring account is gone. */
+  add(companion: Companion): Promise<boolean>;
+  setLastSeen(id: string, at: number): Promise<void>;
   findByTokenHash(tokenHash: string): Promise<Companion | undefined>;
   listByAccount(accountId: string): Promise<Companion[]>;
   delete(id: string): Promise<void>;
   /** Recordings since `since` that this computer has not handled yet, newest first. */
   pending(companion: Companion, since: number, limit: number): Promise<ClipRecord[]>;
+  /** Ignored once the recording's record is gone. */
   putCopy(copy: LocalCopy): Promise<void>;
   /** Has any computer saved this recording? */
   hasSavedCopy(clipId: string): Promise<boolean>;
-  deleteByAccount(accountId: string): Promise<void>;
 }
+
+/** Who asked for the deletion: the customer here, or Ring on their behalf. */
+export type EraseSource = 'customer' | 'ring';
 
 export interface Stores {
   companions: CompanionStore;
@@ -246,4 +254,20 @@ export interface Stores {
   users: UserStore;
   pendingLinks: PendingLinkStore;
   connections: ConnectionStore;
+  /**
+   * Turns a waiting Ring token into a linked account, creating the customer if
+   * needed. Undefined if the token was deleted or replaced meanwhile.
+   */
+  link(pending: PendingLink, email: string, at: number): Promise<User | undefined>;
+  /**
+   * Erases everything held for a Ring account in one step, including queued
+   * work, and the customer when this was their last Ring account. Later writes
+   * by work already under way are ignored. Safe to repeat.
+   */
+  erase(accountId: string, source: EraseSource, at: number): Promise<Erased>;
+}
+
+/** What the caller still needs in order to withdraw access elsewhere. */
+export interface Erased {
+  drive?: DriveConnection;
 }
