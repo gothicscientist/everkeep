@@ -1,0 +1,262 @@
+// Photographs a new customer's first week in the REAL Everkeep app, at phone and desktop width.
+// Ring and Google are the in-process fakes from test/helpers, so names and clips are sample data.
+// Everything else (linking, webhooks, backup, pages) is the code customers use.
+// Run: node capture.mjs <app checkout with node_modules> <folder for the pictures> [scene ...]
+
+import { spawn } from 'node:child_process';
+import { log } from 'node:console';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { argv, env, exit } from 'node:process';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { pathToFileURL, URL, URLSearchParams } from 'node:url';
+
+if (!argv[3]) throw new Error('Usage: node capture.mjs <app checkout> <output folder> [scene ...]');
+const app = resolve(argv[2]);
+const out = resolve(argv[3]);
+const wanted = argv.slice(4);
+mkdirSync(out, { recursive: true });
+
+// ---- The app's clock, so dates are the same on every run ----
+const RealDate = Date;
+let now = RealDate.parse('2026-12-01T14:00:00Z');
+globalThis.Date = class extends RealDate {
+  constructor(...args) {
+    super(...(args.length ? args : [now]));
+  }
+  static now() {
+    return now;
+  }
+};
+
+const require = createRequire(join(app, 'package.json'));
+const { createServer: createVite } = await import(pathToFileURL(join(app, 'node_modules/vite/dist/node/index.js')));
+const request = require('supertest');
+const vite = await createVite({
+  root: app, configFile: false, logLevel: 'error', appType: 'custom',
+  cacheDir: mkdtempSync(join(tmpdir(), 'everkeep-vite-')),
+  server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
+});
+const { setup, link, linkParams, ORIGIN } = await vite.ssrLoadModule('/test/helpers/setup.ts');
+const { deliver, ringPayload } = await vite.ssrLoadModule('/test/helpers/webhooks.ts');
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const customer = { accountId: 'ava1.ring.account.sample', email: 'sample@example.com' };
+const CAMERAS = [{ id: 'front', name: 'Front Door' }, { id: 'drive', name: 'Driveway' }];
+/** New York wall time in December (UTC-5). */
+const at = (day, time) => RealDate.parse(`2026-12-${day}T${time}-05:00`);
+
+let planEnds = at('31', '09:00:00');
+
+/** A customer who has just linked Ring, with two paid cameras. */
+async function linked() {
+  now = at('01', '09:00:00');
+  const ctx = setup();
+  ctx.fake.setDevices(customer.accountId, CAMERAS);
+  ctx.fake.setSubscriptions(customer.accountId, [{ devices: CAMERAS.map(({ id }) => id), expiresAt: planEnds }]);
+  const cookie = (await link(ctx, customer)).headers['set-cookie'][0].split(';')[0];
+  await ctx.maintain();
+  const post = (path, body = {}) => request(ctx.app).post(path).set('Cookie', cookie).set('Origin', ORIGIN).type('form').send(body);
+  const send = async (type, attributes) => {
+    await deliver(ctx.app, ringPayload({ accountId: customer.accountId, type, attributes })).expect(200);
+    await ctx.queue.idle();
+  };
+  let serial = 0;
+  /** Ring reports a clip. The backup worker looks at it when `work` runs. */
+  const event = async (camera, start, seconds, kind = 'motion', subType) => {
+    const end = start + seconds * SECOND;
+    now = end + 20 * SECOND;
+    ctx.fake.setEvents(camera, [{ id: `event-${(serial += 1)}`, type: kind, start, end, preroll: 0 }]);
+    await send(kind === 'ding' ? 'button_press' : 'motion_detected', { source: camera, timestamp: start + 2 * SECOND, ...(subType && { sub_type: subType }) });
+  };
+  const work = async () => {
+    now += MINUTE;
+    await ctx.backup.runDue();
+  };
+  return { ctx, cookie, post, send, event, work };
+}
+
+/** Connects Google Drive and returns the page Google sends the customer back to. */
+async function connected() {
+  const house = await linked();
+  const connect = await house.post('/api/drive/connect', { accountId: customer.accountId, timeZone: 'America/New_York' }).expect(303);
+  house.ctx.google.addCode('google-code');
+  const back = await request(house.ctx.app).get('/api/drive/callback').set('Cookie', house.cookie)
+    .query({ state: new URL(connect.headers.location).searchParams.get('state'), code: 'google-code' }).expect(303);
+  return { ...house, landing: back.headers.location };
+}
+
+async function firstClip() {
+  const house = await connected();
+  await house.event('front', at('01', '09:12:04'), 24, 'ding');
+  await house.work();
+  return house;
+}
+
+async function firstDays() {
+  const house = await firstClip();
+  for (const [camera, day, time, kind, subType] of [
+    ['drive', '01', '17:41:10', 'motion', 'vehicle'], ['front', '02', '08:03:55', 'motion', 'human'],
+    ['drive', '02', '12:20:31', 'motion'], ['front', '02', '16:47:02', 'motion', 'package_delivery'],
+  ]) {
+    await house.event(camera, at(day, time), 30, kind, subType);
+    await house.work();
+    now += 10 * MINUTE;
+    await house.ctx.backup.runDue();
+  }
+  return house;
+}
+
+/** Each scene is one moment of the first week: who the customer is by then, and the page they see. */
+const scenes = {
+  '01-link': async () => {
+    now = at('01', '09:00:00');
+    return { ...(await linked()), cookie: '', path: `/ring/link?${new URLSearchParams(linkParams(customer))}` };
+  },
+  '02-linked': async () => ({ ...(await linked()), path: '/ring/linked' }),
+  '03-clips-no-drive': async () => {
+    const house = await linked();
+    await house.event('front', at('01', '09:12:04'), 24, 'ding');
+    await house.work();
+    return { ...house, path: '/clips' };
+  },
+  '04-drive-connected': async () => {
+    const house = await connected();
+    return { ...house, path: house.landing };
+  },
+  '05-waiting': async () => ({ ...(await connected()), path: '/clips' }),
+  '06-copying': async () => {
+    const house = await connected();
+    await house.event('front', at('01', '09:12:04'), 24, 'ding');
+    return { ...house, path: '/clips' };
+  },
+  '07-first-saved': async () => ({ ...(await firstClip()), path: '/clips' }),
+  '08-quiet-day': async () => {
+    const house = await firstDays();
+    now = at('04', '18:30:00');
+    await house.ctx.maintain();
+    return { ...house, path: '/clips' };
+  },
+  '09-offline': async () => {
+    const house = await firstDays();
+    now = at('03', '10:15:05');
+    await house.send('device_offline', { source: 'drive', source_type: 'devices', timestamp: at('03', '10:15:00') });
+    now = at('03', '13:00:00');
+    return { ...house, path: '/clips' };
+  },
+  '10-drive-full': async () => {
+    const house = await firstDays();
+    house.ctx.google.setStorageFull(true);
+    await house.event('front', at('03', '08:15:20'), 30, 'motion', 'human');
+    await house.work();
+    return { ...house, path: '/clips' };
+  },
+  '11-drive-signed-out': async () => {
+    const house = await firstDays();
+    house.ctx.google.withdrawAccess();
+    await house.event('front', at('03', '11:15:20'), 30, 'motion', 'human');
+    await house.work();
+    return { ...house, path: '/clips' };
+  },
+  '12-ring-signed-out': async () => {
+    const house = await firstDays();
+    house.ctx.fake.revokeAccessTokens();
+    house.ctx.fake.revokeRefreshTokens();
+    await house.event('front', at('03', '11:15:20'), 30, 'motion', 'human');
+    await house.work();
+    return { ...house, path: '/clips' };
+  },
+  '13-settings': async () => ({ ...(await firstDays()), path: '/settings' }),
+  '14-plan-ended-clips': async () => {
+    planEnds = at('15', '09:00:00');
+    const house = await firstDays();
+    now = planEnds + 60 * MINUTE;
+    return { ...house, path: '/clips' };
+  },
+  '15-plan-ended-settings': async () => {
+    planEnds = at('15', '09:00:00');
+    const house = await firstDays();
+    now = planEnds + 60 * MINUTE;
+    return { ...house, path: '/settings' };
+  },
+  '16-cameras': async () => ({ ...(await firstDays()), path: '/ring/linked' }),
+  '17-no-cameras': async () => {
+    const house = await connected();
+    house.ctx.fake.setDevices(customer.accountId, []);
+    await house.ctx.maintain();
+    return { ...house, path: '/clips' };
+  },
+  '18-two-offline-long-name': async () => {
+    const house = await connected();
+    house.ctx.fake.setDevices(customer.accountId, [
+      { id: 'front', name: 'BackyardGateCameraNextToTheOldGardenShed1234', offline: true },
+      { id: 'drive', name: 'Driveway', offline: true },
+    ]);
+    now += 10 * MINUTE;
+    await house.ctx.maintain();
+    return { ...house, path: '/clips' };
+  },
+};
+
+// ---- Chrome ----
+const profile = mkdtempSync(join(tmpdir(), 'everkeep-capture-'));
+const chrome = spawn(env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' });
+const portFile = join(profile, 'DevToolsActivePort');
+for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
+await sleep(200);
+const [port] = readFileSync(portFile, 'utf8').split('\n');
+const target = (await (await globalThis.fetch(`http://127.0.0.1:${port}/json`)).json()).find(({ type }) => type === 'page');
+const socket = new globalThis.WebSocket(target.webSocketDebuggerUrl);
+await new Promise((done) => socket.addEventListener('open', done));
+let serial = 0;
+const waiting = new Map();
+socket.addEventListener('message', ({ data }) => {
+  const message = JSON.parse(data);
+  waiting.get(message.id)?.(message.result);
+});
+const call = (method, params = {}) => new Promise((done) => {
+  waiting.set((serial += 1), done);
+  socket.send(JSON.stringify({ id: serial, method, params }));
+});
+const evaluate = async (expression) => (await call('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+
+const SIZES = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
+const problems = [];
+
+try {
+  for (const [name, prepare] of Object.entries(scenes)) {
+    if (wanted.length && !wanted.some((part) => name.includes(part))) continue;
+    planEnds = at('31', '09:00:00');
+    const { ctx, cookie, path } = await prepare();
+    const server = createServer((req, res) => {
+      req.headers.cookie = cookie;
+      ctx.app(req, res);
+    });
+    await new Promise((done) => server.listen(0, '127.0.0.1', done));
+    for (const [size, { width, height }] of Object.entries(SIZES)) {
+      await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1.5, mobile: width < 700 });
+      await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}${path}` });
+      await sleep(500);
+      if ((await evaluate('document.documentElement.scrollWidth')) > width) problems.push(`${name}-${size} is wider than the screen`);
+      const { data } = await call('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(out, `${name}-${size}.png`), data, 'base64');
+    }
+    // The smallest phone: nothing may leave the screen.
+    await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
+    await sleep(100);
+    if ((await evaluate('document.documentElement.scrollWidth')) > 320) problems.push(`${name} is wider than a 320 px screen`);
+    server.close();
+    log(`captured ${name}`);
+  }
+  for (const problem of problems) log(`PROBLEM: ${problem}`);
+} finally {
+  chrome.kill();
+  await vite.close();
+}
+exit(problems.length ? 1 : 0);

@@ -11,6 +11,7 @@ import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
 import type { RingConnection, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
+import { GOOGLE_STORAGE } from '../ui/nextStep.js';
 
 export interface AccountRouterDeps {
   sessions: Sessions;
@@ -47,11 +48,17 @@ export const CANCEL_STEPS =
 /** The same words everywhere: nobody should delete the account to stop paying. */
 export const DELETION_BILLING = 'Deleting your account does not stop Ring from charging you.';
 
-export function timeZoneSelect(selected: string): string {
+/** Shown when Ring no longer accepts our access. Only opening Everkeep from Ring fixes it. */
+export const RING_SIGNED_OUT =
+  '<aside class="notice warn"><strong>Ring is signed out</strong><p>New clips are not saved. Open Everkeep from the Ring app to link it again.</p></aside>';
+
+/** Without a `saved` zone, app.js picks the browser's own. */
+export function timeZoneSelect(saved: string | undefined): string {
+  const selected = saved ?? DEFAULT_TIME_ZONE;
   const zones = Intl.supportedValuesOf('timeZone')
     .map((zone) => `<option${zone === selected ? ' selected' : ''}>${escapeHtml(zone)}</option>`)
     .join('');
-  return `<label>Your time zone, used in folder and file names <select name="timeZone">${zones}</select></label>`;
+  return `<label>Your time zone, used in folder and file names <select name="timeZone"${saved ? '' : ' data-guess-zone'}>${zones}</select></label>`;
 }
 
 export function send(
@@ -139,28 +146,34 @@ export function accountRouter(deps: AccountRouterDeps): Router {
 </form>
 </details>`;
 
-  async function driveSection(connection: RingConnection, timeZone: string): Promise<string> {
-    if (!deps.drive) return '';
-    const { accountId } = connection;
+  /** `todo` is true while Google Drive is the thing the customer has to fix. */
+  async function driveSection(
+    accountId: string,
+    savedZone: string | undefined,
+  ): Promise<{ html: string; todo: boolean; isNew: boolean }> {
+    if (!deps.drive) return { html: '', todo: false, isNew: false };
     const status = await deps.drive.destination.status(accountId);
     if (status === 'active') {
       const full = await deps.stores.clips.waitingForSpace(accountId, now() - 3 * DAY_MS);
-      return `<h2>Google Drive</h2><p>${
+      const html = `<h2>Google Drive</h2>${
         full
-          ? 'Full. Free up space today and the waiting clips are saved.'
-          : 'Connected. Clips are saved in a folder called Everkeep.'
-      }</p>${disconnectForm(accountId)}`;
+          ? `<p>Full. Free up space today and the waiting clips are saved.</p>
+<div><a class="btn gold" href="${GOOGLE_STORAGE}"><span>See what fills it</span></a></div>`
+          : '<p>Connected. Clips are saved in a folder called Everkeep.</p>'
+      }${disconnectForm(accountId)}`;
+      return { html, todo: full, isNew: false };
     }
     const notice =
       status === 'needs_reconnect'
         ? '<p>Google Drive stopped accepting saves. Connect it again.</p>'
         : '<p>Everkeep can only see the files it creates there. An average home may use about 11 GB a month, so check your free space.</p>';
-    return `<h2>Google Drive</h2>${notice}
-<form method="post" action="/api/drive/connect">
+    const html = `<h2>Google Drive</h2>${notice}
+<form class="stack" method="post" action="/api/drive/connect">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
-${timeZoneSelect(timeZone)}
-<button class="btn gold sm" type="submit"><span>Connect Google Drive</span></button>
+${timeZoneSelect(savedZone)}
+<div><button class="btn gold" type="submit"><span>${status === 'needs_reconnect' ? 'Reconnect' : 'Connect'} Google Drive</span></button></div>
 </form>${status === 'needs_reconnect' ? disconnectForm(accountId) : ''}`;
+    return { html, todo: true, isNew: status === 'none' };
   }
 
   async function cameraSection(accountId: string, timeZone: string): Promise<string> {
@@ -205,15 +218,25 @@ ${timeZoneSelect(timeZone)}
       send(res, 401, 'Not signed in', SIGN_IN);
       return;
     }
-    const sections: string[] = [];
-    for (const connection of await deps.stores.connections.listByUser(user.id)) {
-      const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
-      sections.push(
-        await cameraSection(connection.accountId, timeZone),
-        await driveSection(connection, timeZone),
-        (await deps.companionSection?.(connection, timeZone)) ?? '',
+    const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
+    const connections = await deps.stores.connections.listByUser(user.id);
+    const panels: string[] = [];
+    let isNew = false;
+    for (const connection of connections) {
+      const cameras = await cameraSection(connection.accountId, timeZone);
+      const drive = await driveSection(connection.accountId, user.timeZone);
+      const computer = (await deps.companionSection?.(connection, timeZone)) ?? '';
+      isNew ||= drive.isNew && !deps.companionSection;
+      // What needs the customer comes first and stands alone.
+      if (drive.todo) panels.push(`<div class="panel todo">${drive.html}</div>`);
+      panels.push(
+        `<div class="panel">${cameras}${drive.todo ? '' : drive.html}${computer}</div>`,
       );
     }
+    // Asking for the cameras above is what tells us whether Ring still accepts us.
+    const signedOut = (await deps.stores.connections.listByUser(user.id)).some(
+      ({ status }) => status === 'needs_relink',
+    );
     if (deps.drive) {
       // The Drive form redirects to Google, which browsers check against form-action.
       res.set(
@@ -229,15 +252,13 @@ ${timeZoneSelect(timeZone)}
     send(
       res,
       200,
-      'Your cameras',
-      `<div class="panel">
-<p>Signed in as ${escapeHtml(user.email)}.</p>
-<p><a href="/clips">Your clips</a> · <a href="/incidents">Incidents</a> · <a href="/settings">Settings</a></p>
-</div>
-<div class="panel">${sections.join('')}</div>
+      isNew ? 'One step left' : 'Your cameras',
+      `${signedOut ? RING_SIGNED_OUT : ''}
+${panels.join('')}
 <div class="panel">
 <p>Everkeep saves motion and doorbell clips recorded after linking, without sound.</p>
-<p><a href="/account/delete">Delete my account</a></p>
+<p><a href="/clips">Your clips</a> · <a href="/incidents">Incidents</a> · <a href="/settings">Settings</a></p>
+<p class="sub">Signed in as ${escapeHtml(user.email)}. <a href="/account/delete">Delete my account</a></p>
 </div>`,
       { nav: 'settings' },
     );
@@ -373,7 +394,8 @@ ${timeZoneSelect(timeZone)}
       send(res, 400, 'Google Drive was not connected', `<p>${reason}</p>${back}`);
       return;
     }
-    res.redirect(303, '/ring/linked');
+    // Clips says what happens next, in every state.
+    res.redirect(303, '/clips');
   });
 
   return router;

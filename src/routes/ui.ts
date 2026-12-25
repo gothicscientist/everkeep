@@ -15,10 +15,17 @@ import type { Coverage } from '../backup/coverage.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml, page } from '../html.js';
 import type { Sessions } from '../session.js';
-import type { Stores } from '../store/types.js';
+import type { CameraRecord, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { auroraBannerSvg } from '../ui/pine.js';
-import { CANCEL_STEPS, DEFAULT_TIME_ZONE, DELETION_BILLING, SIGN_IN } from './account.js';
+import { isPaid } from '../ui/nextStep.js';
+import {
+  CANCEL_STEPS,
+  DEFAULT_TIME_ZONE,
+  DELETION_BILLING,
+  RING_SIGNED_OUT,
+  SIGN_IN,
+} from './account.js';
 import { clipStatus, clipTick, clipType, gapTimes } from './archive.js';
 
 export interface UiRouterDeps {
@@ -108,6 +115,20 @@ export async function readLiveStatus(
   };
 }
 
+/** One camera in Settings: a mark, its name and what Everkeep does with it. */
+function cameraState(camera: CameraRecord & { online?: boolean }, paid: boolean): string {
+  const [mark, look, words] = camera.encrypted
+    ? ['!', 'gap', 'Encrypted · Cannot save while encryption is on']
+    : !paid
+      ? ['·', 'muted', 'Not in your plan · Not saved']
+      : camera.online === false
+        ? ['!', 'gap', 'In your plan · Offline now']
+        : camera.encrypted === undefined
+          ? ['·', 'muted', 'In your plan · Ring did not say whether it is encrypted']
+          : ['✓', '', 'In your plan'];
+  return `<span class="tick ${look}" aria-hidden="true">${mark}</span><div class="grow"><strong>${escapeHtml(camera.name)}</strong><div class="sub">${words}</div></div>`;
+}
+
 export function uiRouter(deps: UiRouterDeps): Router {
   const { sessions, stores, pc } = deps;
   const now = deps.now ?? Date.now;
@@ -163,30 +184,46 @@ export function uiRouter(deps: UiRouterDeps): Router {
       return;
     }
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
+    const accountIds = (await stores.connections.listByUser(user.id)).map((c) => c.accountId);
+    let status = await readLiveStatus(deps, accountIds, now());
+    if (!status.planActive) {
+      // "Check my plan" leads here, often right after paying: ask Ring now. When Ring
+      // does not answer, the page shows what Ring said before.
+      await Promise.all(accountIds.map((id) => deps.coverage.list(id).catch(() => undefined)));
+      status = await readLiveStatus(deps, accountIds, now());
+    }
     const connections = await stores.connections.listByUser(user.id);
-    const accountIds = connections.map((c) => c.accountId);
-    const status = await readLiveStatus(deps, accountIds, now());
     const cameras = (await stores.cameras.list(accountIds)).filter((c) => !c.removedAt);
+
+    const billing = new Map(
+      await Promise.all(accountIds.map(async (id) => [id, await stores.billing.get(id)] as const)),
+    );
+    const paid = (camera: CameraRecord) => isPaid(camera, billing.get(camera.accountId), now());
+    const paidCount = cameras.filter(paid).length;
 
     // Billing status: "Paid through [date]" (never "Renews").
     let planCopy: string;
+    let planSteps = `<h3>Change or cancel</h3>
+  <p>${CANCEL_STEPS} Saved clips stay where they are.</p>`;
     if (status.planActive && status.paidThrough) {
       const until = dateAndTime(status.paidThrough, timeZone).date;
-      planCopy = `<span class="chip">Active</span> <strong>Automatic backup</strong> · Paid through ${escapeHtml(until)}`;
+      planCopy = `<span class="chip">Active</span> <strong>Paid through ${escapeHtml(until)}</strong>`;
     } else if (status.planActive) {
-      planCopy = `<span class="chip">Active</span> <strong>Automatic backup</strong>`;
+      planCopy = '<span class="chip">Active</span>';
     } else if (status.paidThrough && status.paidThrough <= now()) {
       const ended = dateAndTime(status.paidThrough, timeZone).date;
       planCopy = `<span class="chip warn">Saving is paused</span> Your plan ended ${escapeHtml(ended)}.`;
+      planSteps = `<h3>Restart your plan in Ring My Apps</h3>
+  <p>Open Ring My Apps in the Ring app, restart your Everkeep plan, then come back to this page. Saved clips stay where they are.</p>`;
     } else {
-      planCopy = `<span class="chip off">Saving is paused</span> Check your plan in Ring My Apps.`;
+      planCopy = `<span class="chip off">Saving is paused</span> Start your plan in Ring My Apps.`;
     }
 
     const driveRow =
       status.driveStatus === 'active' && status.driveFull
         ? `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow"><strong>Google Drive</strong><div class="bad">Full · Free up space today to save waiting clips</div></div><a href="/ring/linked">Manage</a></li>`
         : status.driveStatus === 'active'
-          ? `<li><span class="tick" aria-hidden="true">✓</span><div class="grow"><strong>Google Drive</strong><div class="sub">Connected · Saving plain MP4s to Everkeep folder</div></div><a href="/ring/linked">Manage</a></li>`
+          ? `<li><span class="tick" aria-hidden="true">✓</span><div class="grow"><strong>Google Drive</strong><div class="sub">Connected · Plain MP4s in the Everkeep folder</div></div><a href="/ring/linked">Manage</a></li>`
           : status.driveStatus === 'needs_reconnect'
             ? `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow"><strong>Google Drive</strong><div class="bad">Signed out · Reconnect today to save waiting clips</div></div><a class="btn gold sm" href="/ring/linked"><span>Reconnect</span></a></li>`
             : `<li><span class="tick muted" aria-hidden="true">·</span><div class="grow"><strong>Google Drive</strong><div class="sub">Not connected yet</div></div><a class="btn sm" href="/ring/linked"><span>Connect Google Drive</span></a></li>`;
@@ -200,15 +237,18 @@ export function uiRouter(deps: UiRouterDeps): Router {
         ? `<ul class="rows">${cameras
             .map(
               (c) =>
-                `<li><span class="tick ${c.encrypted ? 'gap' : ''}" aria-hidden="true">${c.encrypted ? '!' : '✓'}</span><div class="grow"><strong>${escapeHtml(c.name)}</strong><div class="sub">${c.encrypted ? 'Encrypted · Cannot save while encryption is on' : 'Shared with Everkeep'}</div></div><a href="/ring/linked">Details</a></li>`,
+                `<li>${cameraState(c, paid(c))}<a href="/ring/linked">Details</a></li>`,
             )
             .join('')}</ul>`
         : '<p class="sub">No cameras synced yet. <a href="/ring/linked">Check cameras</a></p>';
 
-    const body = `<section class="panel">
+    const signedOut = connections.some((c) => c.status === 'needs_relink');
+    const body = `${signedOut ? RING_SIGNED_OUT : ''}
+<section class="panel">
   <h2>Plan · Automatic backup</h2>
   <p>${planCopy}</p>
-  <p class="sub">$2.99 per camera, per month. ${CANCEL_STEPS}</p>
+  <p class="sub">${paidCount ? `${paidCount} ${paidCount === 1 ? 'camera' : 'cameras'} in your plan. ` : ''}$2.99 per camera, per month.</p>
+  ${planSteps}
 </section>
 
 <section class="stack-sm">

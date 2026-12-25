@@ -142,6 +142,37 @@ The code to copy is [`motion.css`](design-boards/pine-v4/motion.css). See it in 
 6. **Make leaving easy.** Say "Paid through" and the date, link to Ring My Apps, and keep their files theirs.
 7. **Send good news.** A short monthly note: clips kept, clips past 180 days, anything missed (designed in [Board 004](design-boards/004-design-kit-emails-search-and-public-pages.md)). In month 1, omit "past 180 days" and tell the owner the exact date their first clip crosses 180 days.
 
+### The first week: one clear next step
+
+There is no free trial, so a new customer has already paid when they first open Everkeep. In every state the top card answers three things, in this order: is it working, what do I have, and what do I do now. See [before and after](design-boards/first-week/README.md). These rules come from looking at our own screens (A for what we saw, no customer data yet).
+
+| State | The card says | Next step |
+|---|---|---|
+| Drive not connected | One step left | **Connect Google Drive** |
+| Connected, nothing yet | Ready for your first clip | Press the doorbell or walk past a camera |
+| First clip copying | Your first clip is on its way | None. Nothing to do |
+| First clip saved | Your first clip is saved | **Watch it** |
+| Quiet day | The count, the last clip, "Nothing new from Ring since." | None |
+| One camera offline | The count, then a note that names the camera | Check its power and Wi-Fi |
+| No camera from Ring, or none it can save | The count stays. No camera to save | **Review cameras** |
+| Drive full | The count stays. Google Drive is full | **See what fills it** |
+| Drive signed out | The count stays. Google Drive signed out | **Reconnect Drive** |
+| Ring signed out | The count stays. Ring is signed out | Open Everkeep from the Ring app |
+| Plan ended | The count stays. Your plan ended, with the date | **Check my plan** opens Settings: the end date and "Restart your plan in Ring My Apps" |
+
+1. **One next step per state.** One gold button at most. When there is nothing to do, show no button.
+2. **Fix the first broken link first.** Check in this order: Ring, plan, cameras, Drive. Name one problem, not four.
+3. **Say "saving" only when all four work.** A live light over a broken link is the worst thing we can show.
+4. **Trouble never hides what they own.** The count stays on the card.
+5. **Words before a zero.** "Ready for your first clip" beats "0 clips kept". Hide numbers that are still zero.
+6. **Celebrate the first clip once.** The sky lights up only when an open page sees the count go from none to one. A reload shows the same words, still. With "reduce motion" on, only the words change.
+7. **Quiet is a state.** Show when the last clip came, so silence does not look like a fault.
+8. **The panel that needs them goes first,** with a gold edge. When it is done, it goes back to its place.
+9. **Tools wait.** Search stays closed until someone opens it, and is not there before the first clip.
+10. **Check marks are earned.** No check beside a camera that is not in the plan.
+11. **Cancelling is in plain sight.** Under "Change or cancel" in Settings, with "Saved clips stay where they are."
+12. **A picture that fails becomes a plain green tile,** never a broken icon.
+
 ## 8. Checklists
 
 **Every store picture**
@@ -158,6 +189,7 @@ The code to copy is [`motion.css`](design-boards/pine-v4/motion.css). See it in 
 
 - [ ] Squint: one thing stands out, and it is the right thing
 - [ ] One more line deleted
+- [ ] Someone who just paid can tell if it is working, and what to do next
 - [ ] Cover the logo. Could it be another app? If so, start again
 - [ ] Ember means only not saved, always with a symbol or word beside it
 - [ ] Works with an offline camera, an empty list and a very long camera name
@@ -185,4 +217,5 @@ When a design choice is about to be made or a result comes in, add one line belo
 | 2026-12-25 | Black and white felt sterile, and caveats on pictures killed the desire to buy | Founder review of v2 | Pine brand, evergreen and gold, limits moved into the listing text |
 | 2026-12-25 | Winning apps share one hero object, one huge number and one color world | Nine apps studied | Sections 1, 2 and 4 rewritten |
 | 2026-12-25 | A growing tree and earned badges felt like a gimmick. The golden trunk looked out of place and matched the moon | Founder review of Pine v3 | No gamification, no growing tree, no earned badges. White moon, dark trunk, one intentional glow. Rules 1, 2 and 4 and sections 1, 4, 5 and 7 rewritten |
+| 2026-12-25 | With Ring signed out, the Clips page still said "Copying new clip". Before Drive was connected, it said "0 clips kept" and gave no next step | Captures of 16 states on phone and desktop | First-week rules in section 7, and a new line in the screen checklist |
 | 2026-12-25 | Live SVG blur filters dropped hero frame rate to 52 fps, and companion pairing uses an 8-character `XXXX-XXXX` device code approved in the signed-in web app | Local Chrome measurement & `src/routes/companion.ts` | Pre-rendered 3-layer WebP hero for 60 fps compositor motion; added zero-gamification tactile rules for timeline scrubbing, export completion, and first-session activation |

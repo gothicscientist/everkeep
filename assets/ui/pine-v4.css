@@ -136,12 +136,16 @@ summary { padding: 6px 0; cursor: pointer; }
 }
 .vault .num { font-size: 56px; line-height: 1; font-weight: 800; letter-spacing: -.03em; }
 .vault .what { font: 700 19px/1.25 var(--display); letter-spacing: -.01em; color: #e7f6ed; }
+.vault .headline { font: 800 30px/1.12 var(--display); letter-spacing: -.025em; text-wrap: balance; }
+.vault .headline + .sub, .vault .what + .sub { margin-top: 6px; }
 .vault .sub { color: #d5f2de; }
+.vault .btn { margin-top: 20px; text-shadow: none; } /* room for the raised button face */
+.m-first.go .headline { animation: ease-up calc(.55s * var(--t)) calc(.5s * var(--t)) var(--out) backwards; }
 /* The pine and moon stand in a square as tall as the card, on the right. Words end before it. */
 .vault > div:last-child { max-width: calc(100% - 164px); }
-.vault a { color: #d5f2de; text-decoration: underline; }
-.vault a.pill { color: #fff; padding-left: 14px; text-decoration: none; }
-.vault a.pill:hover { text-decoration: underline; }
+.vault a:not(.btn) { color: #d5f2de; text-decoration: underline; }
+.vault a.pill:not(.btn) { color: #fff; padding-left: 14px; text-decoration: none; }
+.vault a.pill:not(.btn):hover { text-decoration: underline; }
 .pills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
 .pill {
@@ -247,10 +251,14 @@ summary { padding: 6px 0; cursor: pointer; }
 }
 .nudge[hidden] { display: none; }
 
+/* The one panel that needs the customer now. */
+.panel.todo { box-shadow: 0 0 0 2px var(--gold), var(--lift); }
+
 /* Alerts & problem banners */
 .notice {
   border-radius: 16px; padding: 14px 18px; display: grid; gap: 6px;
   background: #eaf5ee; border: 1px solid #c5e3d0; color: var(--pine-900);
+  grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; /* long camera names */
 }
 .notice.warn { background: #fff5df; border-color: #f0cf85; color: #5b3207; }
 .notice.danger { background: var(--ember-bg); border-color: #efb89c; color: #6e1f06; }
@@ -258,6 +266,9 @@ summary { padding: 6px 0; cursor: pointer; }
 /* Forms */
 form.inline { display: inline; }
 .panel ul:not(.rows) > li > form { margin: 14px 0 10px; } /* room for the raised button face */
+.search { display: block; padding: 14px 22px; }
+.search > summary { font-weight: 700; padding: 0; }
+.search > form { margin: 14px 0 10px; }
 .filter-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .field-group { display: grid; gap: 5px; }
 label { font-size: 13px; font-weight: 700; color: var(--ink-2); display: grid; gap: 5px; }
@@ -359,6 +370,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
   .main { padding: 16px 16px 32px; }
   .vault { padding: 20px; }
   .vault .num { font-size: 42px; }
+  .vault .headline { font-size: 25px; }
+  .vault .btn > span { padding-inline: 14px; }
   /* The pine and moon keep the bottom right corner; words stay beside them. */
   .vault .stage { height: 132px; }
   .vault > div:last-child { max-width: calc(100% - 124px); text-shadow: 0 1px 8px rgb(3 38 27 / .8); }

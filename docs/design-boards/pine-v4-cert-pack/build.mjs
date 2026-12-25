@@ -58,8 +58,10 @@ const sky = { sky: 'day', horizon: 900, trees: [{ x: 112, y: 1000, scale: 1.3 },
 
 // =========================================================================
 // 1. THE LISTING SET, in store order (Drive-only, DEC-005). Frame 1 is also the main image.
-//    No sample camera pictures: a real clip carries Ring's watermark, and these have none.
+//    Frame 2 shows clip pictures. Sample ones are marked SAMPLE and must not be submitted: a real clip
+//    carries Ring's watermark. Capture again with --pictures and our own test-camera stills to replace them.
 // =========================================================================
+const { pictures } = JSON.parse(readFileSync(new URL('./captures/source.json', import.meta.url), 'utf8'));
 const listing = {
   '1-plain-mp4': `<div class="fr">${F(0, { moon: [922, 112, 66], horizon: 900 })}
     <h1 class="h-lg">Plain MP4s.<br>Yours to keep.</h1>
@@ -122,7 +124,7 @@ page('listing-sheet', 'Listing set', contactSheet(
   'Google Drive only', '',
   [
     ['1', 'Ready for review. To check: real Drive file names', listing['1-plain-mp4']],
-    ['2', 'Ready for review', listing['2-saves-itself']],
+    ['2', pictures === 'sample' ? 'Do not submit yet. Needs our own camera pictures' : 'Ready for review', listing['2-saves-itself']],
     ['3', 'Ready for review', listing['3-past-180-days']],
     ['4', 'Ready for review', listing['4-whole-case']],
     ['5', 'Ready for review. To check: price Ring approved', listing['5-price']],
@@ -179,7 +181,7 @@ const storeGridBody = `<div class="board-wrap">
     <p>At this size only the headline can be read, so each headline has to work alone. The three on the right are common layouts we drew ourselves, not real apps.</p>
     <div class="grid-160-row">
       ${thumb160(listing['1-plain-mp4'], 'Everkeep 1', 'Also the main image')}
-      ${thumb160(listing['2-saves-itself'], 'Everkeep 2', 'Real Clips page')}
+      ${thumb160(listing['2-saves-itself'], 'Everkeep 2', 'Real Clips page. Do not submit yet, needs our own camera pictures')}
       ${thumb160(listing['3-past-180-days'], 'Everkeep 3', 'Past 180 days')}
       ${thumb160(listing['4-whole-case'], 'Everkeep 4', 'Real incident page')}
       ${thumb160(listing['5-price'], 'Everkeep 5', 'Price')}

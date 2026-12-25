@@ -2,11 +2,17 @@
 // It runs the app from a checkout, sends it Ring-shaped events through the same webhook, backup and
 // incident code customers use, and photographs the pages with headless Chrome.
 // Ring and Google are the in-process fakes from test/helpers, so the household and its clips are sample data.
-// Run: node capture-app.mjs <path to an app checkout with node_modules>
+// Run: node capture-app.mjs <path to an app checkout with node_modules> [--pictures <folder>]
+//
+// The app fetches clip pictures from Ring. Without --pictures the fake Ring answers with licensed sample
+// photos, each marked SAMPLE, so a frame made from them cannot be submitted by mistake.
+// For the frames we submit, pass a folder with stills from our own test cameras, with Ring's watermark:
+// JPEGs of 320 x 180 whose names start with front, drive or garage. Each camera uses its files in turn.
 
 import { execFileSync, spawn } from 'node:child_process';
 import { log } from 'node:console';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { Buffer } from 'node:buffer';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -14,8 +20,10 @@ import { join, resolve } from 'node:path';
 import { argv, env, exit } from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL, URL } from 'node:url';
+import { scene } from '../pine-v4/parts.mjs';
 
-if (!argv[2]) throw new Error('Usage: node capture-app.mjs <app checkout>');
+if (!argv[2] || (argv[3] && (argv[3] !== '--pictures' || !argv[4]))) throw new Error('Usage: node capture-app.mjs <app checkout> [--pictures <folder>]');
+const pictureFolder = argv[4] && resolve(argv[4]);
 const app = resolve(argv[2]);
 const out = join(import.meta.dirname, 'captures');
 mkdirSync(out, { recursive: true });
@@ -71,6 +79,7 @@ async function pairPc(ctx, post) {
 async function household(companion) {
   now = at('11-25', '09:00:00');
   const ctx = setup({ companion });
+  answerPictures(ctx.fake);
   const cookie = (await link(ctx, customer)).headers['set-cookie'][0].split(';')[0];
   const post = (path, body = {}) => request(ctx.app).post(path).set('Cookie', cookie).set('Origin', ORIGIN).type('form').send(body);
   ctx.fake.setDevices(customer.accountId, CAMERAS);
@@ -163,6 +172,55 @@ const call = (method, params = {}) => new Promise((done) => {
   socket.send(JSON.stringify({ id: serial, method, params }));
 });
 
+// ---- What the fake Ring answers when the app asks for a clip's picture ----
+/** One JPEG of 320 x 180, the size the app asks Ring for. */
+async function drawSample(name, options) {
+  const photo = scene(name, options).replace(/\.\.\/assets\/([\w-]+\.jpg)/, (_, file) =>
+    `data:image/jpeg;base64,${readFileSync(new URL(`../pine-v4/assets/${file}`, import.meta.url)).toString('base64')}`);
+  const html = `<!doctype html><style>body{margin:0;width:320px;height:180px;overflow:hidden;position:relative}.scene{display:block;width:320px;height:180px}
+    .night{filter:grayscale(1) brightness(.62) contrast(1.15)}b{position:absolute;left:0;right:0;top:0;background:#fff;color:#000;font:800 46px/56px Arial;text-align:center}</style>${photo}<b>SAMPLE</b>`;
+  await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 180, deviceScaleFactor: 1, mobile: false });
+  const { frameTree } = await call('Page.getFrameTree');
+  await call('Page.setDocumentContent', { frameId: frameTree.frame.id, html });
+  await sleep(400);
+  const { data } = await call('Page.captureScreenshot', { format: 'jpeg', quality: 88 });
+  return Buffer.from(data, 'base64');
+}
+
+async function samplePictures() {
+  const day = { front: await drawSample('porch'), drive: await drawSample('drive'), garage: await drawSample('driveCar') };
+  const night = { front: await drawSample('porch', { night: true }), drive: await drawSample('drive', { night: true }), garage: await drawSample('driveCar', { night: true }) };
+  const parcel = await drawSample('porch', { parcel: true });
+  return (camera, time) => {
+    if (camera === 'front' && time > at('12-18', '13:47:00') && time < at('12-18', '13:58:00')) return parcel;
+    const hour = new RealDate(time - 5 * 60 * MINUTE).getUTCHours();
+    return (hour >= 7 && hour < 17 ? day : night)[camera];
+  };
+}
+
+function testCameraPictures(folder) {
+  const files = readdirSync(folder).filter((name) => /\.jpe?g$/i.test(name)).sort();
+  const byCamera = Object.fromEntries(CAMERAS.map(({ id }) => [id, files.filter((name) => name.toLowerCase().startsWith(id)).map((name) => readFileSync(join(folder, name)))]));
+  for (const { id } of CAMERAS) if (!byCamera[id].length) throw new Error(`${folder} has no JPEG whose name starts with "${id}"`);
+  const chosen = new Map();
+  return (camera, time) => {
+    const key = `${camera} ${time}`;
+    if (!chosen.has(key)) chosen.set(key, byCamera[camera][[...chosen.keys()].filter((other) => other.startsWith(`${camera} `)).length % byCamera[camera].length]);
+    return chosen.get(key);
+  };
+}
+
+const pictureOf = pictureFolder ? testCameraPictures(pictureFolder) : await samplePictures();
+function answerPictures(fake) {
+  const answer = fake.fetch;
+  fake.fetch = async (input, init) => {
+    const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+    if (url.hostname !== 'media.ring.test' || url.pathname !== '/image') return answer(input, init);
+    const [camera, time] = url.searchParams.get('label').split('|');
+    return new globalThis.Response(new Uint8Array(pictureOf(camera, Number(time))));
+  };
+}
+
 /** Serves the app to Chrome as the signed-in sample customer. */
 async function photograph({ ctx, cookie }, shots) {
   const server = createServer((req, res) => {
@@ -204,7 +262,7 @@ try {
   // A merge made only for this capture is not on GitHub, so the merged commits are recorded instead.
   const commits = execFileSync('git', ['-C', app, 'log', '-1', '--format=%H %P'], { encoding: 'utf8' }).trim().split(' ');
   const appCommits = commits.length > 2 ? commits.slice(1) : commits.slice(0, 1);
-  writeFileSync(join(out, 'source.json'), `${JSON.stringify({ appCommits }, null, 2)}\n`);
+  writeFileSync(join(out, 'source.json'), `${JSON.stringify({ appCommits, pictures: pictureFolder ? 'test cameras' : 'sample' }, null, 2)}\n`);
   writeFileSync(join(out, 'drive-files.json'), `${JSON.stringify(files, null, 2)}\n`);
   log(files.join('\n'));
 
