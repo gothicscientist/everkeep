@@ -331,6 +331,13 @@ describe('first screen and Google connection', () => {
     await motion(context);
     await context.backup.runDue();
     expect(await page()).toContain('<summary>Disconnect Google Drive</summary>');
+    // Said before the click and again after it: Google ends the access for the whole login.
+    const facts = [
+      'Other Ring accounts using the same Google login also lose Drive access.',
+      'Saved clips stay in your Drive. Ring billing continues.',
+    ];
+    const form = (await page()).split('action="/api/drive/disconnect"')[1]?.split('</form>')[0];
+    for (const fact of facts) expect(form).toContain(fact);
 
     // Nobody else can do it.
     await disconnect(account.accountId, 'https://evil.test').expect(403);
@@ -340,6 +347,7 @@ describe('first screen and Google connection', () => {
 
     const done = await disconnect().expect(200);
     expect(done.text).toContain('Google Drive is disconnected');
+    for (const fact of facts) expect(done.text).toContain(fact);
     expect(context.google.revoked).toHaveLength(1);
     expect(await context.stores.drive.get(account.accountId)).toBeUndefined();
     expect(context.google.videos()).toHaveLength(1);

@@ -643,6 +643,11 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(css).toMatch(/\.lane-seg\.waiting \{[^}]*dashed/);
   });
 
+  it('wraps a long email address on a phone', async () => {
+    const css = (await request(setup().app).get('/assets/pine-v4.css')).text;
+    expect(css).toMatch(/^p \{[^}]*overflow-wrap: anywhere;/m);
+  });
+
   it('styles every button', async () => {
     const context = await linked(true);
     const paths = ['/clips', '/incidents', '/settings', '/ring/linked', '/account/delete'];

@@ -108,6 +108,10 @@ const ENCRYPTION_STEPS = `<p>To save an encrypted camera:</p>
 <ol><li>Open the Ring app.</li><li>Pause TAKE, or turn off end-to-end encryption.</li><li>Come back and check the camera again.</li></ol>
 <p><a href="https://ring.com/support/articles/m508l/Using-TAKE-Throw-Away-the-Key-Encryption">What this changes in Ring</a></p>`;
 
+// Google ends the whole grant, so every Ring account that saves to this login stops too.
+const SHARED_GOOGLE_LOGIN = 'Other Ring accounts using the same Google login also lose Drive access.';
+const DISCONNECT_KEEPS = 'Saved clips stay in your Drive. Ring billing continues.';
+
 export function accountRouter(deps: AccountRouterDeps): Router {
   const router = Router();
   const now = deps.now ?? Date.now;
@@ -129,7 +133,8 @@ export function accountRouter(deps: AccountRouterDeps): Router {
 <summary>Disconnect Google Drive</summary>
 <form class="stack-sm" method="post" action="/api/drive/disconnect">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
-<p>Everkeep stops saving there. Clips already in your Drive stay. Your Ring plan does not change.</p>
+<p>Everkeep stops saving there. ${SHARED_GOOGLE_LOGIN}</p>
+<p>${DISCONNECT_KEEPS}</p>
 <div><button class="btn danger sm" type="submit"><span>Disconnect</span></button></div>
 </form>
 </details>`;
@@ -322,7 +327,7 @@ ${timeZoneSelect(timeZone)}
       res,
       200,
       'Google Drive is disconnected',
-      `<p>Clips already in your Drive stay there. New clips are not saved there until you connect it again.</p>${back}`,
+      `<p>New clips are not saved there until you connect it again. ${SHARED_GOOGLE_LOGIN}</p><p>${DISCONNECT_KEEPS}</p>${back}`,
     );
   });
 
