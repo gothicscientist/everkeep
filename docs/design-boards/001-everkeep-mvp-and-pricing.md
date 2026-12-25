@@ -271,7 +271,6 @@ The last row would remove our strongest difference and the feature owners asked 
 | Risk | Level | Response |
 |---|---|---|
 | Seen as a copy of existing backup apps (3.1, 3.3) | High | Local folder, archive and gap log shown first; light incident layer visible; pivot email checked for backup |
-| Privacy zones | High | Ring says apps must not store video from areas marked as privacy zones, and its docs do not say whether delivered clips are already masked. Test in staging and ask Ring. If they are not masked, the MVP does not save cameras that have a privacy zone, and the listing says so |
 | Promoting before approval | High | Ring's [Schedule, section 4](https://developer.amazon.com/docs/ring/ring-appstore-schedule.html) says we may not "sell, make available, or promote" the product before Ring approves it. Ask whether a waitlist page is allowed before spending on ads |
 | Contest audit | High | Count only active paid subscriptions from Ring's own records, per unique account. No fake accounts, bots, paid installs, reimbursements, giveaways or pricing timed to May 1 |
 | Wrong price locked in | High | The plan is final once submitted. Check that it reads $2.99, monthly, no free trial before pressing Submit |
@@ -281,6 +280,7 @@ The last row would remove our strongest difference and the feature owners asked 
 | Sharing with police (4.3.1) | Medium | Customer downloads and sends it. Clear confirmation each time |
 | Accusing or shaming people (1.2.5 to 1.2.7) | Medium | No public pages, suspect lists or cross-customer data |
 | App name | Medium | Never "Ring" or "Amazon" in name or domain. Confirm "Everkeep" is clear to use before certification |
+| Privacy zones | Low | Ring [applies them to video before we receive it](https://developer.amazon.com/docs/ring/certify.html) (preflight check UX-20), so cameras with privacy zones can be saved without extra masking. Never show zone coordinates to customers. Confirm with one test clip in staging |
 
 None of these holds up engineering. The full Official Rules text was not found on any page we opened, so contest facts come from Ring's Challenge page.
 
@@ -298,14 +298,13 @@ None of these holds up engineering. The full Official Rules text was not found o
 
 **Ready-to-send request to Ring Developer Support** (not sent; goes through the Chief of Staff)
 
-> Subject: Five questions before we submit our Ring Appstore app
+> Subject: Four questions before we submit our Ring Appstore app
 >
 > We are building an app that automatically saves a customer's new Ring recordings to storage they own. We could not find these answers in your documentation. Could you confirm them in writing?
 >
 > 1. **PC and NAS companion:** May a program the customer installs on their own PC or NAS download their recordings directly, using the short-lived pre-signed links our server gets from your API? If not, may the clips pass through our server instead?
 > 2. **TAKE encryption:** When will partner apps be able to process the most recent 24 hours of TAKE-encrypted video?
 > 3. **Reviewer access:** Our app has no free trial. How should your reviewers get past the subscription step during certification?
-> 4. **Privacy zones:** Are a customer's privacy zones already masked in the recordings you deliver to apps?
-> 5. **Waitlist page:** Before the app is approved, may we publish a page that describes it and collects email addresses, with nothing for sale?
+> 4. **Waitlist page:** Before the app is approved, may we publish a page that describes it and collects email addresses, with nothing for sale?
 
 If there is no reply, raise question 1 first at Ring's office hours on January 8 and 13, and still ask for the answer in writing.
