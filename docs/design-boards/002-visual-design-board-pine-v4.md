@@ -148,6 +148,6 @@ Full size: [linked](pine-v4/png/first-run-1-linked.png), [encrypted camera](pine
 | **"Ring" in pictures** | Frames 1 and 3 use the name to describe whose clips they are. If Ring's reviewer objects, they become "Own your footage." and "180-day limit" |
 | **Glow** | The Founder picks A, B, C or D |
 | **Name** | "Everkeep" is still a working name |
-| **Next screens** | Settings, activity, alerts, empty states, cover image and video storyboard get the same look (PR #18) |
+| **Next screens** | Settings, activity, problem screens, the case page and the video are in [Board 003](003-app-states-identity-and-video.md) |
 
 **Credits.** Photos are from Unsplash under the [Unsplash License](https://unsplash.com/license): [front door](https://unsplash.com/photos/grey-house-exterior-with-front-door-uzNUoanh8ok), [porch](https://unsplash.com/photos/grey-house-exterior-with-concrete-porch-en_HaoPY6zc), [patio](https://unsplash.com/photos/concrete-patio-and-fenced-backyard-3WvOuqnqQ0M), [lawn](https://unsplash.com/photos/backyard-with-wooden-fence-and-patio-x1rFTWcXoOc), [driveway](https://unsplash.com/photos/white-house-with-garage-and-driveway-5UCliAbz1jw), [car](https://unsplash.com/photos/white-car-in-autumn-leaf-driveway-ekm45EdHNFo). We removed the house number and number plate, and drew the parcel. The pine, icons and landscape are our own drawings. Typefaces are Bricolage Grotesque and Hanken Grotesk, both under the Open Font License included in `pine-v4/assets/`.
