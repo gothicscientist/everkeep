@@ -1,0 +1,68 @@
+/* Everkeep design tokens, Pine v4. Load this first, then components.css. Colours have one job each:
+   evergreen = saved, mint glow = saving right now, white = the moon, gold = the biggest action or copying, ember = not saved. */
+@font-face { font-family: "Hanken Grotesk"; src: url("fonts/hanken-grotesk.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Bricolage Grotesque"; src: url("fonts/bricolage-grotesque.woff2") format("woff2"); font-weight: 600 800; font-display: swap; }
+:root {
+  color-scheme: light;
+
+  /* Evergreen */
+  --pine-950: #052a1c; --pine-900: #0a3a29; --pine-800: #0f5139; --pine-700: #14694a;
+  --green: #1f9a62; --leaf: #46cf8b; --mint: #d5f2de; --mint-soft: #e6f4e4;
+  --green-text: #147a4c;                    /* links and text buttons on ivory or card */
+  --aurora: #7dffc4; --aurora-soft: #a9ffd8; /* only while saving works */
+
+  /* Paper */
+  --ivory: #fbf6ea; --card: #fffdf7; --sand: #f2e9d4; --line: #e7dcc3; --track: #e6dabd;
+  --field-line: #8c7f5f;                    /* edges of inputs, 3:1 or more against card */
+
+  /* Ink */
+  --ink: #12291e; --ink-2: #54685b; --on-pine: #ffffff; --on-pine-2: #cfe6d7;
+
+  /* Gold, cedar, ember */
+  --gold: #ffc24b; --gold-soft: #ffe9b0; --gold-edge: #a95a10; --gold-ink: #3c2003; --amber: #f0902c;
+  --cedar: #a9562a; --cedar-dark: #6f3517;
+  --ember: #b43c14; --ember-bg: #fde4d5; --ember-stripe: #f9d3bd;
+
+  /* Faces: top to bottom */
+  --face-green: linear-gradient(#188552, #107044); --edge-green: #073d29;
+  --face-gold: linear-gradient(#ffd66f, #ffb437);
+  --face-soft: linear-gradient(#fffefa, #fbf4e2); --edge-soft: #d6c8a6; --rim-soft: #e4d8bc;
+  --face-ember: linear-gradient(#c6481d, #a63410); --edge-ember: #6b1f07;
+  --face-saved: linear-gradient(#3cc986, #178354);
+  --face-busy: linear-gradient(#ffd66f, #f7a030);
+  --face-pine: linear-gradient(var(--pine-900), var(--pine-950));
+
+  /* Type. Display for headings, counts and buttons; text for everything else. */
+  --display: "Bricolage Grotesque", "Hanken Grotesk", system-ui, sans-serif;
+  --text: "Hanken Grotesk", system-ui, sans-serif;
+  --type-count: 800 76px/72px var(--display);   /* letter-spacing -.03em */
+  --type-count-phone: 800 58px/54px var(--display);
+  --type-h1: 750 34px/38px var(--display);      /* letter-spacing -.025em */
+  --type-h2: 700 22px/26px var(--display);      /* letter-spacing -.015em */
+  --type-action: 700 17px/22px var(--display);
+  --type-lead: 500 17px/24px var(--text);
+  --type-body: 500 15px/20px var(--text);
+  --type-label: 700 15px/20px var(--text);
+  --type-small: 700 13px/16px var(--text);
+
+  /* Space, in steps of 4 */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px; --s-12: 48px;
+
+  /* Corners */
+  --r-tag: 13px; --r-item: 12px; --r-card: 16px; --r-panel: 20px; --r-hero: 24px; --r-round: 999px;
+
+  /* Shadows */
+  --lift: 0 1px 0 #fff inset, 0 1px 2px rgb(60 45 15 / .12), 0 10px 24px -8px rgb(60 45 15 / .22);
+  --lift-pine: 0 16px 32px -12px rgb(5 42 28 / .5);
+  --lift-modal: 0 1px 0 #fff inset, 0 30px 60px -12px rgb(3 27 18 / .55);
+  --glow-new: 0 0 0 3px var(--aurora-soft), 0 0 44px 6px rgb(95 239 174 / .6);
+
+  /* Motion. The first two are springs. --t slows everything down for checking (4 = quarter speed). */
+  --t: 1;
+  --spring: linear(0, .129, .414, .726, .98, 1.139, 1.202, 1.192, 1.141, 1.076, 1.019, .98, .961, .959, .967, .98, .993, 1.002, 1.007, 1.009, 1.007, 1.005, 1.002, 1);
+  --settle: linear(0, .064, .212, .392, .569, .724, .847, .937, .998, 1.033, 1.05, 1.054, 1.05, 1.042, 1.032, 1.023, 1.014, 1.008, 1.003, 1);
+  --out: cubic-bezier(.2, .8, .2, 1);
+
+  /* Sizes that repeat */
+  --touch: 44px; --control: 52px; --side: 216px;
+}
