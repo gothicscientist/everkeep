@@ -214,6 +214,63 @@ export function renderSavingStoppedEmail(input: {
   return { subject, html, text, headers: unsubscribeHeaders(input.stopUrl) };
 }
 
+/** Ring no longer accepts our access. Only the Ring app can fix it, so there is no button. */
+export function renderRingLinkEndedEmail(input: {
+  emailsUrl: string;
+  stopUrl: string;
+  companyName: string;
+  postalAddress: string;
+  pc: boolean;
+}): RenderedEmail {
+  const subject = 'Everkeep: Ring is signed out, saving has stopped';
+  const headline = 'Ring is signed out';
+  const subline = 'New clips are not saved until you link Ring again.';
+  const steps = [
+    'Open Everkeep from the Ring app to link it again.',
+    'Do not remove Everkeep in Ring. That deletes your Everkeep account.',
+  ];
+  const savedNote = input.pc
+    ? 'Clips already saved stay in your Google Drive and on your computer.'
+    : 'Clips already saved stay in your Google Drive.';
+
+  const html = wrapHtml({
+    title: subject,
+    preview: subline,
+    bannerTone: 'warn',
+    headline,
+    subline,
+    bodyHtml: `<ol style="margin:0 0 16px 0;padding-left:20px;">${steps
+      .map((s) => `<li style="margin:6px 0;">${escapeHtml(s)}</li>`)
+      .join('')}</ol>
+<p style="margin:0;color:#55665E;">${escapeHtml(savedNote)}</p>`,
+    footer: {
+      emailsUrl: input.emailsUrl,
+      stopUrl: input.stopUrl,
+      stopLabel: 'Stop saving alerts',
+      companyName: input.companyName,
+      postalAddress: input.postalAddress,
+    },
+  });
+
+  const legal = [input.companyName, input.postalAddress].filter(Boolean).join(', ');
+  const text = [
+    'EVERKEEP',
+    '',
+    headline,
+    subline,
+    '',
+    ...steps.map((s, i) => `${i + 1}. ${s}`),
+    '',
+    savedNote,
+    '',
+    `Change emails: ${input.emailsUrl}`,
+    `Stop saving alerts: ${input.stopUrl}`,
+    ...(legal ? [legal] : []),
+  ].join('\n');
+
+  return { subject, html, text, headers: unsubscribeHeaders(input.stopUrl) };
+}
+
 function joinList(items: string[]): string {
   if (items.length <= 1) return items[0] ?? '';
   if (items.length === 2) return `${items[0]} and ${items[1]}`;

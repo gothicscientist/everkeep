@@ -1,6 +1,7 @@
 /**
  * Calm retention & operations email alert engine (Design Board 004):
- * - Immediate "Saving stopped" alert when Google Drive disconnects or fills up (deduped).
+ * - Immediate "Saving stopped" alert when the Ring link ends, or Google Drive disconnects or
+ *   fills up (deduped).
  * - 15-minute double-check "Camera offline" alert with multi-camera coalescing (Wi-Fi first)
  *   and max 1 routine offline email per 24 hours.
  * - Single "Camera back online" recovery email (only if an offline alert went out).
@@ -13,6 +14,7 @@ import {
   renderBackOnlineEmail,
   renderMonthlyDigestEmail,
   renderOfflineGapEmail,
+  renderRingLinkEndedEmail,
   renderSavingStoppedEmail,
 } from '../email/templates.js';
 import type { Logger } from '../log.js';
@@ -145,6 +147,48 @@ export function createAlertEngine(deps: AlertEngineDeps) {
   function stopUrlFor(userId: string, category: UnsubscribeCategory): string {
     const token = deps.unsubscribe.issue(userId, category);
     return `${deps.publicBaseUrl}/alerts/unsubscribe?token=${encodeURIComponent(token)}`;
+  }
+
+  /** Ring no longer accepts our access, so nothing is saved until the customer links again. */
+  async function processEndedLink(
+    { accountId, linkedAt }: RingConnection,
+    user: User,
+    at: number,
+  ): Promise<number> {
+    if (!deps.email) return 0;
+    if (!(await deps.stores.alerts.getPrefs(user.id)).savingStopped) return 0;
+    // The plan cannot be read any more, so what counts is what Ring said last.
+    const billing = await deps.stores.billing.get(accountId);
+    const paid = billing?.coverage.some(
+      ({ expiresAt, deviceIds, locationIds }) =>
+        expiresAt > billing.updatedAt && deviceIds.length + locationIds.length > 0,
+    );
+    if (!paid) return 0;
+    const dedupeKey = `ring_link_ended:${linkedAt}`;
+    if (await deps.stores.alerts.hasDelivered(accountId, 'saving_stopped', dedupeKey)) return 0;
+
+    const rendered = renderRingLinkEndedEmail({
+      emailsUrl: `${deps.publicBaseUrl}/settings/emails`,
+      stopUrl: stopUrlFor(user.id, 'saving_stopped'),
+      companyName: deps.companyName,
+      postalAddress: deps.postalAddress,
+      pc: deps.pc,
+    });
+    await deps.email.send({
+      to: user.email,
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      headers: rendered.headers,
+    });
+    await deps.stores.alerts.recordDelivery({
+      accountId,
+      kind: 'saving_stopped',
+      dedupeKey,
+      sentAt: at,
+      data: { reason: 'ring_link_ended' },
+    });
+    return 1;
   }
 
   async function processAccount(
@@ -452,11 +496,13 @@ export function createAlertEngine(deps: AlertEngineDeps) {
         const at = now();
         const connections = await deps.stores.connections.list();
         for (const connection of connections) {
-          if (connection.status !== 'active') continue;
           const user = await deps.stores.users.findById(connection.userId);
           if (!user) continue;
           try {
-            totalSent += await processAccount(connection, user, at);
+            totalSent +=
+              connection.status === 'active'
+                ? await processAccount(connection, user, at)
+                : await processEndedLink(connection, user, at);
           } catch (error) {
             deps.logger.error('alert processing failed', {
               accountId: connection.accountId,

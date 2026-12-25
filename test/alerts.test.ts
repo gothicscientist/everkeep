@@ -74,6 +74,85 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect((await ctx.alerts.runDue()).sent).toBe(0);
   });
 
+  it('says once per link that Ring is signed out, and how to link again', async () => {
+    const mail = createMemoryMail();
+    const ctx = setup({ emailTransport: mail.transport });
+    const account = { accountId: 'acct-end', email: 'end@example.com' };
+    await link(ctx, account);
+    const endLink = async () => {
+      ctx.fake.revokeAccessTokens();
+      ctx.fake.revokeRefreshTokens();
+      await expect(
+        ctx.connections.withAuth(account.accountId, (auth) => ctx.client.getProfile(auth)),
+      ).rejects.toThrow('link Ring again');
+    };
+    // The plan runs out a moment after Ring was last asked, and it cannot be asked any more.
+    const { refreshedAt } = (await ctx.stores.connections.get(account.accountId))!;
+    await ctx.stores.billing.put({
+      accountId: account.accountId,
+      coverage: [{ deviceIds: ['cam-1'], locationIds: [], expiresAt: refreshedAt + 1 }],
+      updatedAt: refreshedAt,
+    });
+
+    await endLink();
+    expect((await ctx.alerts.runDue()).sent).toBe(1);
+    expect((await ctx.alerts.runDue()).sent).toBe(0);
+    const [email] = mail.sent;
+    expect(email!.to).toBe(account.email);
+    expect(email!.subject).toBe('Everkeep: Ring is signed out, saving has stopped');
+    for (const body of [email!.html, email!.text]) {
+      expect(body).toContain('Ring is signed out');
+      expect(body).toContain('New clips are not saved until you link Ring again.');
+      expect(body).toContain('Open Everkeep from the Ring app to link it again.');
+      expect(body).toContain('Do not remove Everkeep in Ring. That deletes your Everkeep account.');
+      expect(body).toContain('Clips already saved stay in your Google Drive.');
+      expect(body).not.toContain('To start saving again');
+      expect(body).not.toContain('Finish linking');
+      expect(body).not.toContain('/ring/link');
+    }
+    expect(email!.text).toContain('1. Open Everkeep from the Ring app to link it again.');
+    expect(email!.text).toContain(
+      '2. Do not remove Everkeep in Ring. That deletes your Everkeep account.',
+    );
+    expect(email!.html).not.toContain('display:inline-block;background:#1B6B4F');
+
+    // Linked again, and that link ends too: a new email.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await link(ctx, account, 'code-2');
+    expect((await ctx.stores.connections.get(account.accountId))?.status).toBe('active');
+    const again = (await ctx.stores.connections.get(account.accountId))!;
+    await ctx.stores.billing.put({
+      accountId: account.accountId,
+      coverage: [{ deviceIds: ['cam-1'], locationIds: [], expiresAt: again.refreshedAt + 1 }],
+      updatedAt: again.refreshedAt,
+    });
+    await endLink();
+    expect((await ctx.alerts.runDue()).sent).toBe(1);
+  });
+
+  it.each([
+    ['the customer turned these emails off', { expiresIn: 1000, deviceIds: ['cam-1'], on: false }],
+    ['the plan had ended before', { expiresIn: 0, deviceIds: ['cam-1'], on: true }],
+    ['the plan covers no camera any more', { expiresIn: 1000, deviceIds: [], on: true }],
+  ])('sends nothing about an ended Ring link when %s', async (_why, { expiresIn, deviceIds, on }) => {
+    const mail = createMemoryMail();
+    const ctx = setup({ emailTransport: mail.transport });
+    await link(ctx, { accountId: 'acct-quiet', email: 'quiet@example.com' });
+    const connection = (await ctx.stores.connections.get('acct-quiet'))!;
+    await ctx.stores.alerts.setPrefs(connection.userId, { savingStopped: on }, Date.now());
+    await ctx.stores.billing.put({
+      accountId: 'acct-quiet',
+      coverage: [{ deviceIds, locationIds: [], expiresAt: connection.refreshedAt + expiresIn }],
+      updatedAt: connection.refreshedAt,
+    });
+    await ctx.stores.connections.replace(
+      { ...connection, status: 'needs_relink', version: connection.version + 1 },
+      connection.version,
+    );
+    expect((await ctx.alerts.runDue()).sent).toBe(0);
+    expect(mail.sent).toHaveLength(0);
+  });
+
   it('waits 15 minutes before alerting offline cameras, coalesces drops, and sends one recovery email', async () => {
     let clock = Date.parse('2026-12-25T18:00:00Z');
     const mail = createMemoryMail();
