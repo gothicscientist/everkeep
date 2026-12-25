@@ -13,36 +13,44 @@ Saves your Ring clips as plain playable MP4 files directly into a folder on your
 
 ---
 
-## Option 1: Windows PC (auto-start at sign-in, no admin needed)
+## Option 1: Windows PC (no admin rights, nothing else to install)
 
-Requires Node.js 22.16 or newer.
+Needs 64-bit Windows 10 or 11 on an Intel or AMD processor. Node.js is inside the package.
 
-1. Build once:
-   ```powershell
-   npm ci
-   npm run build
-   ```
-2. Pair once in your terminal so you can see the pairing code:
-   ```powershell
-   npm run companion -- start --server https://<everkeep-host> --folder "D:\Ring Clips" --name "Home PC"
-   ```
-   Open your Everkeep **Cameras** page (`/ring/linked`), enter the code shown in the terminal, and wait for `Saving new clips in ...`. Then press `Ctrl+C`.
-3. Install the per-user background task (starts automatically when you sign in to Windows):
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\companion\windows\install-task.ps1 `
-     -Server "https://<everkeep-host>" `
-     -Folder "D:\Ring Clips" `
-     -Name "Home PC" `
-     -StartNow
-   ```
-4. Check status anytime:
-   ```powershell
-   npm run companion -- status
-   ```
-5. Remove the background task (saved clips stay untouched):
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\companion\windows\uninstall-task.ps1
-   ```
+1. Unpack `Everkeep-<version>-windows-x64.zip` and open **Set up Everkeep**.
+2. Choose where to save your clips.
+3. Your Everkeep page opens. Type the code from the window there.
+
+Everkeep then runs without a window, starts by itself at sign-in, and starts again within 15 minutes if it ever ends. The Start menu has **Everkeep status**, **Set up Everkeep** (another folder, or connect again) and **Remove Everkeep** (your saved clips stay). To update, open **Set up Everkeep** from a newer package; the connection is kept.
+
+| What | Where |
+| --- | --- |
+| Program | `%LOCALAPPDATA%\Programs\Everkeep` |
+| Connection and log (`companion.log`, at most 2 MB) | `%USERPROFILE%\.everkeep` |
+| Background task | Task Scheduler, `Everkeep Companion` |
+
+> **Not signed yet:** Windows SmartScreen may warn about the download. Do not offer it to customers before it carries a code-signing certificate.
+
+### Making the package
+On Windows, with the live address built in so that customers never type it:
+```powershell
+npm ci
+npm run build
+powershell -ExecutionPolicy Bypass -File .\companion\windows\build-package.ps1 -Server "https://<everkeep-host>"
+```
+The zip and its SHA-256 file go to `out/`. Node.js comes from nodejs.org at a fixed version, and must match a fixed checksum and carry its publisher's signature.
+
+`companion/test/windows.test.ps1` builds the package, then installs, updates and removes it against a stand-in server. It uses its own names, so it does not touch an installed Everkeep.
+
+### From source
+With Node.js 22.16 or newer, after `npm ci` and `npm run build`:
+```powershell
+npm run companion -- pair --server https://<everkeep-host> --folder "D:\Ring Clips" --name "Home PC"
+powershell -ExecutionPolicy Bypass -File .\companion\windows\install-task.ps1 `
+  -Server "https://<everkeep-host>" -Folder "D:\Ring Clips" -Name "Home PC" -StartNow
+npm run companion -- status
+powershell -ExecutionPolicy Bypass -File .\companion\windows\uninstall-task.ps1
+```
 
 ---
 

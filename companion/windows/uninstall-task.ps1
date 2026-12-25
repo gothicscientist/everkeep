@@ -5,22 +5,24 @@ Saved clips and your folder stay untouched.
 #>
 [CmdletBinding()]
 param(
-  [string]$TaskName = 'Everkeep Companion'
+  [string]$TaskName = 'Everkeep Companion',
+  [string]$AppRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
+  [string]$NodePath,
+  [string]$ConfigDir = (Join-Path $env:USERPROFILE '.everkeep')
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'common.ps1')
 
-$existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-if (-not $existing) {
-  Write-Output "Scheduled task '$TaskName' is not installed."
-  exit 0
+# First the task, so that it cannot start the saver again.
+if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+  Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+  Write-Output 'Everkeep no longer starts by itself. Your saved clips were not touched.'
 }
 
-try {
-  Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-} catch {
-  # Task may already be stopped.
+if (-not $NodePath) {
+  $NodePath = (Get-Command node -ErrorAction SilentlyContinue).Source
 }
-
-Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
-Write-Output "Removed scheduled task '$TaskName'. Your saved clips were not touched."
+if ($NodePath) {
+  Stop-Everkeep $NodePath (Join-Path $AppRoot 'dist\companion\main.js') $ConfigDir $AppRoot
+}
