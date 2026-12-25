@@ -1,0 +1,134 @@
+/* global window, document, fetch, Blob, URL, DOMParser, setTimeout, HTMLElement, HTMLAnchorElement */
+/* Progressive enhancement for Everkeep Pine v4 Aurora.
+ * Follows motion.css contract strictly: zero fake timers claiming success.
+ * Every progress or success state is driven solely by real network/server events.
+ */
+(() => {
+  // 1. Dismissible coverage card on Clips (reappears if the uncovered camera set changes).
+  // The card can come and go while the page is open, so this works on any page it is in.
+  const dismissed = new Set(); // still remembers when the browser blocks storage
+  const hideDismissed = (page) => {
+    const nudge = page.querySelector('[data-coverage-nudge]');
+    if (!nudge) return;
+    const key = `everkeep.nudge.dismissed.${nudge.dataset.coverageKey || ''}`;
+    try {
+      if (window.localStorage.getItem(key) === '1') dismissed.add(key);
+    } catch {
+      // Ignore storage restrictions.
+    }
+    if (dismissed.has(key)) nudge.parentElement.hidden = true;
+  };
+  hideDismissed(document);
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest?.('[data-dismiss-nudge]')) return;
+    const nudge = event.target.closest('[data-coverage-nudge]');
+    const key = `everkeep.nudge.dismissed.${nudge.dataset.coverageKey || ''}`;
+    dismissed.add(key);
+    try {
+      window.localStorage.setItem(key, '1');
+    } catch {
+      // Ignore storage restrictions.
+    }
+    hideDismissed(document);
+  });
+
+  // 2. Real byte-progress Case Bundle ZIP download driving .m-case[data-state].
+  const caseBox = document.querySelector('.m-case[data-export-url]');
+  const exportBtn = caseBox?.querySelector('[data-export-trigger]');
+  const statusEl = caseBox?.querySelector('[data-export-status]');
+  if (caseBox instanceof HTMLElement && exportBtn instanceof HTMLAnchorElement) {
+    exportBtn.addEventListener('click', async (event) => {
+      event.preventDefault();
+      if (caseBox.dataset.state === 'packing') return;
+      const url = caseBox.dataset.exportUrl;
+      if (!url) return;
+
+      caseBox.dataset.state = 'packing';
+      caseBox.style.setProperty('--progress', '0.05');
+      if (statusEl) statusEl.textContent = 'Preparing case bundle…';
+
+      try {
+        const response = await fetch(url, { credentials: 'same-origin' });
+        if (!response.ok || !response.body) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        const total = Number(response.headers.get('content-length')) || 0;
+        const reader = response.body.getReader();
+        const chunks = [];
+        let received = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            chunks.push(value);
+            received += value.byteLength;
+            if (total > 0) {
+              const progress = Math.min(0.98, received / total);
+              caseBox.style.setProperty('--progress', progress.toFixed(3));
+            }
+          }
+        }
+        const blob = new Blob(chunks, { type: 'application/zip' });
+        const disp = response.headers.get('content-disposition') || '';
+        const match = /filename="([^"]+)"/.exec(disp);
+        const filename = match ? match[1] : 'everkeep-case-bundle.zip';
+        const objectUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = objectUrl;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+
+        caseBox.style.setProperty('--progress', '1');
+        caseBox.dataset.state = 'done';
+        if (statusEl) statusEl.textContent = 'Case bundle downloaded.';
+      } catch {
+        caseBox.dataset.state = 'idle';
+        caseBox.style.setProperty('--progress', '0');
+        if (statusEl) statusEl.textContent = 'Download could not finish. Try again.';
+      }
+    });
+  }
+
+  // 3. Keeps an open Clips page true. It asks for itself again and says which version it
+  // shows. When any word changed, the server's status, offer and clips replace the old ones.
+  // The search form stays as it is, so nothing the customer is typing gets lost.
+  const live = () => document.querySelector('[data-live-poll]');
+  if (live()) {
+    const show = (html) => {
+      const fresh = new DOMParser().parseFromString(html, 'text/html');
+      hideDismissed(fresh);
+      const focused = document.activeElement?.getAttribute('href');
+      for (const part of ['[data-live-poll]', '[data-live-offer]', '[data-live-list]']) {
+        const old = document.querySelector(part);
+        const next = fresh.querySelector(part);
+        if (old && next && !old.isEqualNode(next)) old.replaceWith(next);
+      }
+      if (focused && document.activeElement === document.body) {
+        [...document.links].find((link) => link.getAttribute('href') === focused)?.focus();
+      }
+    };
+    const poll = async () => {
+      try {
+        const res = await fetch(window.location.href, {
+          credentials: 'same-origin',
+          headers: { 'Everkeep-Version': live().dataset.version },
+        });
+        if (res.status === 401) {
+          window.location.reload(); // signed out: nothing here is known to be true any more
+        } else if (res.status === 200) {
+          show(await res.text()); // 204: nothing changed
+        }
+      } catch {
+        // No connection: the old version stays on the page, so the next check tries again.
+      }
+    };
+    window.setInterval(poll, 30_000);
+    // A phone or laptop that was asleep checks at once.
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) void poll();
+    });
+  }
+})();

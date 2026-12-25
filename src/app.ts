@@ -1,5 +1,9 @@
 import express, { type ErrorRequestHandler, type Express, type Router } from 'express';
 import type { Logger } from './log.js';
+import { assetsRouter } from './ui/assets.js';
+
+export const BASE_CSP =
+  "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'";
 
 export interface AppDeps {
   logger: Logger;
@@ -16,7 +20,7 @@ export function createApp({ logger, trustedProxies = 0, routers = [] }: AppDeps)
   app.use((_req, res, next) => {
     res.set({
       'Cache-Control': 'no-store',
-      'Content-Security-Policy': "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+      'Content-Security-Policy': BASE_CSP,
       'Referrer-Policy': 'no-referrer',
       'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
       'X-Content-Type-Options': 'nosniff',
@@ -27,6 +31,8 @@ export function createApp({ logger, trustedProxies = 0, routers = [] }: AppDeps)
   app.get('/healthz', (_req, res) => {
     res.json({ status: 'ok' });
   });
+
+  app.use(assetsRouter());
 
   for (const router of routers) app.use(router);
 

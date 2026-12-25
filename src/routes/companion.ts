@@ -216,7 +216,7 @@ export function companionRouter(deps: CompanionDeps) {
         (computer) => `<li>${escapeHtml(computer.name)}
 <form method="post" action="/api/companion/remove">
 <input type="hidden" name="companionId" value="${escapeHtml(computer.id)}">
-<button type="submit">Remove</button>
+<button class="btn soft sm" type="submit"><span>Remove</span></button>
 </form></li>`,
       )
       .join('');
@@ -226,7 +226,7 @@ export function companionRouter(deps: CompanionDeps) {
 <input type="hidden" name="accountId" value="${escapeHtml(connection.accountId)}">
 <label>Code <input name="code" autocomplete="off" required></label>
 ${timeZoneSelect(timeZone)}
-<button type="submit">Connect this computer</button>
+<button class="btn sm" type="submit"><span>Connect this computer</span></button>
 </form>`;
   }
 

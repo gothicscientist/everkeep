@@ -54,7 +54,7 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
 <form method="post" action="/api/link">
 <input type="hidden" name="nonce" value="${escapeHtml(nonce)}">
 <input type="hidden" name="time" value="${escapeHtml(time)}">
-<button type="submit">Finish linking</button>
+<button class="btn" type="submit"><span>Finish linking</span></button>
 </form>`,
     );
   });
