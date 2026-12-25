@@ -7,13 +7,16 @@ export const BASE_CSP =
 
 export interface AppDeps {
   logger: Logger;
+  /** Proxies in front of the server, so `req.ip` is the client and not the proxy. */
+  trustedProxies?: number;
   /** Feature routers. Each one declares its own body parser. */
   routers?: Router[];
 }
 
-export function createApp({ logger, routers = [] }: AppDeps): Express {
+export function createApp({ logger, trustedProxies = 0, routers = [] }: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', trustedProxies);
   app.use((_req, res, next) => {
     res.set({
       'Cache-Control': 'no-store',

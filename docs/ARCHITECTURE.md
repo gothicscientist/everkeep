@@ -217,6 +217,13 @@ The URL handoff keeps local backups off our servers. It is **our design and need
 - `deletions` records when and who asked (customer or Ring), and never whose data it was.
 - Clips in the customer's Drive or on their disk stay theirs. Deletion offers to move the Everkeep Drive folder to the trash. It cannot remove files from a PC or NAS. Ring's "all copies" wording against customer-owned files is still to be checked.
 
+**Returning sign-in and email alerts** (built, off until SES is set up)
+- `/auth/sign-in` emails a 6-digit code and a one-time link to a linked customer. Both last 10 minutes and work once; five wrong codes end them. Only keyed hashes are stored. The link asks for a click, because mail scanners open links by themselves.
+- The answer is the same, and equally fast, for unknown addresses. The email goes out after the answer. Limits: one email per 45 seconds and 5 an hour per address, 20 requests per 15 minutes per IP address (needs `TRUSTED_PROXY_COUNT` behind a proxy).
+- A new Ring link or deletion ends open codes. Unsubscribe links survive a new Ring link and end with the account.
+- Every 5 minutes the server looks for alerts: Drive disconnected or full, a camera offline for 15 minutes (one email for cameras that drop together, at most one a day), back online, and a monthly summary. `alert_deliveries` stops repeats. An alert is recorded after SES accepts it, so a crash in between can repeat one but never lose one.
+- Each kind has its own switch at `/settings/emails` and a one-click unsubscribe (RFC 8058).
+
 **Reconcile (daily):** device list and subscriptions, to repair missed or silent changes.
 
 **Cameras, offline gaps and the archive** (built)

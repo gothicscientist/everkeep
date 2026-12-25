@@ -1,21 +1,27 @@
 /** Wires the services together. Tests pass their own stores and fakes. */
+import { createAlertEngine } from './alerts/engine.js';
+import { createUnsubscribeTokens } from './alerts/unsubscribe.js';
 import { createApp } from './app.js';
+import { createEmailAuth } from './auth/emailAuth.js';
 import { createCoverage } from './backup/coverage.js';
 import type { Destination } from './backup/destination.js';
 import { createBackup } from './backup/worker.js';
 import { createRingBilling } from './billing/ring.js';
-import type { BillingConfig, Config, DriveConfig, RingConfig } from './config.js';
+import type { BillingConfig, Config, DriveConfig, EmailConfig, RingConfig } from './config.js';
 import { createTokenCipher } from './crypto.js';
 import { createDriveApi } from './drive/api.js';
 import { createDriveDestination } from './drive/destination.js';
 import { createGoogleOAuth } from './drive/oauth.js';
+import { createEmailTransport, type EmailTransport } from './email/ses.js';
 import type { Logger } from './log.js';
 import { createRingClient } from './ring/client.js';
 import { createRingConnections } from './ring/connections.js';
 import { createRingHttp } from './ring/http.js';
 import { createRingLinking } from './ring/linking.js';
 import { accountRouter } from './routes/account.js';
+import { alertsRouter } from './routes/alerts.js';
 import { archiveRouter } from './routes/archive.js';
+import { authRouter } from './routes/auth.js';
 import { companionRouter } from './routes/companion.js';
 import { deletionRouter } from './routes/deletion.js';
 import { incidentsRouter } from './routes/incidents.js';
@@ -33,12 +39,16 @@ export interface ComposeDeps {
   ring: RingConfig;
   billing: BillingConfig;
   drive?: DriveConfig;
+  email?: EmailConfig;
+  /** Optional custom email transport (used by tests). */
+  emailTransport?: EmailTransport;
   /** Lets customers pair the PC and NAS program. */
   companion?: boolean;
   stores: Stores;
   logger: Logger;
   fetch?: typeof fetch;
   onDeviceEvent?: DeviceEventHandler;
+  now?: () => number;
 }
 
 export function compose(deps: ComposeDeps) {
@@ -54,12 +64,51 @@ export function compose(deps: ComposeDeps) {
     hmacKey: ring.hmacKey,
     logger,
   });
-  const sessions = createSessions(ring.sessionSecret, config.nodeEnv === 'production', stores.users.generation);
+  const sessions = createSessions(
+    ring.sessionSecret,
+    config.nodeEnv === 'production',
+    stores.users.generation,
+    deps.now,
+  );
+  const emailTransport =
+    deps.emailTransport ??
+    (deps.email ? createEmailTransport(deps.email, deps.fetch) : undefined);
+  const companyName = deps.email?.companyName ?? 'Everkeep';
+  const postalAddress = deps.email?.postalAddress ?? '';
+  const emailAuth = createEmailAuth({
+    stores,
+    secret: ring.sessionSecret,
+    publicBaseUrl: config.publicBaseUrl,
+    companyName,
+    postalAddress,
+    email: emailTransport,
+    logger,
+    now: deps.now,
+  });
+  const unsubscribe = createUnsubscribeTokens(
+    ring.sessionSecret,
+    stores.users.generation,
+    deps.now,
+  );
   const routers = [
     ringLinkingRouter({
       linking,
       sessions,
       publicBaseUrl: config.publicBaseUrl,
+    }),
+    authRouter({
+      auth: emailAuth,
+      sessions,
+      stores,
+      publicBaseUrl: config.publicBaseUrl,
+      logger,
+    }),
+    alertsRouter({
+      sessions,
+      stores,
+      unsubscribe,
+      publicBaseUrl: config.publicBaseUrl,
+      now: deps.now,
     }),
   ];
 
@@ -171,6 +220,19 @@ export function compose(deps: ComposeDeps) {
   });
   routers.push(ringWebhookRouter({ hmacKey: ring.hmacKey, queue }));
 
+  const alerts = createAlertEngine({
+    stores,
+    drive: drive?.destination,
+    email: emailTransport,
+    unsubscribe,
+    publicBaseUrl: config.publicBaseUrl,
+    companyName,
+    postalAddress,
+    pc: companion !== undefined,
+    logger,
+    now: deps.now,
+  });
+
   /** Scheduled work: keep tokens alive and catch missed billing and camera webhooks. */
   async function maintain(): Promise<void> {
     await connections.refreshStale();
@@ -190,10 +252,18 @@ export function compose(deps: ComposeDeps) {
         }
       }
     }
+    try {
+      await alerts.runDue();
+    } catch (error) {
+      logger.error('alert pass failed', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+    }
   }
 
-  const app = createApp({ logger, routers });
+  const app = createApp({ logger, trustedProxies: config.trustedProxies, routers });
   return {
+    alerts,
     app,
     backup,
     billing,
@@ -201,9 +271,11 @@ export function compose(deps: ComposeDeps) {
     client,
     connections,
     coverage,
+    emailAuth,
     linking,
     maintain,
     queue,
     sessions,
+    unsubscribe,
   };
 }
