@@ -12,6 +12,18 @@ function hmac(key: string | Buffer, data: string): Buffer {
   return createHmac('sha256', key).update(data, 'utf8').digest();
 }
 
+/** RFC 3986 percent-encoding required by AWS Signature Version 4. */
+function uriEncode(value: string): string {
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
+function compareAscii(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 export interface AwsV4SignInput {
   method: string;
   url: string;
@@ -49,17 +61,26 @@ export function signAwsV4(input: AwsV4SignInput): Record<string, string> {
   if (input.sessionToken) {
     headerEntries.push(['x-amz-security-token', input.sessionToken]);
   }
-  headerEntries.sort(([a], [b]) => (a < b ? -1 : 1)); // by character code, as AWS does
+  headerEntries.sort(([a], [b]) => compareAscii(a, b)); // by character code, as AWS does
 
-  const canonicalHeaders = headerEntries.map(([k, v]) => `${k}:${v.trim()}\n`).join('');
+  const canonicalHeaders = headerEntries
+    .map(([k, v]) => `${k}:${v.trim().replace(/\s+/g, ' ')}\n`)
+    .join('');
   const signedHeaders = headerEntries.map(([k]) => k).join(';');
   const canonicalPath = parsed.pathname
     .split('/')
-    .map((segment) => encodeURIComponent(decodeURIComponent(segment)))
+    .map((segment) => {
+      try {
+        return uriEncode(decodeURIComponent(segment));
+      } catch {
+        return uriEncode(segment);
+      }
+    })
     .join('/');
   const canonicalQuery = [...parsed.searchParams.entries()]
-    .sort(([ak, av], [bk, bv]) => ak.localeCompare(bk) || av.localeCompare(bv))
-    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .map(([k, v]): [string, string] => [uriEncode(k), uriEncode(v)])
+    .sort(([ak, av], [bk, bv]) => compareAscii(ak, bk) || compareAscii(av, bv))
+    .map(([k, v]) => `${k}=${v}`)
     .join('&');
 
   const canonicalRequest = [

@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -56,6 +56,64 @@ describe('AWS signature', () => {
       'X-Amz-Security-Token': 'session',
       'X-Amz-Target': 'TrentService.Decrypt',
     });
+  });
+
+  it('uses RFC 3986 URI encoding, ASCII query sorting, and collapsed header spaces', () => {
+    const now = new Date('2026-12-25T00:00:00Z');
+    const url = "https://bucket.s3.us-east-1.amazonaws.com/dir/a'b(c)*!%20end?a=1&B=2&k=!'()*";
+    const headers = signAwsV4({
+      ...aws,
+      method: 'GET',
+      url,
+      service: 's3',
+      contentType: 'application/octet-stream',
+      amzHeaders: { 'X-Amz-Meta-Note': '  two   spaces  ' },
+      body: '',
+      now,
+    });
+
+    const emptyHash = createHash('sha256').update('').digest('hex');
+    const canonicalRequest = [
+      'GET',
+      '/dir/a%27b%28c%29%2A%21%20end',
+      'B=2&a=1&k=%21%27%28%29%2A',
+      [
+        'content-type:application/octet-stream',
+        'host:bucket.s3.us-east-1.amazonaws.com',
+        `x-amz-content-sha256:${emptyHash}`,
+        'x-amz-date:20261225T000000Z',
+        'x-amz-meta-note:two spaces',
+      ].join('\n') + '\n',
+      'content-type;host;x-amz-content-sha256;x-amz-date;x-amz-meta-note',
+      emptyHash,
+    ].join('\n');
+    const stringToSign = [
+      'AWS4-HMAC-SHA256',
+      '20261225T000000Z',
+      '20261225/us-east-1/s3/aws4_request',
+      createHash('sha256').update(canonicalRequest).digest('hex'),
+    ].join('\n');
+    const hmac = (k: string | Buffer, d: string) => createHmac('sha256', k).update(d).digest();
+    const kSigning = hmac(
+      hmac(hmac(hmac(`AWS4${aws.secretAccessKey}`, '20261225'), 'us-east-1'), 's3'),
+      'aws4_request',
+    );
+    const expectedSig = hmac(kSigning, stringToSign).toString('hex');
+
+    expect(headers.Authorization).toContain(`Signature=${expectedSig}`);
+
+    // Malformed percent sequences in a path segment must not throw URIError.
+    expect(() =>
+      signAwsV4({
+        ...aws,
+        method: 'GET',
+        url: 'https://bucket.s3.us-east-1.amazonaws.com/bad%ZZname',
+        service: 's3',
+        contentType: 'application/octet-stream',
+        body: '',
+        now,
+      }),
+    ).not.toThrow();
   });
 });
 

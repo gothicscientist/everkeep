@@ -96,10 +96,24 @@ function parseMultipart(req: Request, maxFileBytes: number): Promise<ParsedUploa
   }
   return new Promise((resolve, reject) => {
     let settled = false;
+    let busboy: ReturnType<typeof Busboy> | undefined;
+    const cleanup = () => {
+      req.off('aborted', onAbort);
+      req.off('error', onAbort);
+    };
     const fail = (err: UploadError) => {
       if (settled) return;
       settled = true;
+      cleanup();
+      chunks.length = 0;
       reject(err);
+    };
+    const onAbort = () => {
+      if (busboy) {
+        req.unpipe(busboy);
+        busboy.destroy();
+      }
+      fail(new UploadError(400, 'Upload failed', 'Upload interrupted.'));
     };
 
     const fields: Record<string, string> = {};
@@ -107,7 +121,6 @@ function parseMultipart(req: Request, maxFileBytes: number): Promise<ParsedUploa
     const chunks: Buffer[] = [];
     let fileTooLarge = false;
 
-    let busboy: ReturnType<typeof Busboy>;
     try {
       busboy = Busboy({
         headers: req.headers,
@@ -118,6 +131,9 @@ function parseMultipart(req: Request, maxFileBytes: number): Promise<ParsedUploa
       fail(new UploadError(400, 'Upload failed', 'Use an MP4 file.'));
       return;
     }
+
+    req.on('aborted', onAbort);
+    req.on('error', onAbort);
 
     busboy.on('field', (name, value) => {
       fields[name] = value;
@@ -144,6 +160,7 @@ function parseMultipart(req: Request, maxFileBytes: number): Promise<ParsedUploa
     busboy.on('error', () => fail(new UploadError(400, 'Upload failed', 'Use an MP4 file.')));
     busboy.on('close', () => {
       if (settled) return;
+      cleanup();
       if (fileTooLarge) {
         fail(
           new UploadError(

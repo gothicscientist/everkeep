@@ -115,6 +115,7 @@ export function createGoogleOAuth(
         body: new URLSearchParams({ token: refreshToken }).toString(),
         signal: AbortSignal.timeout(15_000),
       });
+      await response.body?.cancel();
       if (!response.ok) throw new GoogleAuthError(`revoke ${response.status}`);
     },
   };

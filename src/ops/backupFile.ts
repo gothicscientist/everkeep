@@ -7,7 +7,7 @@
  */
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { open, rm } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 
 const MAGIC = Buffer.from('EVERKEEP-BACKUP-1\n');
@@ -61,16 +61,22 @@ export async function decryptFile(from: string, to: string, key: Buffer): Promis
   }
   const { fileKey, iv } = derive(key, header.subarray(MAGIC.length));
   const decipher = createDecipheriv('aes-256-gcm', fileKey, iv).setAAD(header).setAuthTag(tag);
-  await pipeline(
-    createReadStream(from, { start: HEADER_BYTES, end: end - 1 }),
-    async function* (source: AsyncIterable<Buffer>) {
-      for await (const chunk of source) yield decipher.update(chunk);
-      try {
-        yield decipher.final();
-      } catch {
-        throw new Error('The backup is damaged, or was made with another key');
-      }
-    },
-    createWriteStream(to, { mode: 0o600, flags: 'wx', flush: true }),
-  );
+  try {
+    await pipeline(
+      createReadStream(from, { start: HEADER_BYTES, end: end - 1 }),
+      async function* (source: AsyncIterable<Buffer>) {
+        for await (const chunk of source) yield decipher.update(chunk);
+        try {
+          yield decipher.final();
+        } catch {
+          throw new Error('The backup is damaged, or was made with another key');
+        }
+      },
+      createWriteStream(to, { mode: 0o600, flags: 'wx', flush: true }),
+    );
+  } catch (error) {
+    // Never leave unauthenticated plaintext on disk if GCM verification or I/O fails.
+    await rm(to, { force: true });
+    throw error;
+  }
 }

@@ -69,6 +69,7 @@ export function safeSegment(value: string): string {
     .trim()
     .replace(/[. ]+$/, '');
   if (!cleaned) return '_';
+  if (cleaned.startsWith('.')) return `_${cleaned}`;
   return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(cleaned) ? `_${cleaned}` : cleaned;
 }
 
@@ -110,7 +111,10 @@ export async function pair(options: {
   const started = await post(`${server}/api/companion/pair/start`, { name: options.name }, fetcher, {
     signal,
   });
-  if (!started.ok) throw new Error(`Everkeep refused to start pairing (${started.status})`);
+  if (!started.ok) {
+    await started.body?.cancel();
+    throw new Error(`Everkeep refused to start pairing (${started.status})`);
+  }
   const start = (await started.json()) as PairStart;
   options.show(start);
 
@@ -130,6 +134,7 @@ export async function pair(options: {
       continue; // the code is still good when the connection is back
     }
     if (response.status === 200) return ((await response.json()) as { token: string }).token;
+    await response.body?.cancel();
     if (response.status === 404) break;
   }
   throw new CodeExpiredError();
@@ -161,6 +166,11 @@ async function move(from: string, to: string): Promise<void> {
 
 /** Writes the body to `path`, and reports what arrived. */
 async function receive(response: Response, path: string, signal?: AbortSignal) {
+  if (!response.body) throw new Error('Empty response body');
+  const declared =
+    !response.headers.get('content-encoding') && response.headers.get('content-length')
+      ? Number(response.headers.get('content-length'))
+      : undefined;
   const digest = createHash('sha256');
   let bytes = 0;
   let head = Buffer.alloc(0);
@@ -172,7 +182,11 @@ async function receive(response: Response, path: string, signal?: AbortSignal) {
       done(null, chunk);
     },
   });
-  await pipeline(Readable.fromWeb(response.body!), measure, createWriteStream(path), { signal });
+  await pipeline(Readable.fromWeb(response.body), measure, createWriteStream(path), { signal });
+  if (declared !== undefined && Number.isFinite(declared) && declared >= 0 && bytes !== declared) {
+    throw new Error('Incomplete download');
+  }
+  if (bytes === 0) throw new Error('Empty download');
   const file = await open(path, 'r+');
   try {
     await file.sync(); // on disk before we tell the server it is saved
@@ -212,8 +226,14 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
     headers: authorization,
     signal: limit(CALL_TIMEOUT_MS, signal),
   });
-  if (listed.status === 401) throw new NotPairedError();
-  if (!listed.ok) throw new Error(`Everkeep did not answer (${listed.status})`);
+  if (listed.status === 401) {
+    await listed.body?.cancel();
+    throw new NotPairedError();
+  }
+  if (!listed.ok) {
+    await listed.body?.cancel();
+    throw new Error(`Everkeep did not answer (${listed.status})`);
+  }
   const { jobs } = (await listed.json()) as JobList;
   options.onContact?.();
 
@@ -246,7 +266,10 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
           `${clip}/parts/${file.part}?version=${encodeURIComponent(job.version)}`,
           { headers: authorization, signal: limit(DOWNLOAD_TIMEOUT_MS, signal) },
         );
-        if (response.status === 401) throw new NotPairedError();
+        if (response.status === 401) {
+          await response.body?.cancel();
+          throw new NotPairedError();
+        }
         if (!response.ok) {
           await response.body?.cancel();
           return false; // the server offers it again if it is still worth trying
@@ -265,10 +288,11 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
         const { bytes, sha256, isMp4 } = await receive(response, temporary, options.signal);
         // Never count something we cannot read as a backup.
         if (!isMp4) {
-          await post(`${clip}/unreadable`, { version: job.version }, fetcher, {
+          const marked = await post(`${clip}/unreadable`, { version: job.version }, fetcher, {
             token,
             signal,
           });
+          await marked.body?.cancel();
           return false;
         }
         Object.assign(entry, { bytes, sha256 });
@@ -281,14 +305,19 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
         await move(temporary, join(options.folder, ...path));
         saved.push({ path, sha256 });
       }
+      options.state.clips[job.clipId] = saved;
+      await options.saveState(options.state);
       // Only now remove what Ring's revision replaced, and only if still as we wrote it.
+      // Best effort: the new revision is already saved and tracked.
       for (const old of previous) {
         if (saved.some((file) => file.path.join('/') === old.path.join('/'))) continue;
         const path = join(options.folder, ...old.path);
-        if ((await hashFile(path)) === old.sha256) await rm(path);
+        try {
+          if ((await hashFile(path)) === old.sha256) await rm(path, { force: true });
+        } catch {
+          log(`Could not remove replaced file ${old.path.join('/')}`);
+        }
       }
-      options.state.clips[job.clipId] = saved;
-      await options.saveState(options.state);
 
       const done: ClipDone = {
         version: job.version,
@@ -296,6 +325,7 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
         partial,
       };
       const reported = await post(`${clip}/done`, done, fetcher, { token, signal });
+      await reported.body?.cancel();
       if (reported.status === 401) throw new NotPairedError();
       if (!reported.ok) return false;
       for (const file of saved) log(`Saved ${file.path.join('/')}`);
