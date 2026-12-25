@@ -32,9 +32,13 @@ We collect only the information needed to save new recordings to your own Google
 
 **From other places:**
 
-- **From your Google account (after you connect Drive):** the encrypted keys that let Everkeep save to your Drive (never your Google password), the identifier of the `Everkeep` folder, and the names, identifiers, sizes and fingerprints (SHA-256) of the files we create there. We ask only for access to files that Everkeep creates, so we cannot see or read your other Drive files (Google calls this permission `https://www.googleapis.com/auth/drive.file`).
-- **From you directly:** incident folder names, notes you write on incidents, any external MP4 files you manually add to an incident (`Added by you`, stored in your Google Drive) with the camera name, date and time you enter for them, your time zone, your email alert choices and the alerts we sent, and messages you send to support or abuse channels. If we don't have your email and Ring doesn't share it, we ask for it and confirm it with a code before linking.
-- **Security and service records:** sign-in records (email address, times, and codes in a scrambled form that cannot be read back), the numbers of recent messages from Ring, kept for a short time so that no clip is saved twice, and server logs. The logs can show your Ring account number and, when a request fails, your internet (IP) address. They do not show your email address, clips, notes or sign-in codes. We also use your IP address for a short time to limit repeated sign-in requests.
+- **Google Drive (after you connect it):** the encrypted keys that let Everkeep save to your Drive (never your Google password) and the identifier of the `Everkeep` folder.
+- **Files in your Drive:** the names, identifiers, sizes and fingerprints (SHA-256) of files Everkeep creates. We only request `https://www.googleapis.com/auth/drive.file`, so we cannot see or read your other Drive files.
+- **Incidents you create:** folder names, notes you write on incidents, and external MP4 files you manually add (`Added by you`, stored in your Google Drive) with the camera name, date and time you enter.
+- **Your settings and messages:** your time zone, your email alert choices and the alerts we sent, and messages you send to support or abuse channels.
+- **Your email (if Ring does not share it):** if we don't have your email and Ring doesn't share it, we ask for it and confirm it with a code before linking.
+- **Sign-in records:** your email address, sign-in times, and codes stored in a scrambled form that cannot be read back. We also use your internet (IP) address briefly to limit repeated sign-in requests.
+- **Service records and logs:** recent Ring message numbers kept briefly so no clip saves twice, plus server logs with your Ring account number and failed-request IP addresses (never your email, clips, notes or sign-in codes).
 - **On your device:** one cookie keeps you signed in for up to 30 days, and your browser remembers which notices you closed. We use no advertising or tracking cookies.
 
 ## 3. How we use your information

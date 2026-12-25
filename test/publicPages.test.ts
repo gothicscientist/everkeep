@@ -100,16 +100,18 @@ describe('public pages', () => {
     ]) {
       expect(ring).toContain(kept);
     }
-    // Short enough to scan on a phone.
-    for (const item of ring.split('<li>').slice(1)) {
-      expect(item.replace(/<[^>]*>/g, '').trim().split(/\s+/).length).toBeLessThanOrEqual(40);
+    // Every section 2 bullet (Ring and other places) is short enough to scan on a phone.
+    const section2 = privacy.slice(privacy.indexOf('2. Information we collect'), privacy.indexOf('3. How we use'));
+    for (const item of section2.split('<li>').slice(1)) {
+      const words = item.slice(0, item.indexOf('</li>')).replace(/<[^>]*>/g, '').trim().split(/\s+/);
+      expect(words.length).toBeLessThanOrEqual(40);
     }
     expect(privacy).toContain('notes you write on incidents');
     expect(privacy).not.toContain('on clips or cases');
-    // The customer types it before linking, so it is not Ring data.
-    const [typed] = privacy.split('<li>').filter((item) => item.includes('confirm it with a code'));
-    expect(typed).toMatch(/^<strong>From you directly:/);
-    expect(typed).toMatch(/we ask for it and confirm it with a code before linking\.<\/li>/);
+    // The customer types it before linking, so it is under "From other places", not Ring data.
+    const other = section2.slice(section2.indexOf('From other places'));
+    expect(ring).not.toContain('confirm it with a code');
+    expect(other).toContain('we ask for it and confirm it with a code before linking.');
     expect(privacy).toContain('<a href="mailto:privacy@everkeep.test">privacy@<wbr>everkeep.test</a>');
 
     const terms = await read('/terms');

@@ -732,14 +732,16 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(await activity()).toMatch(/>from \d.+, end not known/);
   });
 
-  /** The chart of the past week: day, saved clips, and clips that could not be saved. */
+  /** The chart of the past week, as assistive tech reads it (day first), plus visual checks. */
   async function week(context: Context) {
     const window = new Window();
     window.document.write(await read(context, '/activity'));
     return [...window.document.querySelectorAll('.bar-col')].map((bar) => {
-      const words = [...bar.children].map((part) => part.textContent).filter(Boolean);
-      const day = words.pop();
-      return [day, ...words.map((word) => word.replace(/^(\d+) saved$/, '$1'))].filter(Boolean).join(' ');
+      const sr = bar.querySelector('.sr-only')!;
+      const visuals = [...bar.children].filter((part) => part !== sr);
+      expect(visuals.every((part) => part.getAttribute('aria-hidden') === 'true')).toBe(true);
+      expect(visuals[1]!.classList.contains('bar-fill')).toBe(true);
+      return sr.textContent!;
     });
   }
 
@@ -778,13 +780,13 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     await busy('after', Date.parse('2026-12-24T05:00:00Z'));
 
     expect(await week(context)).toEqual([
-      'Sat 40 1 not saved',
-      'Sun 40',
-      'Mon 40',
-      'Tue 40',
-      'Wed 41',
-      'Thu 41',
-      'Fri 40',
+      'Sat: 40 saved, 1 not saved',
+      'Sun: 40 saved',
+      'Mon: 40 saved',
+      'Tue: 40 saved',
+      'Wed: 41 saved',
+      'Thu: 41 saved',
+      'Fri: 40 saved',
     ]);
     const window = new Window();
     window.document.write(await read(context, '/activity'));
@@ -796,8 +798,8 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
 
   it.each([
     // Clocks go back on Nov 1, 2026, a day of 25 hours, and forward on Mar 14, 2027.
-    ['back', '2026-11-02T04:30:00Z', '2026-11-01T04:10:00Z', 'Sun 1', 'Mon,Tue,Wed,Thu,Fri,Sat,Sun'],
-    ['forward', '2027-03-15T04:30:00Z', '2027-03-14T05:10:00Z', 'Sun 1', 'Tue,Wed,Thu,Fri,Sat,Sun,Mon'],
+    ['back', '2026-11-02T04:30:00Z', '2026-11-01T04:10:00Z', 'Sun: 1 saved', 'Mon,Tue,Wed,Thu,Fri,Sat,Sun'],
+    ['forward', '2027-03-15T04:30:00Z', '2027-03-14T05:10:00Z', 'Sun: 1 saved', 'Tue,Wed,Thu,Fri,Sat,Sun,Mon'],
   ])('shows seven different days when clocks go %s', async (_, now, clip, bar, names) => {
     const context = await linkedBefore(Date.parse(now));
     await context.stores.clips.add({
@@ -811,8 +813,8 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
       attempts: 0,
     });
     const days = await week(context);
-    expect(days.map((day) => day.split(' ')[0]).join()).toBe(names);
-    expect(days.filter((day) => !day.endsWith(' 0'))).toEqual([bar]);
+    expect(days.map((day) => day.split(':')[0]).join()).toBe(names);
+    expect(days.filter((day) => !day.endsWith(': 0 saved'))).toEqual([bar]);
   });
 
   it('speaks of two offline cameras in the plural', async () => {
