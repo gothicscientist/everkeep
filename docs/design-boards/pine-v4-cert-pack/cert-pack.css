@@ -75,94 +75,89 @@
 .fr .price-sub {
   position: absolute;
   left: 62px;
-  top: 326px;
-  font: 700 62px/68px var(--display);
+  top: 322px;
+  font: 700 80px/84px var(--display);
   letter-spacing: -.03em;
 }
 
 .fr .price-keep {
   position: absolute;
   left: 62px;
-  top: 494px;
-  font: 700 54px/62px var(--display);
+  top: 530px;
+  font: 700 64px/72px var(--display);
   color: #c9ffe6;
   letter-spacing: -.02em;
 }
 
-/* A real page of the app, captured at 390 x 760 */
-.fr .shot {
-  width: 663px;
-  height: 1200px;
-  border-radius: 52px;
-  background: var(--ivory);
-}
-
-.fr .shot img {
-  display: block;
-  width: 100%;
-}
-
-.fr .at-left {
-  left: 40px;
-  top: 206px;
-}
-
-.fr .at-right {
-  left: 321px;
-  top: 648px;
-}
-
-/* A region cut out of a captured page */
+/* A region of a real page of the app, enlarged */
 .fr .cutout {
   position: absolute;
   overflow: hidden;
-  border-radius: 30px;
-  background: var(--ivory);
+  border-radius: 40px;
+  background: var(--card);
   box-shadow: 0 0 0 6px #062c1e, 0 30px 54px -12px rgb(3 27 18 / .6);
 }
 
 .fr .cutout img {
   display: block;
   position: absolute;
-}
-
-.fr .case-top {
-  left: 56px;
-  top: 326px;
-  width: 546px;
-  height: 266px;
-}
-
-.fr .case-top img {
   left: 0;
+  top: 0;
+  width: 100%;
+}
+
+.fr .clips-hero {
+  left: 56px;
+  top: 330px;
+  width: 800px;
+  height: 458px;
+  border-radius: 56px;
+}
+
+.fr .clips-row {
+  left: 128px;
+  top: 756px;
+  width: 840px;
+  height: 236px;
+}
+
+/* A hair wider than its frame, so the page behind the rounded card does not show at the edge. */
+.fr .clips-hero img {
+  left: -4px;
   top: -4px;
-  width: 546px;
+  width: calc(100% + 8px);
+}
+
+/* The page leaves the right of a row empty, so this shows less of it, larger. */
+.fr .clips-row img { width: 878px; }
+
+.fr .clips-hero.pc {
+  top: 206px;
+  height: 552px;
+}
+
+.fr .clips-row.pc {
+  left: 108px;
+  top: 728px;
+  width: 860px;
+  height: 270px;
+}
+
+.fr .clips-row.pc img { width: 100%; }
+
+.fr .case-download {
+  left: 56px;
+  top: 330px;
+  width: 912px;
+  height: 369px;
 }
 
 .fr .case-lanes {
-  left: 494px;
-  top: 510px;
-  width: 480px;
-  height: 488px;
-}
-
-.fr .case-lanes img {
-  left: -21px;
-  top: -372px;
-  width: 523px;
-}
-
-.fr .case-facts {
-  position: absolute;
   left: 56px;
-  top: 656px;
-  width: 390px;
-  padding: 34px 38px 38px;
-  border-radius: 30px;
-  background: var(--pine-900);
-  color: #fff;
-  font: 800 60px/76px var(--display);
-  letter-spacing: -.03em;
+  top: 729px;
+  width: 912px;
+  height: 263px;
+  background: #0b3d2a;
 }
 
 /* An MP4 file */
@@ -207,7 +202,7 @@
   display: flex;
   align-items: center;
   gap: 30px;
-  padding: 18px 30px;
+  padding: 30px 32px;
   border-radius: 28px;
   background: var(--card);
   color: var(--ink);
@@ -224,7 +219,7 @@
 }
 
 .fr .mp4-name {
-  font: 800 54px/60px var(--display);
+  font: 800 74px/80px var(--display);
   letter-spacing: -.03em;
   color: var(--pine-950);
   white-space: nowrap;
@@ -232,29 +227,29 @@
 
 .fr .mp4-meta {
   margin-top: 2px;
-  font: 600 36px/42px "Hanken Grotesk", system-ui, sans-serif;
+  font: 600 50px/58px "Hanken Grotesk", system-ui, sans-serif;
   color: #3f5548;
 }
 
 .fr .where {
   position: absolute;
   left: 56px;
-  top: 872px;
+  top: 828px;
   display: flex;
   align-items: center;
-  gap: 20px;
-  height: 100px;
-  padding: 0 40px 0 24px;
-  border-radius: 50px;
+  gap: 24px;
+  height: 132px;
+  padding: 0 52px 0 32px;
+  border-radius: 66px;
   background: var(--card);
   color: var(--pine-950);
-  font: 800 48px/56px var(--display);
+  font: 800 68px/76px var(--display);
   letter-spacing: -.02em;
 }
 
 .fr .where .tick {
-  width: 58px;
-  height: 58px;
+  width: 76px;
+  height: 76px;
 }
 
 /* 180 days: the same files, on both sides of the line */
@@ -313,7 +308,7 @@
   width: 600px;
   top: 820px;
   text-align: center;
-  font: 800 62px/70px var(--display);
+  font: 800 74px/80px var(--display);
   letter-spacing: -.02em;
 }
 
@@ -321,9 +316,9 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: 906px;
+  top: 908px;
   text-align: center;
-  font: 700 56px/64px var(--display);
+  font: 700 68px/76px var(--display);
   letter-spacing: -.02em;
 }
 
@@ -603,6 +598,23 @@
 .thumb-320-inner {
   zoom: .3125;
 }
+
+/* ---- Before and after ---- */
+.ba-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.ba-row > b {
+  width: 68px;
+  font: 750 20px/24px var(--display);
+  color: var(--pine-950);
+}
+
+.ba-row img { border-radius: 7.5%; }
+
+.ba .browse-surface { grid-template-columns: 420px; }
 
 /* ---- Motion-app States Showcase & Test Harness ---- */
 .motion-board {

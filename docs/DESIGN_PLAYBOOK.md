@@ -47,11 +47,12 @@ Nothing here has been tested on Ring's store yet. Treat every number as a reason
 
 1. **The icon comes first.** It is the largest thing on a Ring store card. Judge it at 54 px, on light and on dark.
 2. **One picture, one promise.** ([Apple](https://developer.apple.com/app-store/product-page/), A; [Paul Solt](https://x.com/PaulSolt/article/2045580498232373433), C)
-3. **Headline of two to four words, at least 130 px tall in the 1024 px file.** It should read before the eye reaches the picture.
+3. **Headline of two to five short words, at least 130 px tall in the 1024 px file.** It should read before the eye reaches the picture. Name the thing: "Keep clips past 180 days", not "Keep past 180 days".
 4. **Sell the result.** "Outlives 180 days", not "Unlimited retention". ([Jorge Castillo](https://x.com/JorgeCastilloPr/status/1959518319393796405), C)
 5. **No caveats, footnotes or helper sentences on a picture.** Limits belong in the listing text beside it.
 6. **Show only what the app really does.** Ring requires accurate pictures. If the pine is in the picture, the pine is in the app.
 7. **Pine in every frame, a different light in each.** Aurora, morning, moonlight, dawn, night. The row should look like one place.
+8. **Show two or three large parts of the real page, not the whole screen.** The words that sell need about 48 px or more in the 1024 px file to be read at 160 px. Never redraw a part to make it look better. (Our judgment, C. See [before and after](design-boards/006-conversion-and-certification-pack.md#before-and-after).)
 
 ## 3. Words
 
@@ -191,7 +192,7 @@ Ring sells the plan and takes the payment. We cannot link to the listing or char
 **Every store picture**
 
 - [ ] Reads at 171 px wide
-- [ ] Two to four words in the headline, and one promise
+- [ ] Two to five short words in the headline, and one promise. It names the thing
 - [ ] The pine is there and the color is rich
 - [ ] No caveats and no helper sentences
 - [ ] The screen exists in the app and looks the same
@@ -228,6 +229,7 @@ When a design choice is about to be made or a result comes in, add one line belo
 | 2026-12-25 | Ring shows listing pictures about 171 px wide | Measured on ring.com | Big headlines only |
 | 2026-12-25 | Payment comes before our first screen | Ring billing flow | The listing does the selling |
 | 2026-12-25 | Black and white felt sterile, and caveats on pictures killed the desire to buy | Founder review of v2 | Pine brand, evergreen and gold, limits moved into the listing text |
+| 2026-12-25 | At 160 px, whole app screens turned into gray lines, and "Saves itself." did not say what is saved | Our five listing frames at real store size, before and after | Headline and picture rules in section 2 |
 | 2026-12-25 | Winning apps share one hero object, one huge number and one color world | Nine apps studied | Sections 1, 2 and 4 rewritten |
 | 2026-12-25 | A growing tree and earned badges felt like a gimmick. The golden trunk looked out of place and matched the moon | Founder review of Pine v3 | No gamification, no growing tree, no earned badges. White moon, dark trunk, one intentional glow. Rules 1, 2 and 4 and sections 1, 4, 5 and 7 rewritten |
 | 2026-12-25 | With Ring signed out, the Clips page still said "Copying new clip". Before Drive was connected, it said "0 clips kept" and gave no next step | Captures of 16 states on phone and desktop | First-week rules in section 7, and a new line in the screen checklist |
