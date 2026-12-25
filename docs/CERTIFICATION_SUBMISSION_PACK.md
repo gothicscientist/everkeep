@@ -5,7 +5,7 @@
 - **Hard External Deadline:** Submit for certification **by Feb 15, 2027 latest** (ship earlier to unlock Beta Rollout before the **March 1, 2027** launch)
 - **Active Submission Mode:** **Google Drive only** (`COMPANION_ENABLED=false` per `DEC-005`) until Ring Developer Support confirms the PC/NAS companion program in writing (Question #1 in `docs/CONNECTORS_AND_INFRA.md`).
 - **Bracketed Placeholders:** Fill `[Company legal name]`, `[Postal address]`, `[Year]` and `[domain]` once Founder completes items 7–9 in `docs/CONNECTORS_AND_INFRA.md`. The public pages take the same values from the server's settings.
-- **Code baseline:** Sections 1.2 and 4 (listing pictures, reviewer notes) were checked against `main` at `0510e97`. Sections 2 and 3 were checked line by line at `b176a83`. The only app change since `0510e97` is how Clips and Activity describe an offline camera while Ring is not answering (#50); no picture or reviewer note shows that state. Known gaps are in section 6. Compare everything with the deployed app before submitting (section 5).
+- **Code baseline:** Sections 1.2 and 4 (listing pictures, reviewer notes) were checked against `main` at `0510e97`. Sections 2 and 3 were checked line by line at `b176a83`, then again for the linking change at `9dd2c5f`. App changes since `0510e97`: how Clips and Activity describe an offline camera while Ring is not answering (#50), and linking when Ring shares no email (#47). No picture shows either one. Known gaps are in section 6. Compare everything with the deployed app before submitting (section 5).
 
 ---
 
@@ -73,23 +73,25 @@ Initial release: automatic plain-MP4 backup of new motion and doorbell clips to 
 
 ### 1.2 Media Assets Tab
 
-One set, in this order. All files are in `docs/design-boards/pine-v4-cert-pack/png/`, `1024×1024` PNG, under 2 MB.
+**DO NOT SUBMIT THIS SET YET.** Additional image 1 (frame 2) still shows a SAMPLE clip picture. The set can go in only after that frame is retaken with watermarked stills from our own cameras.
+
+One set, in this order. "Frame" is the number in the file name. All files are in `docs/design-boards/pine-v4-cert-pack/png/`, `1024×1024` PNG, under 2 MB.
 
 | Portal Slot | File | What It Shows | Can It Be Submitted? |
 |---|---|---|---|
-| **Appstore main image** | `1-plain-mp4.png` | "Plain MP4s. Yours to keep." Drawn list of two files, with names the app wrote in the capture run | Yes, once the file names are compared with a real Drive save from the deployed app |
-| **Additional image 1** | `1-plain-mp4.png` | Same file as the main image | Yes, after the final review in section 5 |
-| **Additional image 2** | `2-saves-itself.png` | "New clips save themselves." Two parts of the real Clips page, app at `0510e97` (`main`) | **DO NOT SUBMIT.** The clip picture is a sample, marked SAMPLE. Capture again with watermarked stills from our own test cameras, and whenever the Clips page changes |
-| **Additional image 3** | `3-past-180-days.png` | "Keep clips past 180 days." Drawn picture, no ages and no counts | Yes, after the final review in section 5 |
-| **Additional image 4** | `4-whole-case.png` | "One incident. One download." Two parts of the real incident page, app at `0510e97` (`main`) | Yes, after the final review in section 5. Capture again if the page changes |
-| **Additional image 5** | `5-price.png` | "$2.99 per camera, per month" | Yes, once Ring approves the billing plan at this price |
+| **Appstore main image** (frame 1) | `1-plain-mp4.png` | "Plain MP4s. Yours to keep." Drawn list of two files, with names the app wrote in the capture run | Yes, once the file names are compared with a real Drive save from the deployed app |
+| **Additional image 1** (frame 2) | `2-saves-itself.png` | "New clips save themselves." Two parts of the real Clips page, app at `0510e97` (`main`) | **DO NOT SUBMIT.** The clip picture is a sample, marked SAMPLE. Capture again with watermarked stills from our own test cameras, and whenever the Clips page changes |
+| **Additional image 2** (frame 3) | `3-past-180-days.png` | "Keep clips past 180 days." Drawn picture, no ages and no counts | Yes, after the final review in section 5 |
+| **Additional image 3** (frame 4) | `4-whole-case.png` | "One incident. One download." Two parts of the real incident page, app at `0510e97` (`main`) | Yes, after the final review in section 5. Capture again if the page changes |
+| **Additional image 4** (frame 5) | `5-price.png` | "$2.99 per camera, per month" | Yes, once Ring approves the billing plan at this price |
 | **Video *(optional)*** | 30s Drive-only cut (see `docs/VIDEO_PRODUCTION_GUIDE.md`) | MP4, `1280×720`, ≤ 30s, ≤ 5 MB | Not filmed yet |
 | **Video thumbnail *(optional)*** | `1-plain-mp4.png` | Same file as the main image | Only together with the video |
 
-- **PC and NAS swaps: do not submit.** `swap-1-pc-nas-plain-mp4.png` (for image 1) and `swap-2-pc-nas-saves.png` (for image 2) wait for Ring's written approval of Question #1. Swap 2 also has SAMPLE clip pictures and needs the same retake as image 2.
-- **How to capture again:** `node capture-app.mjs clips <app checkout> --pictures <folder>` for image 2 and `node capture-app.mjs incident <app checkout>` for image 4, one after the other. Then `node build.mjs`, `node render.mjs`, `node check.mjs` in `docs/design-boards/pine-v4-cert-pack/`. `captures/source.json` records which app commits were photographed and whether the clip pictures are samples. The folder holds 320 × 180 JPEG stills from our own test cameras, with names that start with `front`, `drive` or `garage`. Without a folder, the pictures are marked SAMPLE.
+- **Four additional images, not five:** the main image is not repeated in the additional images, so every picture says something new.
+- **PC and NAS swaps: do not submit.** `swap-1-pc-nas-plain-mp4.png` (for frame 1) and `swap-2-pc-nas-saves.png` (for frame 2) wait for Ring's written approval of Question #1. Swap 2 also has SAMPLE clip pictures and needs the same retake as frame 2.
+- **How to capture again:** `node capture-app.mjs clips <app checkout> --pictures <folder>` for frame 2 and `node capture-app.mjs incident <app checkout>` for frame 4, one after the other. Then `node build.mjs`, `node render.mjs`, `node check.mjs` in `docs/design-boards/pine-v4-cert-pack/`. `captures/source.json` records which app commits were photographed and whether the clip pictures are samples. The folder holds 320 × 180 JPEG stills from our own test cameras, with names that start with `front`, `drive` or `garage`. Without a folder, the pictures are marked SAMPLE.
 - **Sample data:** the captures run the real app code with stand-ins for Ring and Google, so the household, cameras and 153 clips are samples.
-- **Ring's watermark:** image 2 shows clip pictures. The ones we submit must come from our own test cameras with Ring's watermark left in place. Do not submit stock or sample photos.
+- **Ring's watermark:** frame 2 shows clip pictures. The ones we submit must come from our own test cameras with Ring's watermark left in place. Do not submit stock or sample photos.
 
 ---
 
@@ -196,10 +198,10 @@ Every answer below reflects what is **actually built in `src/`** (and explicitly
 
 | Data Element | Source in Ring API | Where Used in `src/` | Storage / Retention |
 |---|---|---|---|
-| `accountId` & `email` | `GET /v1/users/me` during one-way link | `src/ring/linking.ts`, `src/store/sqlite.ts` (`users`, `connections`) | Stored while account is active; erased on account deletion or `app_integration_removed` |
+| `accountId` & `email` | `GET /v1/users/me` during one-way link. If Ring shares no email, the customer enters one (next rows) | `src/ring/linking.ts`, `src/store/sqlite.ts` (`users`, `connections`) | Stored while account is active; erased on account deletion or `app_integration_removed` |
 | Customer-entered data: time zone, incident titles and notes, details of MP4s the customer adds (camera name, date, time, file name, size, SHA-256) | Entered in Everkeep | `src/routes/account.ts`, `src/routes/incidents.ts` | Stored while account is active; erased on deletion/removal. The MP4 itself passes through memory to the customer's Google Drive |
 | Email sign-in records (keyed HMAC-SHA256 digests of the 6-digit code and link, email, times, number of tries) | Created when a customer asks to sign in | `src/auth/emailAuth.ts`, `src/store/sqlite.ts` (`auth_challenges`) | Code and link stop working after 10 minutes; records older than 2 hours are cleared at the next sign-in request; erased on deletion/removal |
-| Email typed while linking and a one-way hash of its 6-digit code | Entered in Everkeep, only when Ring shares no email | `src/ring/emailProof.ts`, `src/store/sqlite.ts` (`pending_links`) | Encrypted with the waiting Ring token; once linked, the email is the account email; an unfinished link stops working after 10 minutes and is cleared at the next link |
+| Email typed while linking and a keyed HMAC-SHA256 digest of its 6-digit code | Entered in Everkeep, only when Ring shares no email | `src/ring/emailProof.ts`, `src/store/sqlite.ts` (`pending_links`) | Encrypted with the waiting Ring token; once linked, the email is the account email; an unfinished link stops working after 10 minutes and is cleared at the next link |
 | Email alert choices and a log of alerts sent (camera names, gap times) | Chosen in Everkeep; created when an alert is sent | `src/routes/alerts.ts`, `src/alerts/engine.ts` (`alert_prefs`, `alert_deliveries`) | Stored while account is active; erased on deletion/removal |
 | Ring OAuth access & refresh tokens + `hardwareId` | `POST oauth.ring.com/oauth/token` | `src/ring/connections.ts`, `src/crypto.ts` | Encrypted with **AES-256-GCM**, bound to the account (`v1.<iv>.<tag>.<data>`); tokens of an unfinished link stop working after 15 minutes; erased on deletion/removal |
 | Google OAuth tokens, and the IDs of the `Everkeep` folder and its files | Google, after the customer connects Drive | `src/drive/`, `src/crypto.ts` | Tokens encrypted the same way; erased on deletion/removal, and Everkeep asks Google to end its access |
@@ -237,7 +239,7 @@ Every answer below reflects what is **actually built in `src/`** (and explicitly
 - **Automated checks (in place, on every pull request):** ESLint, strict TypeScript, Vitest and the build on Node 22 and 24, `npm audit --audit-level=high`, a check that no `.env` file is committed, a lint of the AWS template, and a rehearsal of a release, a failed release and a restore (`.github/workflows/ci.yml`).
 - **Production controls (PLANNED: confirm each one is live before submitting this answer):**
   - One AWS server in the US with a fixed outgoing IP address, HTTPS (TLS 1.2 or later), an encrypted disk, an AWS KMS key that AWS rotates every year and that locks the token key, and encrypted database backups in a private S3 bucket, gone within 14 days. All of this is written in `deploy/cloudformation.yaml` and `src/ops/`, and a restore is rehearsed on every pull request, but nothing is running live yet. The token key itself is not rotated, so do not claim that.
-  - Amazon SES production sending. The code for sign-in, alert and summary emails is on `main`, but it sends nothing until `SES_FROM_EMAIL` and `COMPANY_POSTAL_ADDRESS` are set (section 6, gap 3). It was tested with a simulator, not yet with real SES.
+  - Amazon SES production sending. The code for sign-in, linking, alert and summary emails is on `main`, but it sends nothing until `SES_FROM_EMAIL` and `COMPANY_POSTAL_ADDRESS` are set (section 6, gap 3). It was tested with a simulator, not yet with real SES.
 - **Access Controls, Monitoring & Audit:** In code today: app logs carry internal identifiers (such as account ID), never tokens, secrets, email addresses or request bodies (`src/log.ts`); the web server log adds the IP address of failed requests, without the part of the address that can hold a sign-in code (`deploy/caddy/Caddyfile`). An account deletion leaves one log line that does not say whose account it was. The AWS template has narrow server rights and alarms for failed Ring token refreshes, blocked Ring requests, server errors and missing backups (`deploy/cloudformation.yaml`). **Planned, confirm before submitting:** the template is live and its alarms reach a person, MFA on all developer, AWS and GitHub accounts, and a written rule that staff do not open customer data without consent.
 - **Rights Management (Consent, Retention, DSARs, Deletion):**
   - Self-service in-app deletion (`Settings → Delete my account` / `POST /api/account/delete`) immediately erases the user profile, encrypted Ring and Google tokens, camera and clip lists, incident folders and notes, ends all sessions, and asks Google to end Everkeep's access. The customer can also choose to move the `Everkeep` folder to the Google Drive trash. The page says clearly that billing must be cancelled in Ring `My Apps` (one-way apps receive `403` on `DELETE app-integrations`).
@@ -250,7 +252,7 @@ Every answer below reflects what is **actually built in `src/`** (and explicitly
 
 | Third Party | Data Accessed | Purpose | Contractual & Revocation Safeguards |
 |---|---|---|---|
-| **Amazon Web Services (AWS — US Regions)** | Encrypted SQLite DB and its S3 backups, server logs, app memory while an MP4 passes through, emails via SES: sign-in codes, first clip saved, saving stopped, camera offline and back online, monthly summary (email address, camera names, times and clip counts; no video) | Hosting, KMS encryption, backups, email delivery | AWS Customer Agreement & DPA; encrypted disk and KMS; customer deletion erases DB records immediately and encrypted backups are gone within 14 days |
+| **Amazon Web Services (AWS — US Regions)** | Encrypted SQLite DB and its S3 backups, server logs, app memory while an MP4 passes through, emails via SES: sign-in and linking codes, first clip saved, saving stopped, camera offline and back online, monthly summary (email address, camera names, times and clip counts; no video) | Hosting, KMS encryption, backups, email delivery | AWS Customer Agreement & DPA; encrypted disk and KMS; customer deletion erases DB records immediately and encrypted backups are gone within 14 days |
 | **Google LLC (Google Drive API)** | Customer's own MP4 clips and the MP4s they add to incidents, saved only in the customer's own Google Drive (`Everkeep` folder) | User-directed backup destination | Narrow `drive.file` OAuth scope; compliance with Google API Services User Data Policy (Limited Use); the customer can disconnect in Everkeep or in their Google Account anytime |
 | **Ring / Amazon** | OAuth tokens, device/event APIs, Native Ring Billing | Account linking, device/recording access, subscription billing | Ring Appstore Schedule & Program Requirements; user can disconnect or cancel anytime in Ring `My Apps` |
 
@@ -269,11 +271,11 @@ Everkeep uses passwordless one-way Ring account linking, so reviewers do not nee
 
 When a Ring reviewer selects Everkeep in the Ring Appstore and starts linking, Ring sends the authorization code to POST /ring/token and sends the reviewer's browser to GET /ring/link with nonce and time parameters. The reviewer presses "Finish linking" on that page. Everkeep then verifies the HMAC-SHA256 nonce in constant time, reads the reviewer's Ring email server-side via GET /v1/users/me, creates the Everkeep account automatically, and signs the browser in with an HttpOnly session cookie that lasts 30 days.
 
-Coming back later: after linking, the reviewer can also sign in at https://[domain]/auth/sign-in with the email on their Ring account. We email a 6-digit code and a one-time link, both valid for 10 minutes. There is no password. This works only for an account that is already linked, so please link Ring first.
+Coming back later: after linking, the reviewer can also sign in at https://[domain]/auth/sign-in with the email on their Ring account (or the one they confirmed while linking). We email a 6-digit code and a one-time link, both valid for 10 minutes. There is no password. This works only for an account that is already linked, so please link Ring first.
 
 Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($2.99/camera/month, no free trial). Please confirm whether Ring reviewers use an internal Ring test subscription/sandbox payment method during production review, or provide the reviewer's Ring accountId if staging allowlisting is needed (see open Ring Support Question #4). For the Google Drive backup step, reviewers can sign into any personal or test Google account; our Google OAuth app requests only the narrow drive.file scope.
 ```
-*(1,474 / 4,000 characters.)*
+*(1,516 / 4,000 characters.)*
 
 ### Field 2 — How can a Ring reviewer perform account linking?
 ```portal:reviewer-linking
@@ -281,10 +283,10 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
 2. Select Everkeep and subscribe to the "Automatic backup" plan ($2.99/camera/month, no free trial) via Native Ring Billing, then select the cameras to share with Everkeep.
 3. Ring calls our Token Exchange URL (POST https://[domain]/ring/token) with form-encoded code and client_id; Everkeep exchanges the code at oauth.ring.com within 60 seconds, fetches the accountId, seals the tokens with AES-256-GCM, and returns HTTP 200.
 4. Ring redirects the reviewer's browser to our Account Link URL (GET https://[domain]/ring/link?nonce=<nonce>&time=<time_ms>). The page is titled "Finish linking Ring". Press the "Finish linking" button.
-5. The button posts to /api/link. Everkeep checks the timestamp (<= 600s) and the HMAC-SHA256 nonce against pending unclaimed tokens in constant time, verifies and completes the integration (POST + PATCH {"status":"completed"} on /v1/accounts/me/app-integrations), starts the signed session cookie, and redirects to our App Homepage URL (GET https://[domain]/ring/linked).
+5. The button posts to /api/link. If Ring does not share an email, the page asks for one and confirms it with an emailed 6-digit code. Everkeep checks the timestamp (<= 600s) and the HMAC-SHA256 nonce against pending unclaimed tokens in constant time, verifies and completes the integration (POST + PATCH {"status":"completed"} on /v1/accounts/me/app-integrations), starts the signed session cookie, and redirects to our App Homepage URL (GET https://[domain]/ring/linked).
 6. On /ring/linked, check the listed cameras, then choose your time zone (used for folder and file names) and connect Google Drive through standard Google OAuth (drive.file scope, returns to /api/drive/callback). Everkeep then opens /clips.
 ```
-*(1,491 / 4,000 characters.)*
+*(1,592 / 4,000 characters.)*
 
 ### Field 3 — How can a Ring reviewer test the end-to-end integration with your app?
 ```portal:reviewer-e2e
@@ -321,9 +323,9 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
 
 Complete every row before clicking **Start review process** in the Ring Developer Portal:
 
-- [ ] **Code Deployed:** `main` with the section 6 fixes is deployed (at least `b176a83`).
+- [ ] **Code Deployed:** `main` with the section 6 fixes is deployed (at least `9dd2c5f`).
 - [ ] **Screenshots Match The Product:** Compare every frame with the deployed app, side by side:
-  - [ ] **Main image and frame 1:** folder and file names match what the app writes to Google Drive (`Everkeep/<Camera>/<date>/<time> Motion.mp4`), and the date is not in the future on submission day. **Not checked yet:** needs one real save from the deployed app.
+  - [ ] **Main image (frame 1):** folder and file names match what the app writes to Google Drive (`Everkeep/<Camera>/<date>/<time> Motion.mp4`), and the date is not in the future on submission day. **Not checked yet:** needs one real save from the deployed app.
   - [ ] **Frame 2:** matches the deployed Clips page (last captured from `0510e97`). **DO NOT SUBMIT yet:** retake it with watermarked stills from our own test cameras, and check that no picture says SAMPLE. Clip count and dates are possible for a new customer.
   - [ ] **Frame 3:** no clip ages, no counts and nothing that suggests a customer already has clips past 180 days.
   - [ ] **Frame 4:** matches the deployed incident page (last captured from `0510e97`). The clip count, the offline gap and the timeline match that page, and the button reads "Download case bundle (ZIP)".
@@ -342,15 +344,15 @@ Complete every row before clicking **Start review process** in the Ring Develope
 
 ---
 
-## 6. Build Gaps Found At `b176a83`
+## 6. Build Gaps Found At `9dd2c5f`
 
 Fix 1 to 4 before submitting. Items 5 and 6 are Ring recommendations that are only partly met.
 
 | # | What a reviewer would see | Ring rule | File |
 |---|---|---|---|
 | 1 | **Activity shows wrong numbers.** "Past 7 days" counts only the newest 60 entries. In a test with 24 clips a day, the chart showed 0, 0, 0, 0, 20, 24, 16. | No misleading claims (Content Policy) | `src/routes/ui.ts` (`limit: 60` in `/activity`) |
-| 2 | **Raw error during linking.** If Ring does not answer when the customer presses "Finish linking", the browser shows `{"error":"internal_error"}` with no next step. A wrong address shows `{"error":"not_found"}`. | Setup errors in plain words with a next step (UX Design Guide) | `src/routes/ringLinking.ts` (`POST /api/link`), `src/app.ts` |
-| 3 | **Sign-in email can silently never arrive.** The live server starts without `SES_FROM_EMAIL`, and the page still says "we sent a sign-in link". | Reviewer sign-in must work; no misleading claims | `src/config.ts` (`loadEmailConfig`), `src/routes/auth.ts` |
+| 2 | **Raw error on a wrong address or a server fault.** The browser shows `{"error":"not_found"}` or `{"error":"internal_error"}` with no next step. Linking itself is fixed: since #47 it shows a page with "Try again". | Setup errors in plain words with a next step (UX Design Guide) | `src/app.ts` (last handler and `onError`) |
+| 3 | **Sign-in email can silently never arrive.** The live server starts without `SES_FROM_EMAIL`, and the page still says "we sent a sign-in link". Without it, a customer whose email Ring does not share cannot finish linking either: the page says to try again in a few minutes. | Reviewer sign-in must work; no misleading claims | `src/config.ts` (`loadEmailConfig`), `src/routes/auth.ts` |
 | 4 | **Privacy policy is not complete.** It leaves out the camera's location ID and modules, whether motion detection is off, and the event type (person, vehicle, package). It also mentions notes "on clips", but notes exist only on incidents. | The privacy policy covers all collected data and matches the app (Program Requirements 2.18) | `src/publicPages.ts` |
 | 5 | **No first-visit tour.** There is a setup checklist with progress and a "How it works" page, but nothing that opens by itself once and can be skipped. | "First-visit tutorial is provided and skippable" (UX design checklist) | `src/routes/ui.ts` (`/onboarding`), `src/routes/account.ts` |
 | 6 | **Emails can be turned on or off by type, not made less frequent.** | Choice of type and frequency (UX Design Guide) | `src/routes/alerts.ts` |

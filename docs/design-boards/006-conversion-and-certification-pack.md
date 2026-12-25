@@ -33,11 +33,11 @@ Reviewed live against `https://pubstoop.com/index.md` and `https://pubstoop.com/
 
 ![The five listing frames in store order, each with its review status](pine-v4-cert-pack/png/listing-sheet.png)
 
-One set, in store order. Frame 1 is also the main image.
+One set, in store order. Frame 1 is the main image; frames 2 to 5 are additional images 1 to 4. **The set is not submittable until frame 2 is retaken.**
 
 | Frame | File (`1024×1024`, `< 2 MB`) | Headline | Picture | Status |
 |---|---|---|---|---|
-| **1 + main image** | [`1-plain-mp4.png`](pine-v4-cert-pack/png/1-plain-mp4.png) | `Plain MP4s. Yours to keep.` | Drawn list of two files. The names are the ones the app wrote in the capture run | Ready for review. Still to check: file names in a real Drive save |
+| **1 (main image)** | [`1-plain-mp4.png`](pine-v4-cert-pack/png/1-plain-mp4.png) | `Plain MP4s. Yours to keep.` | Drawn list of two files. The names are the ones the app wrote in the capture run | Ready for review. Still to check: file names in a real Drive save |
 | **2** | [`2-saves-itself.png`](pine-v4-cert-pack/png/2-saves-itself.png) | `New clips save themselves.` | Two parts of the real Clips page: the status card and one saved clip, marked SAMPLE | **Do not submit yet.** Needs watermarked pictures from our own test cameras |
 | **3** | [`3-past-180-days.png`](pine-v4-cert-pack/png/3-past-180-days.png) | `Keep clips past 180 days.` | Drawn line at 180 days. No ages, no counts | Ready for review |
 | **4** | [`4-whole-case.png`](pine-v4-cert-pack/png/4-whole-case.png) | `One incident. One download.` | Two parts of the real incident page: the download button and the camera timeline | Ready for review |
