@@ -16,11 +16,12 @@ The `--check` flag verifies across 320 px, 390 px, and 1280 px:
 - 0 inline `[style]` attributes in server-rendered HTML, 0 inline event handlers, 0 CSP console errors
 - 0 broken images left in the DOM (missing Ring thumbnails fall back cleanly to evergreen tiles)
 - 0 British spellings (`neighbour`, `grey`) and 0 banned claims (`court-ready`)
-- 0 timeline blocks that lie on a block of another status, and 44 px+ tall blocks on phones
+- 0 timeline blocks that lie on a block of another status, and blocks at least 44 px tall and 24 px wide on phones, also at 320 px
+- a damaged MP4 shows its problem in the form and keeps every field, and a good one is added
 - the download ends as `done` only when no saved video is missing, else as `partial`
 - no gold ZIP button when the ZIP would hold no video
 
-Run parts side by side with a pattern: `--scene '^0[1-5]'`, `--scene '^(0[6-9]|10)'`, `--scene '^1[1-5]|multipage'`.
+Run parts side by side with a pattern: `--scene '^0[1-5]'`, `--scene '^(0[6-9]|10)'`, `--scene '^1[1-7]|multipage'`.
 
 ## What changed
 
@@ -52,6 +53,12 @@ Run parts side by side with a pattern: `--scene '^0[1-5]'`, `--scene '^(0[6-9]|1
 ![Populated incident detail on 1280px desktop](png/detail-populated-desktop.png)
 
 ![Safe two-step delete confirmation before and after](png/detail-delete-open.png)
+
+### Follow-up: damaged MP4s and wider timeline blocks
+- A damaged MP4 shows its problem in the form. The camera name, date, time and chosen file stay. Without JavaScript, the separate error page is still there.
+- Timeline blocks are at least 24 px wide at 320 px (before: 18 px). Each status keeps its own row.
+
+![A damaged MP4, an added MP4, and the timeline at 320 px](png/upload-damaged.png)
 
 ### 4. Real Rendered Case Summary PDF (`src/incidents/pdf.ts`)
 - **Fixed long camera name collision:** Wraps unbroken 44-character camera names cleanly inside the lane label column and computes dynamic row height so labels never collide with adjacent lanes or section headings.

@@ -1,4 +1,4 @@
-/* global window, document, fetch, Blob, URL, DOMParser, setTimeout, HTMLElement, HTMLAnchorElement */
+/* global window, document, fetch, Blob, URL, DOMParser, setTimeout, HTMLElement, HTMLAnchorElement, FormData */
 /* Progressive enhancement for Everkeep Pine v4 Aurora.
  * Follows motion.css contract strictly: zero fake timers claiming success.
  * Every progress or success state is driven solely by real network/server events.
@@ -160,7 +160,51 @@
     });
   }
 
-  // 4. Keeps an open Clips page true. It asks for itself again and says which version it
+  // 4. Adds the owner's MP4 without leaving the page, so a refused file keeps the form as it was.
+  const uploadForm = document.querySelector('form[data-upload]');
+  const uploadStatus = uploadForm?.querySelector('[data-upload-status]');
+  if (uploadForm && uploadStatus) {
+    const button = uploadForm.querySelector('button[type="submit"]');
+    const say = (bad, ...words) => {
+      uploadStatus.replaceChildren(...words);
+      uploadStatus.classList.toggle('bad', bad);
+    };
+    uploadForm.addEventListener('input', () => {
+      if (!button.hasAttribute('aria-busy')) say(false); // the old problem may be fixed now
+    });
+    uploadForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (button.hasAttribute('aria-busy')) return; // a second press must not add the clip twice
+      button.setAttribute('aria-busy', 'true');
+      say(false, 'Adding your clip…');
+      try {
+        const res = await fetch(uploadForm.action, {
+          method: 'POST',
+          body: new FormData(uploadForm),
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+        });
+        if (res.ok) {
+          window.location.assign(res.url); // the incident, now with the clip
+          return;
+        }
+        if (res.status === 401 || res.status === 403) {
+          const signIn = document.createElement('a');
+          signIn.href = '/auth/sign-in';
+          signIn.textContent = 'Sign in again';
+          say(true, 'You are signed out. ', signIn, ', then add the clip.');
+        } else {
+          const { problem } = await res.json();
+          say(true, problem);
+        }
+      } catch {
+        say(true, 'The clip may not have been added. Reload this page to check before you try again.');
+      }
+      button.removeAttribute('aria-busy');
+    });
+  }
+
+  // 5. Keeps an open Clips page true. It asks for itself again and says which version it
   // shows. When any word changed, the server's status, offer and clips replace the old ones.
   // The search form stays as it is, so nothing the customer is typing gets lost.
   const live = () => document.querySelector('[data-live-poll]');

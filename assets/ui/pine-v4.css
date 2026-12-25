@@ -553,3 +553,75 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
   .inc-card { padding: 16px; }
   .lane-axis-mid { display: none; }
 }
+
+/* Clips archive */
+.clip-list > .clip-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: start; gap: 4px 16px; padding: 12px 0; }
+.clip-row .thumb .tick { right: -7px; bottom: -7px; }
+.clip-body { display: grid; gap: 1px; min-width: 0; }
+.clip-top strong { font-weight: 700; }
+.clip-where { color: var(--ink-2); }
+.clip-state { font-size: 14px; font-weight: 600; }
+.clip-state.saved { color: #14694a; }
+.clip-state.waiting { color: #8a4a0b; }
+.clip-date { margin-left: 4px; font: 500 15px/1.3 var(--body); letter-spacing: 0; color: var(--ink-2); }
+
+.clip-actions { display: flex; flex-wrap: wrap; align-items: start; justify-content: end; gap: 0 18px; max-width: 420px; }
+.clip-actions a, .clip-add > summary, .clip-links a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0; font-size: 14px; line-height: 1.3;
+}
+.clip-add > summary { color: #147a4c; font-weight: 600; list-style: none; }
+.clip-add > summary::-webkit-details-marker { display: none; }
+.clip-add > summary::after {
+  content: ""; width: 7px; height: 7px; margin: -4px 3px 0 9px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.clip-add[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
+.clip-add > summary:hover { text-decoration: underline; }
+.clip-add[open] > summary { float: right; }
+.clip-add form { clear: both; width: 240px; display: grid; gap: 8px; padding: 2px 0 6px; }
+.clip-add button {
+  min-height: 44px; padding: 8px 14px; border: 0; border-radius: 12px; background: #e6f4e4; color: #14694a;
+  font: 600 14px/1.3 var(--body); text-align: left; overflow-wrap: anywhere; cursor: pointer;
+}
+.clip-add button:hover { background: #d8eed6; }
+.clip-links { display: flex; flex-wrap: wrap; gap: 0 24px; }
+
+.clip-search { padding: 0 22px; }
+.clip-search > summary { padding: 12px 0; min-height: 48px; }
+.clip-search > form { margin: 0; padding: 4px 0 20px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px 12px; }
+.clip-search label { grid-column: span 3; align-content: start; }
+.clip-search label:nth-of-type(-n + 3) { grid-column: span 4; }
+.clip-search select, .clip-search input { width: 100%; min-width: 0; min-height: 44px; }
+.clip-search .btn { grid-column: 1 / -1; justify-self: start; margin-top: 6px; }
+.clip-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.clip-filters > li { max-width: 100%; }
+.clip-chip, .clip-clear { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; line-height: 1.3; }
+.clip-chip { max-width: 100%; padding: 6px 14px; border-radius: 22px; background: #e6f4e4; color: #14694a; }
+.clip-chip > span:not(.sr-only) { min-width: 0; }
+.clip-chip .x { flex: none; font-size: 18px; line-height: 1; }
+.clip-clear { padding: 0 8px; }
+.clip-empty { justify-items: start; }
+.clip-empty > p { font-weight: 700; }
+.clip-empty .btn { margin-top: 5px; } /* its face sits 5px higher */
+.nudge .btn { margin-top: 5px; }
+.vault a.pill { position: relative; }
+.vault a.pill::after { content: ""; position: absolute; inset: -5px 0; } /* 44 px to touch */
+
+@media (max-width: 960px) {
+  .clip-list > .clip-row { grid-template-columns: 96px minmax(0, 1fr); }
+  .clip-actions { grid-column: 1 / -1; justify-content: start; max-width: none; }
+  .clip-add[open] { flex: 1 0 100%; }
+  .clip-add[open] > summary { float: none; }
+  .clip-add form { width: auto; }
+  .clip-search { padding: 0 18px; }
+  .clip-search label, .clip-search label:nth-of-type(-n + 3) { grid-column: span 6; }
+  .clip-search label:first-of-type { grid-column: 1 / -1; }
+}
+/* Both actions stay on one line on the smallest phones. */
+@media (max-width: 360px) {
+  .clip-list { padding-inline: 14px; }
+  .clip-actions { column-gap: 12px; }
+  .clip-actions a, .clip-add > summary { font-size: 13px; }
+  .clip-search label:has(> [type="date"]) { grid-column: span 7; } /* the full year must show */
+  .clip-search label:has(> [type="time"]) { grid-column: span 5; }
+  .clip-search :is([type="date"], [type="time"]) { padding-inline: 10px; }
+}

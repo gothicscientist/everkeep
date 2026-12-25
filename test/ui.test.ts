@@ -145,7 +145,7 @@ describe('Pine v4 Aurora live state, billing wording and Drive-only compliance',
     expect(liveClips.text).toContain('class="vault m-live is-live"');
     expect(liveClips.text).toContain('Saving new clips');
     expect(liveClips.text).toContain('data-coverage-nudge');
-    expect(liveClips.text).toContain('Garage · $2.99 each per month');
+    expect(liveClips.text).toContain('Garage · $2.99 per month in Ring My Apps.');
     expect(liveClips.text).not.toContain('Encrypted Shed · $2.99');
   });
 
