@@ -66,7 +66,7 @@ ${
   });
 
   router.post('/api/account/delete', form, async (req, res) => {
-    const userId = sessions.read(req);
+    const userId = sessions.read(req, true); // Permit only an idempotent retry after erasure.
     // The origin check stops another site from posting this form for the customer.
     if (!userId || req.get('origin') !== publicBaseUrl) {
       send(res, 403, 'Request refused', '<p>Open Everkeep again from the Ring app.</p>');
@@ -95,6 +95,10 @@ ${
       }
     }
     // All of it or nothing. A second click finds nothing and ends on the same page.
+    if (sessions.read(req, true) !== userId) {
+      send(res, 403, 'Login changed', '<p>Open Everkeep again.</p>');
+      return;
+    }
     await connections.removeCustomer(userId);
     sessions.end(res);
     res.redirect(303, `/account/deleted${folderLeft ? '?folder=left' : ''}`);

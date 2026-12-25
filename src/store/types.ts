@@ -41,6 +41,7 @@ export interface RingConnection {
 }
 
 export interface UserStore {
+  generation(id: string): string | undefined;
   findById(id: string): Promise<User | undefined>;
   setTimeZone(id: string, timeZone: string): Promise<void>;
 }

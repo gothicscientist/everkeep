@@ -25,7 +25,8 @@ export function createRingEventProcessor(deps: ProcessorDeps) {
       return;
     }
 
-    if (!(await deps.connectionStore.get(accountId))) {
+    const link = await deps.connectionStore.get(accountId);
+    if (!link || (timestamp !== undefined && timestamp < link.confirmedAt)) {
       deps.logger.info('event for an account that is not linked', { type });
       return;
     }

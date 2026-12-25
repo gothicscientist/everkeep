@@ -51,7 +51,7 @@ export function compose(deps: ComposeDeps) {
     hmacKey: ring.hmacKey,
     logger,
   });
-  const sessions = createSessions(ring.sessionSecret, config.nodeEnv === 'production');
+  const sessions = createSessions(ring.sessionSecret, config.nodeEnv === 'production', stores.users.generation);
   const routers = [
     ringLinkingRouter({
       linking,

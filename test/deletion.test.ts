@@ -588,17 +588,77 @@ describe('webhooks around a deletion', () => {
 
   it('keeps a link made seconds after a removal, and only what belongs to it', async () => {
     const { context, token, userId, removed } = await removedAtRing();
+    const previous = { ...context };
+    const staleDriveState = await driveState(previous);
+    const queueBilling = async (
+      id: string,
+      type: 'subscription_activated' | 'subscription_deactivated',
+      timestamp: number,
+    ) => {
+      const job = {
+        requestId: id,
+        accountId: alice.accountId,
+        type,
+        eventId: id,
+        source: '',
+        timestamp,
+        deviceIds: ['d1'],
+      };
+      await context.stores.inbox.add(id, JSON.stringify(job), Date.now());
+      await context.stores.inbox.retry(id, Date.now() + MINUTE);
+    };
+    await queueBilling('old-before-relink', 'subscription_deactivated', removed - 2 * SECOND);
     context.cookie = cookieOf(await link(context, alice, 'code-2'));
     later(SECOND);
     const fresh = Date.now();
     await handle(context, motionBody('fresh', fresh));
     const newToken = await pairComputer(context);
+    // Simulate a pre-removal billing retry still sitting in inbox when removal arrives,
+    // alongside a fresh billing retry belonging to the new link.
+    await queueBilling('old-at-removal', 'subscription_deactivated', removed - SECOND);
+    await queueBilling('current', 'subscription_activated', fresh);
     expect(await eventTimes(context)).toEqual([fresh, NOW - 25 * SECOND]);
 
     await handle(context, removedAt(removed));
     const { stores } = context;
     expect((await stores.connections.get(alice.accountId))?.userId).toBe(userId);
     await get(context, '/ring/linked').expect(200);
+    // Stale pre-removal session cookie is rejected across every authenticated route.
+    await get(previous, '/ring/linked').expect(401);
+    await get(previous, '/account/delete').expect(401);
+    await remove(previous).expect(403);
+    await request(context.app)
+      .post('/api/drive/connect')
+      .set('Cookie', previous.cookie)
+      .set('Origin', ORIGIN)
+      .type('form')
+      .send({ accountId: alice.accountId, timeZone: 'America/Chicago' })
+      .expect(403);
+    await get(previous, '/api/drive/callback')
+      .query({ state: staleDriveState, code: 'google-code' })
+      .expect(400);
+    await request(context.app)
+      .post('/api/companion/approve')
+      .set('Cookie', previous.cookie)
+      .set('Origin', ORIGIN)
+      .type('form')
+      .send({ accountId: alice.accountId, timeZone: 'America/Chicago', code: 'AAAA-BBBB' })
+      .expect(403);
+    await request(context.app)
+      .post('/api/companion/remove')
+      .set('Cookie', previous.cookie)
+      .set('Origin', ORIGIN)
+      .type('form')
+      .send({ companionId: 'any' })
+      .expect(403);
+    // Only the new link's queued billing retry remains and executes cleanly.
+    const jobsLeft = await stores.inbox.due(Date.now() + 2 * MINUTE, 10);
+    expect(jobsLeft.map((job) => job.requestId)).toEqual(['current']);
+    later(2 * MINUTE);
+    await context.queue.resume();
+    await context.queue.idle();
+    expect(await stores.inbox.due(Date.now() + 2 * MINUTE, 10)).toEqual([]);
+    expect(await context.billing.isEntitled(alice.accountId, { deviceId: 'd1' })).toBe(true);
     expect(await eventTimes(context)).toEqual([fresh]);
     await jobs(context, token).expect(401);
     await jobs(context, newToken).expect(200);

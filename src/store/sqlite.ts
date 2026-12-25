@@ -67,6 +67,7 @@ const MIGRATIONS = [
   `,
   // Proof that deletions happen. It must never say whose data it was.
   `
+  ALTER TABLE users ADD COLUMN generation TEXT;
   CREATE TABLE deletions (deleted_at INTEGER NOT NULL, source TEXT NOT NULL);
   UPDATE connections SET data = json_set(data, '$.confirmedAt', json_extract(data, '$.linkedAt'));
   UPDATE pending_links SET data = json_set(data, '$.grantedAt', json_extract(data, '$.createdAt'));
@@ -195,6 +196,23 @@ export function openSqliteStores(path: string): SqliteStores {
   const recordDeletion = (at: number, source: 'customer' | 'ring') =>
     run('INSERT INTO deletions (deleted_at, source) VALUES (?, ?)', at, source);
 
+  const retireInboxBefore = (
+    accountId: string,
+    confirmedAt: number,
+    keepFrom: number,
+    keepRemovals = false,
+  ) =>
+    run(
+      `UPDATE inbox SET due_at = NULL, job = NULL
+       WHERE job IS NOT NULL AND json_extract(job, '$.accountId') = ?
+         ${keepRemovals ? "AND coalesce(json_extract(job, '$.type'), '') != 'app_integration_removed'" : ''}
+         AND CASE WHEN json_type(job, '$.timestamp') IN ('integer','real')
+           THEN json_extract(job, '$.timestamp') < ? ELSE received_at < ? END`,
+      accountId,
+      confirmedAt,
+      keepFrom,
+    );
+
   /** Only inside a transaction. Returns how much went. */
   function eraseAccount(accountId: string, upTo: number): Erased & { rows: number } {
     const connection = one<RingConnection>(
@@ -230,7 +248,13 @@ export function openSqliteStores(path: string): SqliteStores {
          WHERE job IS NOT NULL AND json_extract(job, '$.accountId') = ?`,
         accountId,
       );
-      if (connection) deleteUnlinkedUser(connection.userId);
+      if (connection) {
+        deleteUnlinkedUser(connection.userId);
+        run('UPDATE users SET generation = ? WHERE id = ?', randomUUID(), connection.userId);
+      }
+    } else {
+      // Prefer Ring time. Only use receipt time for older, undated jobs.
+      retireInboxBefore(accountId, connection!.confirmedAt, keepFrom);
     }
     const driveKept = keepFrom !== undefined && drive && drive.connectedAt >= keepFrom;
     return { rows, drive: driveKept ? undefined : drive };
@@ -262,17 +286,27 @@ export function openSqliteStores(path: string): SqliteStores {
         );
         if (!claimed) return undefined;
         run(
-          `INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)
+          `INSERT INTO users (id, email, created_at, generation) VALUES (?, ?, ?, ?)
            ON CONFLICT (email) DO NOTHING`,
           randomUUID(),
           normalized,
           at,
+          randomUUID(),
         );
         const customer = user('email', normalized)!;
         const existing = one<RingConnection>(
           'SELECT data FROM connections WHERE account_id = ?',
           accountId,
         );
+        // A replacement login invalidates every browser holding the old grant
+        // and retires old queued retries, even when Ring delivers the removal late.
+        if (existing) {
+          run('UPDATE users SET generation = ? WHERE id = ?', randomUUID(), customer.id);
+          if (existing.userId !== customer.id) {
+            run('UPDATE users SET generation = ? WHERE id = ?', randomUUID(), existing.userId);
+          }
+          retireInboxBefore(accountId, confirmedAt, at, true);
+        }
         const connection: RingConnection = {
           accountId,
           userId: customer.id,
@@ -365,6 +399,10 @@ export function openSqliteStores(path: string): SqliteStores {
     },
 
     users: {
+      generation(id) {
+        const row = db.prepare('SELECT generation FROM users WHERE id = ?').get(id);
+        return row && String(row.generation ?? id);
+      },
       async findById(id) {
         return user('id', id);
       },
