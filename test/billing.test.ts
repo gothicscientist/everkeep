@@ -1,3 +1,4 @@
+import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { loadBillingConfig } from '../src/config.js';
 import { link, setup } from './helpers/setup.js';
@@ -76,5 +77,21 @@ describe('billing config', () => {
     await link(context, alice);
     expect(await context.billing.isEntitled(alice.accountId, porch)).toBe(true);
     expect(await context.billing.isEntitled('someone-else', porch).catch(() => false)).toBe(false);
+  });
+
+  it('shows a test account the plan that its clips are saved with', async () => {
+    const plan = async (testAccounts: string) => {
+      const context = setup({ env: { BILLING_TEST_ACCOUNT_IDS: testAccounts } });
+      const response = await link(context, alice);
+      const cookie = response.headers['set-cookie']![0]!.split(';')[0]!;
+      context.fake.setDevices(alice.accountId, [{ id: 'porch', name: 'Porch' }]);
+      await context.maintain();
+      const read = (path: string) => request(context.app).get(path).set('Cookie', cookie).expect(200);
+      return (await read('/settings')).text;
+    };
+    expect(await plan(alice.accountId)).toContain('Paid through');
+    const paying = await plan('someone-else');
+    expect(paying).toContain('Saving is paused');
+    expect(paying).not.toContain('Paid through');
   });
 });

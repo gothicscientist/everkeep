@@ -23,7 +23,8 @@ prove nothing about Ring's real behaviour. This page is the next step.
    and a virtual camera.
 2. Emulator subscriptions are webhooks only, so nothing shows in the Subscriptions
    API. Set `APP_STAGE=staging` and put the virtual user's ID in
-   `BILLING_TEST_ACCOUNT_IDS`.
+   `BILLING_TEST_ACCOUNT_IDS`. Everkeep then saves its clips and shows a made-up plan,
+   paid through 30 days from the last check.
 3. Press **Link account**, finish linking, then connect Google Drive.
 4. Run `npm run smoke:ring -- --linked`. It reads the linked account's profile,
    cameras, subscriptions and event history from Ring.
