@@ -19,9 +19,19 @@ Everkeep is offered in the United States. It is not directed to children under 1
 
 ## 2. Information we collect
 
-We collect only the information needed to save new recordings to your own Google Drive, show your archive and offline gaps, and run your account:
+We collect only the information needed to save new recordings to your own Google Drive, show your archive and offline gaps, and run your account.
 
-- **From your Ring account (after you link):** your Ring account identifier and the email address returned by Ring. For each linked camera and doorbell: its name and identifier, the identifier of the Ring location it is at (not the address), the names and identifiers of its camera modules if it has more than one, whether it is online, whether motion detection is turned off, and whether its video encryption is on. For each motion and doorbell event: its time and identifier, and what Ring says caused it, such as a person, a vehicle or a package. Your subscription status, and the cameras and locations it covers. And new motion or doorbell clips (MP4 files without sound), which only pass through our server memory while they are being saved.
+**From your Ring account, after you link it:**
+
+- **Account:** your Ring account identifier, the email address returned by Ring, and the encrypted keys that let Everkeep reach your Ring account (never your Ring password).
+- **Plan:** your subscription status, and the cameras and locations it covers.
+- **Each camera and doorbell:** its name and identifier, the identifier of the Ring location it is at (not the address), and the names and identifiers of its camera modules if it has more than one.
+- **Camera status:** whether it is online, and when it went offline or came back. Also whether motion detection is turned off, and whether its video encryption is on.
+- **Motion and doorbell events:** the time and identifier, and what Ring says caused it, such as a person, a vehicle or a package.
+- **New clips:** MP4 files without sound. They only pass through our server memory while they are being saved.
+
+**From other places:**
+
 - **From your Google account (after you connect Drive):** the encrypted keys that let Everkeep save to your Drive (never your Google password), the identifier of the `Everkeep` folder, and the names, identifiers, sizes and fingerprints (SHA-256) of the files we create there. We ask only for access to files that Everkeep creates, so we cannot see or read your other Drive files (Google calls this permission `https://www.googleapis.com/auth/drive.file`).
 - **From you directly:** incident folder names, notes you write on incidents, any external MP4 files you manually add to an incident (`Added by you`, stored in your Google Drive) with the camera name, date and time you enter for them, your time zone, your email alert choices and the alerts we sent, and messages you send to support or abuse channels. If we don't have your email and Ring doesn't share it, we ask for it and confirm it with a code before linking.
 - **Security and service records:** sign-in records (email address, times, and codes in a scrambled form that cannot be read back), the numbers of recent messages from Ring, kept for a short time so that no clip is saved twice, and server logs. The logs can show your Ring account number and, when a request fails, your internet (IP) address. They do not show your email address, clips, notes or sign-in codes. We also use your IP address for a short time to limit repeated sign-in requests.

@@ -700,9 +700,9 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const window = new Window();
     window.document.write(await read(context, '/activity'));
     return [...window.document.querySelectorAll('.bar-col')].map((bar) => {
-      const [saved, day] = [...bar.querySelectorAll('span')].map((span) => span.textContent);
-      const missed = bar.querySelector('.bar-miss')?.getAttribute('title');
-      return [day, saved, missed].filter(Boolean).join(' ');
+      const words = [...bar.children].map((part) => part.textContent).filter(Boolean);
+      const day = words.pop();
+      return [day, ...words.map((word) => word.replace(/^(\d+) saved$/, '$1'))].filter(Boolean).join(' ');
     });
   }
 
@@ -752,6 +752,9 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const window = new Window();
     window.document.write(await read(context, '/activity'));
     expect(window.document.querySelectorAll('.rows > li')).toHaveLength(30);
+    // The numbers are on the page, not in a hover text that phones and keyboards never show.
+    expect(window.document.querySelector('.bar-key')!.textContent).toBe('282 saved 1 not saved');
+    expect(window.document.querySelectorAll('.bars [title]')).toHaveLength(0);
   });
 
   it.each([
