@@ -19,15 +19,27 @@ import { buildIncidentTimeline, type BundleClipFile } from '../incidents/timelin
 import { createZip, type ZipEntry } from '../incidents/zip.js';
 import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
-import type { IncidentRecord, RingConnection, Stores } from '../store/types.js';
+import type {
+  CameraRecord,
+  ClipRecord,
+  IncidentRecord,
+  RingConnection,
+  Stores,
+} from '../store/types.js';
 import { dateAndTime, timeRanges } from '../time.js';
 import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
-import { clipTick, gapTimes } from './archive.js';
+import { clipTick, clipType, gapTimes, RING_KEEPS_MS } from './archive.js';
 
 const DEFAULT_MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
 const MAX_TITLE_LEN = 120;
 const MAX_NOTE_LEN = 8_000;
 const MAX_CAMERA_NAME_LEN = 80;
+
+const CLIP_OPTION_STATUS: Record<ClipRecord['status'], string> = {
+  saved: 'Saved',
+  waiting: 'Copying',
+  not_saved: 'Not saved',
+};
 
 export interface IncidentsRouterDeps {
   sessions: Sessions;
@@ -35,6 +47,8 @@ export interface IncidentsRouterDeps {
   logger: Logger;
   publicBaseUrl: string;
   drive?: DriveDestination;
+  /** The PC and NAS program is switched on. */
+  pc?: boolean;
   maxUploadBytes?: number;
   now?: () => number;
 }
@@ -160,8 +174,46 @@ function headerFilename(title: string, suffix: string): string {
   return `${stem || 'everkeep-case'}${suffix}`;
 }
 
+function formatDuration(sec?: number): string {
+  if (sec === undefined) return '';
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
+function formatBytes(bytes?: number): string {
+  if (bytes === undefined) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** Matches archive.ts: Ring serves thumbnails only for readable clips within 180 days. */
+function hasClipPicture(clip: ClipRecord, camera: CameraRecord | undefined, at: number): boolean {
+  return (
+    clip.status !== 'not_saved' &&
+    clip.eventTime > at - RING_KEEPS_MS &&
+    camera !== undefined &&
+    !camera.removedAt &&
+    camera.encrypted !== true
+  );
+}
+
+function newIncidentForm(buttonLabel: string): string {
+  return `<form class="stack-sm" method="post" action="/api/incidents">
+<label>Incident title <input name="title" maxlength="${MAX_TITLE_LEN}" placeholder="e.g. Porch parcel taken" required></label>
+<label>Notes (optional) <textarea name="note" rows="3" maxlength="${MAX_NOTE_LEN}" placeholder="What happened and when"></textarea></label>
+<div><button class="btn" type="submit"><span>${buttonLabel}</span></button></div>
+</form>`;
+}
+
 export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   const { sessions, stores, logger, publicBaseUrl, drive } = deps;
+  const pcEnabled = deps.pc ?? false;
   const maxUploadBytes = deps.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
   const now = deps.now ?? Date.now;
   const router = Router();
@@ -198,36 +250,92 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       send(res, 401, 'Not signed in', SIGN_IN);
       return;
     }
+    const at = now();
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
     const connections = await ownAccounts(user.id);
     const incidents = await stores.incidents.list(connections.map((c) => c.accountId));
-    const list =
-      incidents.length > 0
-        ? `<ul class="rows">${incidents
-            .map((item) => {
-              const updated = dateAndTime(item.updatedAt, timeZone);
-              return `<li><span class="tick" aria-hidden="true">✓</span><div class="grow"><a href="/incidents/${encodeURIComponent(item.id)}">${escapeHtml(item.title)}</a></div><span class="muted">Updated ${updated.date}, ${updated.time}</span></li>`;
-            })
-            .join('')}</ul>`
-        : '<div class="panel"><p>No incident folders yet. Create one to group clips, offline gaps and notes for sharing.</p></div>';
+
+    let body: string;
+    if (incidents.length === 0) {
+      body = `<div class="inc-page stack">
+<section class="panel inc-empty">
+  <div class="stack-sm">
+    <h2>No incidents yet</h2>
+    <p class="sub">Group clips from multiple cameras, add your own notes or MP4s, and download a clear record in one tap.</p>
+  </div>
+  ${newIncidentForm('Create incident')}
+</section>
+<p class="sub"><a href="/clips">Clips</a> · <a href="/ring/linked">Your cameras</a></p>
+</div>`;
+    } else {
+      const summaries = await Promise.all(
+        incidents.map(async (item) => ({
+          item,
+          timeline: await buildIncidentTimeline(stores, item, timeZone, at),
+        })),
+      );
+      const cards = summaries
+        .map(({ item, timeline }) => {
+          const totalClips = timeline.ringClips.length + timeline.manualClips.length;
+          const savedTotal =
+            timeline.ringClips.filter((c) => c.clip.status === 'saved').length +
+            timeline.manualClips.length;
+          const cameraCount = timeline.cameras.length;
+          const gapCount = timeline.gaps.length;
+          const updated = dateAndTime(item.updatedAt, timeZone);
+
+          const statusChip =
+            savedTotal > 0
+              ? '<span class="chip">Export ready</span>'
+              : totalClips > 0
+                ? '<span class="chip off">No saved clips yet</span>'
+                : '<span class="chip off">Empty</span>';
+
+          const metaParts: string[] = [];
+          if (totalClips > 0) {
+            metaParts.push(`<span>${plural(totalClips, 'clip', 'clips')}</span>`);
+            metaParts.push(`<span>${plural(cameraCount, 'camera', 'cameras')}</span>`);
+          } else {
+            metaParts.push('<span>No clips yet</span>');
+          }
+          if (gapCount > 0) {
+            metaParts.push(
+              `<span class="inc-gap-inline"><span aria-hidden="true">!</span> ${plural(gapCount, 'offline gap', 'offline gaps')}</span>`,
+            );
+          }
+          metaParts.push(`<span>Updated ${updated.date}</span>`);
+
+          const noteLine = item.note.trim().split('\n')[0] ?? '';
+          const noteHtml = noteLine
+            ? `<p class="inc-note-preview">${escapeHtml(noteLine)}</p>`
+            : '';
+
+          return `<li class="inc-card">
+  <div class="inc-card-head">
+    <a class="inc-card-title" href="/incidents/${encodeURIComponent(item.id)}">${escapeHtml(item.title)}</a>
+    ${statusChip}
+  </div>
+  <div class="inc-card-meta">${metaParts.join('<span class="inc-sep" aria-hidden="true">·</span>')}</div>
+  ${noteHtml}
+</li>`;
+        })
+        .join('');
+
+      body = `<div class="inc-page stack">
+<details class="panel inc-disclosure">
+  <summary><span>New incident</span><span class="inc-summary-hint">Create a folder</span></summary>
+  <div class="inc-disclosure-body">
+    <p class="sub">Group clips from multiple cameras, add your own notes or MP4s, and download a clear record.</p>
+    ${newIncidentForm('Create incident')}
+  </div>
+</details>
+<ul class="inc-list">${cards}</ul>
+<p class="sub"><a href="/clips">Clips</a> · <a href="/ring/linked">Your cameras</a></p>
+</div>`;
+    }
 
     res.set('Referrer-Policy', 'same-origin');
-    send(
-      res,
-      200,
-      'Incidents',
-      `<section class="panel">
-<p>Group clips from multiple cameras, add your own notes or MP4s, and download a clear record in one tap.</p>
-<form class="stack-sm" method="post" action="/api/incidents">
-<label>Incident title <input name="title" maxlength="${MAX_TITLE_LEN}" required></label>
-<label>Notes <textarea name="note" rows="3" maxlength="${MAX_NOTE_LEN}"></textarea></label>
-<div><button class="btn" type="submit"><span>Create incident</span></button></div>
-</form>
-</section>
-${list}
-<p class="sub"><a href="/clips">Clips</a> · <a href="/ring/linked">Your cameras</a></p>`,
-      { nav: 'incidents' },
-    );
+    send(res, 200, 'Incidents', body, { nav: 'incidents' });
   });
 
   router.post('/api/incidents', form, async (req, res) => {
@@ -285,37 +393,143 @@ ${list}
       return;
     }
     const { incident } = found;
+    const at = now();
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
-    const timeline = await buildIncidentTimeline(stores, incident, timeZone, now());
-    const cameras = (await stores.cameras.list([incident.accountId])).filter((c) => !c.removedAt);
+    const timeline = await buildIncidentTimeline(stores, incident, timeZone, at);
+    const allCameras = await stores.cameras.list([incident.accountId]);
+    const cameras = allCameras.filter((c) => !c.removedAt);
+    const cameraById = new Map<string, CameraRecord>(allCameras.map((c) => [c.deviceId, c]));
     const recentClips = (await stores.clips.listByAccount(incident.accountId)).slice(0, 50);
     const attachedIds = new Set(timeline.ringClips.map((c) => c.clip.id));
     const availableClips = recentClips.filter((c) => !attachedIds.has(c.id));
     const driveReady = drive ? await drive.ready(incident.accountId) : false;
 
-    const entriesHtml =
-      timeline.entries.length > 0
-        ? `<ul class="rows">${timeline.entries
-            .map((entry) => {
-              if (entry.kind === 'gap') {
-                return `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow"><strong>Offline gap:</strong> ${escapeHtml(entry.item.cameraName)} offline ${escapeHtml(gapTimes(entry.item.gap, timeZone))}</div></li>`;
-              }
-              if (entry.kind === 'manual') {
-                const { item } = entry;
-                const when = dateAndTime(item.eventTime, timeZone);
-                return `<li><span class="tick busy" aria-hidden="true">+</span><div class="grow">${when.date}, ${when.time} · <strong>${escapeHtml(item.cameraName)}</strong> · <span class="tag">Added by you</span> · ${escapeHtml(item.manual.fileName)} · SHA-256 ${escapeHtml(item.manual.sha256.slice(0, 12))}…</div>
-<form class="inline" method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/manual/${encodeURIComponent(item.manual.id)}/remove"><button class="btn soft sm" type="submit"><span>Remove</span></button></form></li>`;
-              }
-              const { item } = entry;
-              const when = dateAndTime(item.eventTime, timeZone);
-              const hash = item.files[0]?.sha256;
-              return `<li>${clipTick(item.clip.status)}<div class="grow">${when.date}, ${when.time} · <strong>${escapeHtml(item.cameraName)}</strong> · ${escapeHtml(item.eventLabel)} · ${escapeHtml(item.statusLabel)}${hash ? ` · SHA-256 ${escapeHtml(hash.slice(0, 12))}…` : ''}</div>
-<form class="inline" method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/clips/${encodeURIComponent(item.clip.id)}/remove"><button class="btn soft sm" type="submit"><span>Remove</span></button></form></li>`;
-            })
-            .join('')}</ul>`
-        : '<div class="panel"><p>No clips in this incident yet.</p></div>';
+    const totalClips = timeline.ringClips.length + timeline.manualClips.length;
+    const savedRingCount = timeline.ringClips.filter((c) => c.clip.status === 'saved').length;
+    const waitingCount = timeline.ringClips.filter((c) => c.clip.status === 'waiting').length;
+    const notSavedCount = timeline.ringClips.filter((c) => c.clip.status === 'not_saved').length;
+    const manualCount = timeline.manualClips.length;
+    const savedTotal = savedRingCount + manualCount;
+    const driveFilesCount =
+      timeline.ringClips.reduce(
+        (sum, c) => sum + c.files.filter((f) => f.driveFileId).length,
+        0,
+      ) + timeline.manualClips.filter((m) => m.file.driveFileId).length;
+    const pcOnlyCount = timeline.ringClips.filter(
+      (c) => c.onPc && !c.clip.saved?.fileIds?.length,
+    ).length;
 
-    // Visual multi-camera timeline bar (pure CSS classes, zero inline styles).
+    const encodedId = encodeURIComponent(incident.id);
+
+    // ---- 1. Top hero: honest empty guidance vs tactile Case Export card ----
+    let heroHtml: string;
+    if (totalClips === 0) {
+      const nextStepCopy =
+        availableClips.length > 0
+          ? 'Add a saved Ring clip below or drop in your own MP4. Once clips are attached, you can download the full case bundle here.'
+          : driveReady
+            ? 'Drop in your own MP4 below, or come back after your cameras save a clip. Once clips are attached, you can download the full case bundle here.'
+            : 'Connect Google Drive to start saving clips and adding your own MP4s. Once clips are attached, you can download the full case bundle here.';
+      const notesPdfBtn = incident.note.trim()
+        ? `<div class="row"><a class="btn soft" href="/incidents/${encodedId}/summary.pdf"><span>Download summary (PDF)</span></a></div>`
+        : '';
+      const driveLinkBtn = !driveReady
+        ? `<div class="row"><a class="btn gold" href="/ring/linked"><span>Connect Google Drive</span></a></div>`
+        : '';
+      heroHtml = `<section class="panel inc-empty-guide">
+  <div class="stack-sm">
+    <h2>Add clips to build this record</h2>
+    <p class="sub">${nextStepCopy}</p>
+  </div>
+  ${driveLinkBtn}${notesPdfBtn}
+</section>`;
+    } else {
+      const factChips: string[] = [];
+      if (savedRingCount > 0) {
+        factChips.push(`<span class="chip">${plural(savedRingCount, 'clip', 'clips')} saved</span>`);
+      }
+      if (manualCount > 0) {
+        factChips.push(`<span class="tag">${manualCount} added by you</span>`);
+      }
+      if (waitingCount > 0) {
+        factChips.push(`<span class="chip off">${waitingCount} copying</span>`);
+      }
+      if (notSavedCount > 0) {
+        factChips.push(
+          `<span class="chip warn"><span aria-hidden="true">!</span>&nbsp;${notSavedCount} not saved</span>`,
+        );
+      }
+      if (timeline.gaps.length > 0) {
+        factChips.push(
+          `<span class="chip warn"><span aria-hidden="true">!</span>&nbsp;${plural(timeline.gaps.length, 'offline gap', 'offline gaps')}</span>`,
+        );
+      }
+
+      const driveBlocked = !driveReady && driveFilesCount > 0;
+      const noDownloadableMp4s = driveBlocked || (driveFilesCount === 0 && savedTotal === 0);
+
+      let noticeHtml = '';
+      if (driveBlocked) {
+        noticeHtml = `<aside class="notice warn">
+  <strong>Google Drive is not connected</strong>
+  <p>Reconnect Google Drive to include your MP4 files in the ZIP bundle. Your clear summary PDF is still available now. <a href="/ring/linked">Connect Google Drive</a></p>
+</aside>`;
+      } else if (savedTotal === 0) {
+        noticeHtml = `<aside class="notice warn">
+  <strong>No saved MP4s in this incident yet</strong>
+  <p>Clips that are still copying or were not saved are documented in the summary PDF.</p>
+</aside>`;
+      }
+
+      const statusNotes: string[] = [];
+      if (driveBlocked) {
+        statusNotes.push('Summary PDF only until Google Drive is reconnected.');
+      } else if (savedTotal === 0) {
+        statusNotes.push('Summary PDF ready. Add or wait for saved clips to bundle MP4s.');
+      } else {
+        statusNotes.push('Plain MP4s and a clear summary PDF.');
+        const caveats: string[] = [];
+        if (waitingCount > 0) caveats.push(`${waitingCount} copying`);
+        if (notSavedCount > 0) caveats.push(`${notSavedCount} not saved`);
+        if (pcOnlyCount > 0) caveats.push(`${pcOnlyCount} stored only on PC or NAS`);
+        if (caveats.length > 0) {
+          statusNotes.push(`Also noted in the PDF: ${caveats.join(', ')}.`);
+        }
+      }
+
+      const buttonsHtml = noDownloadableMp4s
+        ? `<div class="row">
+    <a class="btn" href="/incidents/${encodedId}/summary.pdf"><span>Download summary (PDF)</span></a>
+    <a class="btn soft" data-export-trigger href="/incidents/${encodedId}/export.zip"><span>Download bundle (ZIP)</span></a>
+  </div>`
+        : `<div class="row">
+    <a class="btn gold" data-export-trigger href="/incidents/${encodedId}/export.zip"><span>Download case bundle (ZIP)</span></a>
+    <a class="btn soft" href="/incidents/${encodedId}/summary.pdf"><span>Download summary (PDF)</span></a>
+  </div>`;
+
+      heroHtml = `<section class="panel m-case" data-state="idle" data-export-url="/incidents/${encodedId}/export.zip">
+  <div class="row inc-facts">${factChips.join('')}</div>
+  ${noticeHtml}
+  ${buttonsHtml}
+  <div class="pack-bar" aria-hidden="true"><div class="bar"></div></div>
+  <p class="pack-status" data-export-status role="status">${statusNotes.join(' ')}</p>
+</section>`;
+    }
+
+    // ---- 2. Stable anchor IDs linking timeline segments to clip/gap rows ----
+    const entryAnchor = (entry: (typeof timeline.entries)[number], index: number) =>
+      `entry-${entry.kind}-${index + 1}`;
+    const ringAnchor = new Map<string, string>();
+    const manualAnchor = new Map<string, string>();
+    const gapAnchor = new Map<string, string>();
+    timeline.entries.forEach((entry, index) => {
+      const anchor = entryAnchor(entry, index);
+      if (entry.kind === 'ring') ringAnchor.set(entry.item.clip.id, anchor);
+      else if (entry.kind === 'manual') manualAnchor.set(entry.item.manual.id, anchor);
+      else gapAnchor.set(`${entry.item.gap.deviceId}:${entry.item.gap.startedAt}`, anchor);
+    });
+
+    // ---- 3. Visual multi-camera timeline bar (pure CSS classes, zero inline styles) ----
     let laneBarHtml = '';
     if (
       timeline.cameras.length > 0 &&
@@ -325,49 +539,192 @@ ${list}
       const span = Math.max(timeline.windowEnd - timeline.windowStart, 60_000);
       const bucket = (fraction: number, min: number, max: number) =>
         Math.max(min, Math.min(max, Math.round((fraction * 100) / 5) * 5));
+      const startDt = dateAndTime(timeline.windowStart, timeZone);
+      const endDt = dateAndTime(timeline.windowEnd, timeZone);
+      const midDt = dateAndTime(
+        Math.round((timeline.windowStart + timeline.windowEnd) / 2),
+        timeZone,
+      );
+      const windowDateLabel =
+        startDt.date === endDt.date ? startDt.date : `${startDt.date} – ${endDt.date}`;
+
       const lanes = timeline.cameras
         .map((lane) => {
           const segs: string[] = [];
           for (const g of timeline.gaps.filter((x) => x.cameraName === lane)) {
             const l = bucket((g.gap.startedAt - timeline.windowStart!) / span, 0, 95);
-            const r = bucket(((g.gap.endedAt ?? timeline.windowEnd!) - timeline.windowStart!) / span, l + 5, 100);
-            segs.push(`<span class="lane-seg gap l-${l} w-${Math.max(5, r - l)}" title="Offline gap"></span>`);
+            const r = bucket(
+              ((g.gap.endedAt ?? timeline.windowEnd!) - timeline.windowStart!) / span,
+              l + 5,
+              100,
+            );
+            const href = gapAnchor.get(`${g.gap.deviceId}:${g.gap.startedAt}`) ?? '';
+            const label = `${lane}: offline ${gapTimes(g.gap, timeZone)}`;
+            segs.push(
+              `<a class="lane-seg gap l-${l} w-${Math.max(5, r - l)}" href="#${href}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"></a>`,
+            );
           }
           for (const c of timeline.ringClips.filter((x) => x.cameraName === lane)) {
             const l = bucket((c.eventTime - timeline.windowStart!) / span, 0, 95);
             const w = bucket(((c.durationSec ?? 30) * 1000) / span, 5, 100 - l);
             const cls = { saved: '', waiting: ' waiting', not_saved: ' unsaved' }[c.clip.status];
-            segs.push(`<span class="lane-seg${cls} l-${l} w-${w}" title="${escapeHtml(`${c.eventLabel}. ${c.statusLabel}`)}"></span>`);
+            const href = ringAnchor.get(c.clip.id) ?? '';
+            const when = dateAndTime(c.eventTime, timeZone).time;
+            const label = `${lane} at ${when}: ${c.eventLabel}, ${c.statusLabel}`;
+            segs.push(
+              `<a class="lane-seg${cls} l-${l} w-${w}" href="#${href}" title="${escapeHtml(`${c.eventLabel}. ${c.statusLabel}`)}" aria-label="${escapeHtml(label)}"></a>`,
+            );
           }
           for (const m of timeline.manualClips.filter((x) => x.cameraName === lane)) {
             const l = bucket((m.eventTime - timeline.windowStart!) / span, 0, 95);
             const w = bucket(((m.durationSec ?? 30) * 1000) / span, 5, 100 - l);
-            segs.push(`<span class="lane-seg owner l-${l} w-${w}" title="Added by you"></span>`);
+            const href = manualAnchor.get(m.manual.id) ?? '';
+            const when = dateAndTime(m.eventTime, timeZone).time;
+            const label = `${lane} at ${when}: Added by you (${m.manual.fileName})`;
+            segs.push(
+              `<a class="lane-seg owner l-${l} w-${w}" href="#${href}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"></a>`,
+            );
           }
-          return `<div class="lane-row"><span class="lane-name">${escapeHtml(lane)}</span><div class="lane-track">${segs.join('')}</div></div>`;
+          return `<div class="lane-row"><span class="lane-name" title="${escapeHtml(lane)}">${escapeHtml(lane)}</span><div class="lane-track">${segs.join('')}</div></div>`;
         })
         .join('');
+
+      const axisRow = `<div class="lane-axis" aria-hidden="true">
+  <span class="lane-axis-spacer">${escapeHtml(windowDateLabel)}</span>
+  <div class="lane-axis-times">
+    <span>${escapeHtml(startDt.time)}</span>
+    ${span >= 120_000 ? `<span class="lane-axis-mid">${escapeHtml(midDt.time)}</span>` : ''}
+    <span>${escapeHtml(endDt.time)}</span>
+  </div>
+</div>`;
+
       laneBarHtml = `<section class="time-card" aria-label="Multi-camera timeline">
-<div class="spread"><h2>Multi-camera timeline</h2><span class="muted">Green = saved · Dashed = copying or waiting · Gold = Added by you · Grey = not saved · Red = offline</span></div>
-<div>${lanes}</div>
+  <div class="spread">
+    <h2>Multi-camera timeline</h2>
+    <span class="lane-window">${escapeHtml(windowDateLabel)} · ${escapeHtml(startDt.time)} – ${escapeHtml(endDt.time)}</span>
+  </div>
+  <ul class="lane-legend" aria-label="Timeline key">
+    <li><span class="leg-swatch saved" aria-hidden="true">✓</span><span>Saved</span></li>
+    <li><span class="leg-swatch waiting" aria-hidden="true">…</span><span>Dashed = copying or waiting</span></li>
+    <li><span class="leg-swatch owner" aria-hidden="true">+</span><span>Added by you</span></li>
+    <li><span class="leg-swatch unsaved" aria-hidden="true">—</span><span>Not saved</span></li>
+    <li><span class="leg-swatch gap" aria-hidden="true">!</span><span>Offline</span></li>
+  </ul>
+  <div class="lane-grid">${axisRow}${lanes}</div>
 </section>`;
     }
 
+    // ---- 4. Timeline clip & gap rows with real thumbnails & clean human copy ----
+    const verificationRows: { label: string; fileName: string; bytes?: number; sha256: string }[] =
+      [];
+
+    const entriesHtml =
+      timeline.entries.length > 0
+        ? `<ul class="rows inc-rows">${timeline.entries
+            .map((entry, index) => {
+              const idAttr = ` id="${entryAnchor(entry, index)}"`;
+              if (entry.kind === 'gap') {
+                return `<li${idAttr} class="inc-row inc-row-gap">
+  <span class="thumb off"><span class="tick gap" aria-hidden="true">!</span></span>
+  <div class="grow inc-row-body">
+    <div class="inc-row-top"><strong class="bad">Offline gap</strong></div>
+    <p class="inc-row-sub">${escapeHtml(entry.item.cameraName)} offline ${escapeHtml(gapTimes(entry.item.gap, timeZone))}</p>
+  </div>
+</li>`;
+              }
+              if (entry.kind === 'manual') {
+                const { item } = entry;
+                const when = dateAndTime(item.eventTime, timeZone);
+                const dur = formatDuration(item.durationSec);
+                verificationRows.push({
+                  label: `${item.cameraName} (Added by you)`,
+                  fileName: item.manual.fileName,
+                  bytes: item.manual.bytes,
+                  sha256: item.manual.sha256,
+                });
+                return `<li${idAttr} class="inc-row">
+  <span class="thumb owner"><span class="thumb-label" aria-hidden="true">MP4</span><span class="tick busy" aria-hidden="true">+</span></span>
+  <div class="grow inc-row-body">
+    <div class="inc-row-top"><strong>${escapeHtml(item.cameraName)}</strong> <span class="tag">Added by you</span></div>
+    <p class="inc-row-sub">${when.date}, ${when.time}${dur ? ` · ${dur}` : ''} · ${escapeHtml(item.manual.fileName)}</p>
+  </div>
+  <form class="inline" method="post" action="/api/incidents/${encodedId}/manual/${encodeURIComponent(item.manual.id)}/remove"><button class="btn soft sm" type="submit"><span>Remove</span></button></form>
+</li>`;
+              }
+              const { item } = entry;
+              const when = dateAndTime(item.eventTime, timeZone);
+              const dur = formatDuration(item.durationSec);
+              const camera = cameraById.get(item.clip.deviceId);
+              const picture = hasClipPicture(item.clip, camera, at)
+                ? `<img src="/clips/${encodeURIComponent(item.clip.id)}/picture.jpg" alt="" width="96" height="54" loading="lazy" decoding="async">`
+                : '';
+              for (const file of item.files) {
+                if (file.sha256) {
+                  verificationRows.push({
+                    label: `${item.cameraName} · ${when.time}`,
+                    fileName: file.bundleName,
+                    bytes: file.bytes,
+                    sha256: file.sha256,
+                  });
+                }
+              }
+              const statusCls = item.clip.status === 'not_saved' ? 'bad' : 'sub';
+              return `<li${idAttr} class="inc-row">
+  <span class="thumb">${picture}${clipTick(item.clip.status)}</span>
+  <div class="grow inc-row-body">
+    <div class="inc-row-top"><strong>${escapeHtml(item.cameraName)}</strong> <span class="inc-row-meta">${escapeHtml(item.eventLabel)}${dur ? ` · ${dur}` : ''}</span></div>
+    <p class="inc-row-sub">${when.date}, ${when.time} · <span class="${statusCls}">${escapeHtml(item.statusLabel)}</span>${item.clip.partial ? ' · Ring had only part of it.' : ''}</p>
+  </div>
+  <form class="inline" method="post" action="/api/incidents/${encodedId}/clips/${encodeURIComponent(item.clip.id)}/remove"><button class="btn soft sm" type="submit"><span>Remove</span></button></form>
+</li>`;
+            })
+            .join('')}</ul>`
+        : '<div class="panel"><p class="sub">No clips in this incident yet.</p></div>';
+
+    const verifyHtml =
+      verificationRows.length > 0
+        ? `<details class="panel inc-disclosure inc-verify">
+  <summary><span>File fingerprints</span><span class="inc-summary-hint">${plural(verificationRows.length, 'file verified', 'files verified')}</span></summary>
+  <div class="inc-disclosure-body">
+    <p class="sub">Calculated when Everkeep saved each file. Full SHA-256 fingerprints are included in the summary PDF.</p>
+    <ul class="inc-hash-list">${verificationRows
+      .map(
+        (r) =>
+          `<li><strong>${escapeHtml(r.label)}</strong> · ${escapeHtml(r.fileName)}${r.bytes ? ` (${formatBytes(r.bytes)})` : ''}<br><code class="inc-hash">${escapeHtml(r.sha256)}</code></li>`,
+      )
+      .join('')}</ul>
+  </div>
+</details>`
+        : '';
+
+    // ---- 5. Owner notes preview (when present) ----
+    const notesPreviewHtml = incident.note.trim()
+      ? `<section class="panel inc-notes-card">
+  <h2>Notes</h2>
+  <p class="inc-note-body">${escapeHtml(incident.note.trim())}</p>
+</section>`
+      : '';
+
+    // ---- 6. Secondary tools in clean progressive disclosures ----
     const attachForm =
       availableClips.length > 0
-        ? `<section class="panel">
-<h2>Add a Ring clip</h2>
-<form class="filter-bar" method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/clips">
-<label>Ring clip <select name="clipId">${availableClips
-            .map((clip) => {
-              const when = dateAndTime(clip.eventTime, timeZone);
-              const label = `${when.date}, ${when.time} — ${clip.deviceName ?? clip.deviceId} (${clip.status})`;
-              return `<option value="${escapeHtml(clip.id)}">${escapeHtml(label)}</option>`;
-            })
-            .join('')}</select></label>
-<button class="btn sm" type="submit"><span>Add clip</span></button>
-</form>
-</section>`
+        ? `<details class="panel inc-disclosure"${totalClips === 0 ? ' open' : ''}>
+  <summary><span>Add a Ring clip</span><span class="inc-summary-hint">${plural(availableClips.length, 'recent clip', 'recent clips')}</span></summary>
+  <div class="inc-disclosure-body">
+    <form class="filter-bar" method="post" action="/api/incidents/${encodedId}/clips">
+      <label>Ring clip <select name="clipId">${availableClips
+        .map((clip) => {
+          const when = dateAndTime(clip.eventTime, timeZone);
+          const cam = cameraById.get(clip.deviceId)?.name ?? clip.deviceName ?? 'Camera';
+          const status = CLIP_OPTION_STATUS[clip.status];
+          const label = `${when.date}, ${when.time} · ${cam} · ${clipType(clip)} (${status})`;
+          return `<option value="${escapeHtml(clip.id)}">${escapeHtml(label)}</option>`;
+        })
+        .join('')}</select></label>
+      <button class="btn sm" type="submit"><span>Add clip</span></button>
+    </form>
+  </div>
+</details>`
         : '';
 
     const cameraOptions = cameras
@@ -377,55 +734,72 @@ ${list}
       )
       .join('');
 
-    const uploadSection = `<section class="panel">
-<h2>Add your own MP4 clip</h2>
-<p class="sub">For an encrypted camera or a clip from a neighbour. Stored in your Google Drive and marked Added by you.</p>
-${
-  driveReady
-    ? `<form class="stack-sm" method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/upload" enctype="multipart/form-data">
-<label>Camera <select name="deviceId"><option value="">Other camera (type name below)</option>${cameraOptions}</select></label>
-<label>Or camera name <input name="cameraName" maxlength="${MAX_CAMERA_NAME_LEN}"></label>
-<div class="row"><label>Date <input type="date" name="date" required></label> <label>Time <input type="time" name="time" required></label></div>
-<label>MP4 file <input type="file" name="file" accept="video/mp4,.mp4" required></label>
-<div><button class="btn sm" type="submit"><span>Add clip to incident</span></button></div>
-</form>`
-    : '<p>Connect Google Drive first to add your own MP4 clips.</p>'
-}
-</section>`;
+    const uploadSection = `<details class="panel inc-disclosure"${totalClips === 0 && availableClips.length === 0 ? ' open' : ''}>
+  <summary><span>Add your own MP4 clip</span><span class="inc-summary-hint">Encrypted camera or neighbor</span></summary>
+  <div class="inc-disclosure-body">
+    <p class="sub">For an encrypted camera or a clip from a neighbor. Stored in your Google Drive and marked Added by you.</p>
+    ${
+      driveReady
+        ? `<form class="stack-sm" method="post" action="/api/incidents/${encodedId}/upload" enctype="multipart/form-data">
+      <label>Camera <select name="deviceId"><option value="">Other camera (type name below)</option>${cameraOptions}</select></label>
+      <label>Or camera name <input name="cameraName" maxlength="${MAX_CAMERA_NAME_LEN}" placeholder="e.g. Neighbor driveway"></label>
+      <div class="row"><label>Date <input type="date" name="date" required></label> <label>Time <input type="time" name="time" required></label></div>
+      <label>MP4 file <input type="file" name="file" accept="video/mp4,.mp4" required></label>
+      <div><button class="btn sm" type="submit"><span>Add clip to incident</span></button></div>
+    </form>`
+        : `<p>Connect Google Drive first to add your own MP4 clips.</p><div><a class="btn soft" href="/ring/linked"><span>Connect Google Drive</span></a></div>`
+    }
+  </div>
+</details>`;
+
+    const editSection = `<details class="panel inc-disclosure">
+  <summary><span>Edit title &amp; notes</span><span class="inc-summary-hint">${incident.note.trim() ? 'Update' : 'Add notes'}</span></summary>
+  <div class="inc-disclosure-body">
+    <form class="stack-sm" method="post" action="/api/incidents/${encodedId}">
+      <label>Title <input name="title" value="${escapeHtml(incident.title)}" maxlength="${MAX_TITLE_LEN}" required></label>
+      <label>Notes <textarea name="note" rows="4" maxlength="${MAX_NOTE_LEN}">${escapeHtml(incident.note)}</textarea></label>
+      <div><button class="btn sm" type="submit"><span>Save notes</span></button></div>
+    </form>
+  </div>
+</details>`;
+
+    const keepCopy = pcEnabled
+      ? 'This removes only this incident folder and its notes. Saved clips stay in your Google Drive and on your computer.'
+      : 'This removes only this incident folder and its notes. Saved clips stay in your Google Drive.';
+
+    const deleteSection = `<details class="panel inc-danger" data-delete-incident>
+  <summary><span>Delete incident folder</span></summary>
+  <div class="inc-disclosure-body">
+    <p class="sub">${keepCopy}</p>
+    <form method="post" action="/api/incidents/${encodedId}/delete">
+      <button class="btn danger" type="submit"><span>Yes, delete incident folder</span></button>
+    </form>
+  </div>
+</details>`;
 
     res.set('Referrer-Policy', 'same-origin');
     send(
       res,
       200,
       incident.title,
-      `<section class="panel m-case" data-state="idle" data-export-url="/incidents/${encodeURIComponent(incident.id)}/export.zip">
-  <div class="row">
-    <a class="btn gold" data-export-trigger href="/incidents/${encodeURIComponent(incident.id)}/export.zip"><span>Download case bundle (ZIP)</span></a>
-    <a class="btn soft" href="/incidents/${encodeURIComponent(incident.id)}/summary.pdf"><span>Download case summary (PDF)</span></a>
-  </div>
-  <div class="pack-bar"><div class="bar"></div></div>
-  <p class="pack-status" data-export-status>Plain MP4s and a clear summary PDF.</p>
-</section>
+      `<div class="inc-page stack">
+${heroHtml}
 ${laneBarHtml}
 <section class="stack-sm">
-<h2>Timeline</h2>
-${entriesHtml}
-${timeline.untrackedCameras.length ? `<p class="sub">Not tracked for offline gaps: ${escapeHtml(timeline.untrackedCameras.join(', '))}.</p>` : ''}
+  <h2>Timeline</h2>
+  ${entriesHtml}
+  ${timeline.untrackedCameras.length ? `<p class="sub">Not tracked for offline gaps: ${escapeHtml(timeline.untrackedCameras.join(', '))}.</p>` : ''}
 </section>
-<section class="panel">
-<h2>Notes and title</h2>
-<form class="stack-sm" method="post" action="/api/incidents/${encodeURIComponent(incident.id)}">
-<label>Title <input name="title" value="${escapeHtml(incident.title)}" maxlength="${MAX_TITLE_LEN}" required></label>
-<label>Notes <textarea name="note" rows="4" maxlength="${MAX_NOTE_LEN}">${escapeHtml(incident.note)}</textarea></label>
-<div><button class="btn sm" type="submit"><span>Save notes</span></button></div>
-</form>
-</section>
-${attachForm}
-${uploadSection}
-<form method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/delete">
-<button class="btn danger sm" type="submit"><span>Delete incident folder</span></button>
-</form>
-<p class="sub"><a href="/incidents">All incidents</a> · <a href="/clips">Clips</a></p>`,
+${verifyHtml}
+${notesPreviewHtml}
+<div class="stack-sm">
+  ${attachForm}
+  ${uploadSection}
+  ${editSection}
+</div>
+${deleteSection}
+<p class="sub"><a href="/incidents">All incidents</a> · <a href="/clips">Clips</a></p>
+</div>`,
       { nav: 'incidents' },
     );
   });

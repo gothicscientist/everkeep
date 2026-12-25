@@ -48,6 +48,11 @@
   }
 
   // 2. Real byte-progress Case Bundle ZIP download driving .m-case[data-state].
+  const formatBytes = (bytes) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
   const caseBox = document.querySelector('.m-case[data-export-url]');
   const exportBtn = caseBox?.querySelector('[data-export-trigger]');
   const statusEl = caseBox?.querySelector('[data-export-status]');
@@ -59,7 +64,8 @@
       if (!url) return;
 
       caseBox.dataset.state = 'packing';
-      caseBox.style.setProperty('--progress', '0.05');
+      exportBtn.setAttribute('aria-busy', 'true');
+      caseBox.style.setProperty('--progress', '0.08');
       if (statusEl) statusEl.textContent = 'Preparing case bundle…';
 
       try {
@@ -78,8 +84,11 @@
             chunks.push(value);
             received += value.byteLength;
             if (total > 0) {
-              const progress = Math.min(0.98, received / total);
+              const progress = Math.min(0.98, Math.max(0.12, received / total));
               caseBox.style.setProperty('--progress', progress.toFixed(3));
+              if (statusEl) {
+                statusEl.textContent = `Downloading case bundle… ${Math.round(progress * 100)}%`;
+              }
             }
           }
         }
@@ -98,9 +107,13 @@
 
         caseBox.style.setProperty('--progress', '1');
         caseBox.dataset.state = 'done';
-        if (statusEl) statusEl.textContent = 'Case bundle downloaded.';
+        exportBtn.removeAttribute('aria-busy');
+        if (statusEl) {
+          statusEl.textContent = `Clear record downloaded (${formatBytes(received)}).`;
+        }
       } catch {
-        caseBox.dataset.state = 'idle';
+        caseBox.dataset.state = 'error';
+        exportBtn.removeAttribute('aria-busy');
         caseBox.style.setProperty('--progress', '0');
         if (statusEl) statusEl.textContent = 'Download could not finish. Try again.';
       }

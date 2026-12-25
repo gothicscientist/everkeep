@@ -602,4 +602,179 @@ describe('incidents, timeline, manual MP4 drop-in and case export', () => {
     const bundle = parseZip(zipRes.body as Buffer);
     expect(bundle.get('case-summary.pdf')?.subarray(0, 5).toString('latin1')).toBe('%PDF-');
   });
+
+  it('shows honest empty-state guidance, Drive-disconnected export fallback, thumbnails, plain-English selects, and safe two-step deletion', async () => {
+    // Default Drive-only mode (companion off).
+    const base = setup({ companion: false });
+    vi.setSystemTime(NOW - 10 * MINUTE);
+    const cookie = cookieOf(await link(base, alice));
+    vi.setSystemTime(NOW);
+    base.fake.setDevices(alice.accountId, [
+      { id: 'd1', name: 'Front Door' },
+      { id: 'd2', name: 'BackyardGateCameraNextToTheOldGardenShed1234' },
+      { id: 'd3', name: 'Side Gate', encrypted: true },
+    ]);
+    base.fake.setSubscriptions(alice.accountId, [
+      { devices: ['d1', 'd2'], expiresAt: NOW + 40 * DAY },
+    ]);
+    await base.maintain();
+    const ctx = { ...base, cookie };
+    await connectDrive(ctx);
+
+    // 1. Empty /incidents index shows calm empty state without unearned checkmarks.
+    const emptyIndex = await request(ctx.app).get('/incidents').set('Cookie', cookie).expect(200);
+    expect(emptyIndex.text).toContain('No incidents yet');
+    expect(emptyIndex.text).not.toContain('class="tick"');
+
+    // Seed one saved clip, one waiting clip, one not_saved clip, and an offline gap.
+    const t1 = NOW - 6 * MINUTE;
+    ctx.fake.setEvents('d1', [
+      { id: 'ev-1', type: 'ding', start: t1, end: t1 + 30 * SECOND, preroll: 0 },
+    ]);
+    await deliver(
+      ctx.app,
+      ringPayload({
+        accountId: alice.accountId,
+        type: 'button_press',
+        attributes: { source: 'd1', timestamp: t1 + 2 * SECOND },
+      }),
+    ).expect(200);
+    await ctx.queue.idle();
+    await ctx.backup.runDue();
+    const [savedClip] = await ctx.stores.clips.listByAccount(alice.accountId);
+
+    await ctx.stores.clips.add({
+      id: 'clip-wait-1',
+      accountId: alice.accountId,
+      deviceId: 'd1',
+      deviceName: 'Front Door',
+      kind: 'motion',
+      eventTime: NOW - 4 * MINUTE,
+      createdAt: NOW,
+      status: 'waiting',
+      attempts: 0,
+    });
+    await ctx.stores.clips.add({
+      id: 'clip-enc-1',
+      accountId: alice.accountId,
+      deviceId: 'd3',
+      deviceName: 'Side Gate',
+      kind: 'motion',
+      eventTime: NOW - 5 * MINUTE,
+      createdAt: NOW,
+      status: 'not_saved',
+      reason: 'encrypted',
+      attempts: 1,
+    });
+    await deliver(
+      ctx.app,
+      ringPayload({
+        accountId: alice.accountId,
+        type: 'device_offline',
+        attributes: { source: 'd2', source_type: 'devices', timestamp: NOW - 5 * MINUTE - 20 * SECOND },
+      }),
+    ).expect(200);
+    await deliver(
+      ctx.app,
+      ringPayload({
+        accountId: alice.accountId,
+        type: 'device_online',
+        attributes: { source: 'd2', source_type: 'devices', timestamp: NOW - 4 * MINUTE - 20 * SECOND },
+      }),
+    ).expect(200);
+    await ctx.queue.idle();
+
+    // 2. Empty incident detail hides the gold ZIP button and uses plain-English select labels + US English.
+    const id = await createIncident(ctx, 'Porch parcel check', '');
+    const emptyDetail = await request(ctx.app)
+      .get(`/incidents/${id}`)
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(emptyDetail.text).toContain('Add clips to build this record');
+    expect(emptyDetail.text).not.toContain('btn gold" data-export-trigger');
+    expect(emptyDetail.text).toContain('(Not saved)');
+    expect(emptyDetail.text).toContain('(Copying)');
+    expect(emptyDetail.text).toContain('(Saved)');
+    expect(emptyDetail.text).not.toContain('(not_saved)');
+    expect(emptyDetail.text).not.toContain('(waiting)');
+    expect(emptyDetail.text.toLowerCase()).not.toContain('neighbour');
+    expect(emptyDetail.text).toContain('neighbor');
+    expect(emptyDetail.text).toContain('data-delete-incident');
+    expect(emptyDetail.text).toContain('Saved clips stay in your Google Drive.');
+    expect(emptyDetail.text).not.toContain('and on your computer');
+
+    // Attach clips and an owner MP4.
+    for (const clipId of [savedClip!.id, 'clip-enc-1', 'clip-wait-1']) {
+      await request(ctx.app)
+        .post(`/api/incidents/${id}/clips`)
+        .set('Cookie', cookie)
+        .set('Origin', ORIGIN)
+        .type('form')
+        .send({ clipId })
+        .expect(303);
+    }
+    await request(ctx.app)
+      .post(`/api/incidents/${id}/upload`)
+      .set('Cookie', cookie)
+      .set('Origin', ORIGIN)
+      .field('cameraName', 'Neighbor driveway')
+      .field('date', '2026-12-25')
+      .field('time', '14:55')
+      .attach('file', makeMp4('neighbor-clip'), 'van.mp4')
+      .expect(303);
+
+    // 3. Populated index shows clip count, camera count, offline gap count, and Export ready chip.
+    const popIndex = await request(ctx.app).get('/incidents').set('Cookie', cookie).expect(200);
+    expect(popIndex.text).toContain('Export ready');
+    expect(popIndex.text).toContain('4 clips');
+    expect(popIndex.text).toContain('1 offline gap');
+    expect(popIndex.text).toContain('New incident');
+
+    // 4. Populated detail shows thumbnails, accessible legend, time bounds, and fingerprints inside <details> (not inline on rows).
+    const popDetail = await request(ctx.app)
+      .get(`/incidents/${id}`)
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(popDetail.text).toContain(`/clips/${encodeURIComponent(savedClip!.id)}/picture.jpg`);
+    expect(popDetail.text).not.toContain('/clips/clip-enc-1/picture.jpg');
+    expect(popDetail.text).toContain('lane-axis');
+    expect(popDetail.text).toContain('lane-legend');
+    expect(popDetail.text).toContain('File fingerprints');
+    // Main timeline rows should not dump truncated "SHA-256 ..." inline.
+    const rowsBlock = popDetail.text.split('inc-rows')[1]?.split('</ul>')[0] ?? '';
+    expect(rowsBlock).not.toContain('SHA-256');
+
+    // 5. Realistic multi-camera case with long camera name still fits on 1 crisp PDF page.
+    const pdfRes = await request(ctx.app)
+      .get(`/incidents/${id}/summary.pdf`)
+      .set('Cookie', cookie)
+      .buffer(true)
+      .parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    const pdfPages = (pdfRes.body as Buffer).toString('latin1').match(/\/Type \/Page\b/g) ?? [];
+    expect(pdfPages).toHaveLength(1);
+
+    // 6. Disconnecting Drive updates the export card honestly without a misleading gold ZIP CTA.
+    await ctx.stores.drive.remove(alice.accountId);
+    const noDrive = await request(ctx.app)
+      .get(`/incidents/${id}`)
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(noDrive.text).toContain('Google Drive is not connected');
+    expect(noDrive.text).toContain('Summary PDF only until Google Drive is reconnected.');
+    expect(noDrive.text).not.toContain('btn gold" data-export-trigger');
+
+    // 7. When companion (PC/NAS) is enabled, delete reassurance notes both Google Drive and computer.
+    const pcCtx = await customer();
+    const pcId = await createIncident(pcCtx, 'PC test');
+    const pcDetail = await request(pcCtx.app)
+      .get(`/incidents/${pcId}`)
+      .set('Cookie', pcCtx.cookie)
+      .expect(200);
+    expect(pcDetail.text).toContain('Saved clips stay in your Google Drive and on your computer.');
+  });
 });
