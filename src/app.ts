@@ -116,13 +116,17 @@ export function createApp({
   });
 
   // Never echo error details to the caller: they can carry upstream data.
-  const onError: ErrorRequestHandler = (error, req, res, _next) => {
+  const onError: ErrorRequestHandler = (error, req, res, next) => {
     const status = typeof error?.status === 'number' && error.status < 500 ? error.status : 500;
     logger.error('request failed', {
       path: req.path,
       status,
       error: error instanceof Error ? error.name : 'unknown',
     });
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
     if (wantsPage(req)) {
       sendErrorPage(req, res, status, hasSession(req));
       return;

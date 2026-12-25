@@ -102,6 +102,8 @@ sudo chown -R 1000:1000 /srv/everkeep/backups
 | **RingRefreshFailed** | The logs for `ring refresh rejected` or `ring refresh failed`. A single rejected account means the customer has to link Ring again; many accounts at once points to Ring credentials or a Ring outage (`node dist/ops/smokeRing.js`). |
 | **RingBlocked** | Ring returned HTTP 406 (firewall or IP block, not retryable). Check the logs for `ring request blocked`, then contact Ring Developer Support with the stack's `IpAddress` output and the time it started. |
 | **ServerErrors** | The logs for `request failed` with `status >= 500`, and check `/readyz` plus disk space (`df -h`). |
+| **AppCrashed** | The logs for `crashed` (stack frames in `at`) or `could not start` (`reason` names the missing or invalid setting). |
+| **CriticalOpsFailed** | The logs for `deletion record not stored` (check S3 access and disk space; retried every 15 seconds) or `job dropped after a day of failures` (check Ring/Drive health). |
 
 ## Deleted data and the 14 days
 

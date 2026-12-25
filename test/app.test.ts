@@ -16,13 +16,35 @@ describe('app', () => {
     expect(res.headers['x-powered-by']).toBeUndefined();
   });
 
-  it('returns 404 as JSON to a program', async () => {
+    it('returns 404 as JSON to a program', async () => {
     for (const accept of [undefined, '*/*', 'application/json']) {
       const get = request(app).get('/nope');
       if (accept) get.set('Accept', accept);
       const res = await get.expect(404);
       expect(res.body).toEqual({ error: 'not_found' });
     }
+  });
+
+  it('delegates to Express without crashing when an error occurs after headers are sent', async () => {
+    const errors: { message: string; fields?: Record<string, unknown> }[] = [];
+    const streaming = Router();
+    streaming.get('/stream-fail', (_req, res, next) => {
+      res.status(200).type('application/octet-stream');
+      res.flushHeaders();
+      res.write('partial');
+      next(new Error('mid-stream failure'));
+    });
+    const streamApp = createApp({
+      logger: {
+        info: () => {},
+        error: (message, fields) => void errors.push({ message, fields }),
+      },
+      routers: [streaming],
+    });
+    await expect(request(streamApp).get('/stream-fail')).rejects.toThrow();
+    expect(errors).toEqual([
+      { message: 'request failed', fields: { path: '/stream-fail', status: 500, error: 'Error' } },
+    ]);
   });
 
   describe('in a browser', () => {

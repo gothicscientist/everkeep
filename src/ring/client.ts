@@ -173,9 +173,10 @@ function isBlockedRedirectHost(rawHostname: string): boolean {
   }
   if (ipVersion === 6) {
     return (
-      host === '::' ||
-      host === '::1' ||
-      host.startsWith('::ffff:') ||
+      host.startsWith('::') ||
+      host.startsWith('64:ff9b:') ||
+      host.startsWith('100::') ||
+      host.startsWith('2001:db8:') ||
       /^f[cd]/i.test(host) ||
       /^fe[89ab]/i.test(host) ||
       /^ff/i.test(host) ||

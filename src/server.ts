@@ -44,6 +44,7 @@ async function start() {
       config,
       app: createApp({
         logger,
+        trustedProxies: config.trustedProxies,
         notReady: () => 'not_configured',
         routers: [publicPagesRouter({ company, pc: companion, app: false })],
       }),
@@ -144,14 +145,17 @@ async function start() {
       timers.forEach(clearInterval);
     },
     clips: services.backup.stop,
-    rest: () =>
-      Promise.all([
+    rest: async () => {
+      await Promise.all([
         services.queue.idle(),
         services.connections.idle(),
         services.maintainIdle(),
+        services.alerts.idle(),
         databaseBackup?.idle(),
-        deletionRecords?.idle().then(storeDeletions),
-      ]),
+      ]);
+      // Flush deletion records last so any in-flight removal or deletion above is persisted off-machine.
+      await deletionRecords?.idle().then(storeDeletions);
+    },
     close: database.close,
   };
 }

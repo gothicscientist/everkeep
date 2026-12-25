@@ -94,9 +94,16 @@ if ./release.sh; then echo "A broken release passed" >&2; exit 1; fi
 expect "$(page /readyz)" 200
 expect "$(docker compose exec -T app printenv SESSION_SECRET)" "$session"
 
-check "Keeps secrets and addresses out of the logs"
+check "Keeps secrets and addresses out of the logs and sends security headers"
+headers=$(curl --silent --insecure --max-time 40 --dump-header - --output /dev/null "https://localhost/healthz")
+echo "$headers" | grep -qi '^strict-transport-security:' || { echo "Missing HSTS header" >&2; exit 1; }
+echo "$headers" | grep -qi '^x-content-type-options: nosniff' || { echo "Missing nosniff header" >&2; exit 1; }
+if echo "$headers" | grep -qi '^server:'; then echo "Unexpected Server header" >&2; exit 1; fi
 page "/nowhere?code=private-code" >/dev/null
 docker compose stop app
-page "/nowhere?code=private-code" >/dev/null || true
+err_headers=$(curl --silent --insecure --max-time 40 --dump-header - --output /dev/null "https://localhost/nowhere?code=private-code" || true)
+echo "$err_headers" | grep -qi '^strict-transport-security:' || { echo "Missing HSTS on Caddy error" >&2; exit 1; }
+echo "$err_headers" | grep -qi '^x-content-type-options: nosniff' || { echo "Missing nosniff on Caddy error" >&2; exit 1; }
+if echo "$err_headers" | grep -qi '^server:'; then echo "Unexpected Server header on Caddy error" >&2; exit 1; fi
 if docker compose logs | grep -e private-code -e "$session"; then exit 1; fi
 echo "All release checks passed"

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -203,5 +203,25 @@ describe('off-site copies', () => {
     expect(loadDatabaseBackupConfig({ ...live, BACKUP_S3_BUCKET: 'copies' }, path).s3).toMatchObject(
       { bucket: 'copies', aws: { region: 'us-east-1' } },
     );
+  });
+});
+
+describe('deploy hardening', () => {
+  it('monitors crashes, startup failures, deletion-record failures, and dropped jobs in CloudWatch', () => {
+    const template = readFileSync(join(process.cwd(), 'deploy', 'cloudformation.yaml'), 'utf8');
+    expect(template).toContain('$.message = "crashed"');
+    expect(template).toContain('$.message = "could not start"');
+    expect(template).toContain('$.message = "deletion record not stored"');
+    expect(template).toContain('$.message = "job dropped after a day of failures"');
+    expect(template).toContain('MetricName: AppCrashes');
+    expect(template).toContain('MetricName: CriticalOpsFailures');
+  });
+
+  it('strips Server banner and sets fallback security headers in Caddyfile', () => {
+    const caddy = readFileSync(join(process.cwd(), 'deploy', 'caddy', 'Caddyfile'), 'utf8');
+    expect(caddy).toContain('-Server');
+    expect(caddy).toContain('?Strict-Transport-Security');
+    expect(caddy).toContain('?X-Content-Type-Options "nosniff"');
+    expect(caddy).toContain('handle_errors');
   });
 });

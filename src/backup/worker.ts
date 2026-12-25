@@ -394,6 +394,7 @@ export function createBackup(options: BackupOptions) {
   }
 
   async function pass(): Promise<void> {
+    if (stopped) return;
     const deviceLists = new Map<string, Promise<RingDevice[]>>();
     for (const record of await stores.clips.listDue(now())) {
       if (stopped) return; // still due, so the next start picks it up

@@ -325,6 +325,22 @@ Resources:
       MetricTransformations:
         - { MetricNamespace: Everkeep, MetricName: Server5xxErrors, MetricValue: "1" }
 
+  AppCrashFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref Logs
+      FilterPattern: '{ ($.message = "crashed") || ($.message = "could not start") }'
+      MetricTransformations:
+        - { MetricNamespace: Everkeep, MetricName: AppCrashes, MetricValue: "1" }
+
+  CriticalOpsFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref Logs
+      FilterPattern: '{ ($.message = "deletion record not stored") || ($.message = "job dropped after a day of failures") }'
+      MetricTransformations:
+        - { MetricNamespace: Everkeep, MetricName: CriticalOpsFailures, MetricValue: "1" }
+
   Alarms:
     Type: AWS::SNS::Topic
     Properties:
@@ -385,6 +401,36 @@ Resources:
       Period: 300
       EvaluationPeriods: 1
       Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Alarms]
+      OKActions: [!Ref Alarms]
+
+  AppCrashed:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Everkeep crashed or failed to start. See "When an alarm arrives" in deploy/README.md.
+      Namespace: Everkeep
+      MetricName: AppCrashes
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Alarms]
+      OKActions: [!Ref Alarms]
+
+  CriticalOpsFailed:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A deletion record could not be stored off-machine or a webhook job was dropped after 24 hours. See "When an alarm arrives" in deploy/README.md.
+      Namespace: Everkeep
+      MetricName: CriticalOpsFailures
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
       AlarmActions: [!Ref Alarms]
