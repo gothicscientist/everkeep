@@ -386,4 +386,13 @@ describe('file names', () => {
     expect(safeName('Garage: left/right?', 'Camera')).toBe('Garage left right');
     expect(safeName('...', 'Camera')).toBe('Camera');
   });
+
+  it('shortens a long camera name without cutting an emoji in half', () => {
+    expect(safeName('x'.repeat(80), 'Camera')).toBe('x'.repeat(60));
+    // The emoji would sit on both sides of the limit.
+    expect(safeName(`${'x'.repeat(59)}🏠 door`, 'Camera')).toBe('x'.repeat(59));
+    expect(safeName(`${'x'.repeat(58)}🏠 door`, 'Camera')).toBe(`${'x'.repeat(58)}🏠`);
+    // One picture made of several: all of it or none.
+    expect(safeName(`${'x'.repeat(54)} 👨‍👩‍👧 door`, 'Camera')).toBe('x'.repeat(54));
+  });
 });
