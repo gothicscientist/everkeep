@@ -54,31 +54,33 @@ powershell -ExecutionPolicy Bypass -File .\companion\windows\uninstall-task.ps1
 
 ---
 
-## Option 2: NAS / Linux / Docker (Synology, QNAP, Unraid, TrueNAS, Linux)
+## Option 2: NAS (Synology, QNAP, Unraid, TrueNAS or any Linux with Docker)
 
-The container image contains only the compiled companion JavaScript (zero third-party runtime packages), runs as non-root (`uid 1000`), runs with a read-only root filesystem, and **refuses to start** if `/clips` or `/config` is not mounted from your NAS.
+Needs Docker and a 64-bit Intel, AMD or ARM processor. Nothing is built on the NAS.
 
-1. Create two folders on your NAS (owned by `uid 1000` or writable by it), for example `./config` and `/volume1/ring-clips`.
-2. Start with Docker Compose from the `companion/` folder:
-   ```bash
-   cd companion
-   EVERKEEP_SERVER="https://<everkeep-host>" \
-   EVERKEEP_NAME="Home NAS" \
-   EVERKEEP_CONFIG_DIR="./config" \
-   EVERKEEP_CLIPS_DIR="/volume1/ring-clips" \
-   docker compose up -d --build
-   ```
-3. View the pairing code in the container logs:
-   ```bash
-   docker compose logs -f
-   ```
-   Enter the code on your Everkeep **Cameras** page (`/ring/linked`).
-4. Check status anytime:
-   ```bash
-   docker compose exec everkeep-companion node dist/companion/main.js status
-   ```
+1. Unpack `Everkeep-<version>-nas.zip` in a shared folder, with the NAS's own file manager.
+2. Start the `docker-compose.yml` in it as a project.
+3. The container's log shows a page and a code. Type the code there.
+
+Clips go to the `clips` folder. `Read me first.txt` in the package has the steps for each NAS, and how to update and remove it.
+
+- **Runs as the customer.** User numbers differ per NAS, so the container starts as root with only the right to change user, and at once becomes the owner of the clips folder (of the config folder when the clips folder belongs to root). It then holds no rights beyond that user's, and the clips belong to the customer. It stays root only when both folders are root's. With `user:` in the Compose file it uses that user.
+- **Closed otherwise:** read-only system, no new privileges, no open ports, no third-party packages.
+- **Refuses to start** without `/clips` or `/config` from the NAS, where files would vanish with the container.
+
+> **Not tried on a real Synology or QNAP yet.** CI runs the package in Docker on Intel and ARM.
+
+### Making the package
+```bash
+npm ci
+npm run build
+node companion/nas/build-package.mjs --server "https://<everkeep-host>"
+```
+The zip and its SHA-256 file go to `out/`. The Node.js image is the official one, at a fixed version and checksum in `companion/nas/docker-compose.yml`. The NAS downloads it from Docker Hub.
+
+`companion/test/container.test.sh` unpacks and runs the package against a stand-in server.
 
 ---
 
 ## Moving to a new folder on purpose
-If you intentionally move to a brand-new empty folder (or replace a drive) while keeping the same pairing, pass `--new-folder` once (or set `EVERKEEP_NEW_FOLDER=1` once in Docker) so Everkeep creates a new `.everkeep` marker there.
+If you intentionally move to a brand-new empty folder (or replace a drive) while keeping the same pairing, pass `--new-folder` once (or set `EVERKEEP_NEW_FOLDER` to `"1"` for one start on a NAS) so Everkeep creates a new `.everkeep` marker there.
