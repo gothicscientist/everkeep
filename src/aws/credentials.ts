@@ -26,19 +26,21 @@ export function createAwsCredentials(
   }
 
   let current: { credentials: AwsCredentials; expiresAt: number } | undefined;
+  let inFlight: Promise<AwsCredentials> | undefined;
 
   async function ask(path: string, init: RequestInit): Promise<string> {
     const response = await fetchImpl(`${METADATA}/${path}`, {
       ...init,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!response.ok) throw new Error(`EC2 metadata answered ${response.status}`);
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`EC2 metadata answered ${response.status}`);
+    }
     return response.text();
   }
 
-  return async () => {
-    if (current && now() < current.expiresAt - RENEW_EARLY_MS) return current.credentials;
-
+  async function refresh(): Promise<AwsCredentials> {
     const token = await ask('api/token', {
       method: 'PUT',
       headers: { 'X-aws-ec2-metadata-token-ttl-seconds': '60' },
@@ -67,5 +69,13 @@ export function createAwsCredentials(
       expiresAt: Date.parse(String(Expiration)) || 0,
     };
     return current.credentials;
+  }
+
+  return async () => {
+    if (current && now() < current.expiresAt - RENEW_EARLY_MS) return current.credentials;
+    inFlight ??= refresh().finally(() => {
+      inFlight = undefined;
+    });
+    return inFlight;
   };
 }

@@ -62,12 +62,24 @@ export function createBackup(options: BackupOptions) {
     createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 32);
 
   async function persist(record: ClipRecord): Promise<void> {
+    const live = await stores.clips.get(record.id);
+    if (!live) return;
     // A PC or NAS can finish while we work: whatever Drive does, it is saved.
     if (await stores.companions.hasSavedCopy(record.id)) {
       record.status = 'saved';
       if (record.reason === 'waiting_for_pc' || record.reason === 'no_destination') {
         record.reason = undefined;
       }
+    }
+    // If cancelled mid-flight (subscription revoked or device removed) before a copy succeeded,
+    // keep the cancellation instead of rescheduling retries.
+    if (
+      !record.saved &&
+      record.status !== 'saved' &&
+      live.status === 'not_saved' &&
+      live.nextAttemptAt === undefined
+    ) {
+      return;
     }
     await stores.clips.update(record);
   }
@@ -321,7 +333,11 @@ export function createBackup(options: BackupOptions) {
     return retryForADay(record, backoff(record), 'failed');
   }
 
-  async function handle(record: ClipRecord, devices: () => Promise<RingDevice[]>) {
+  async function handle(snapshot: ClipRecord, devices: () => Promise<RingDevice[]>) {
+    // Re-read the live row: an earlier clip in this pass may have taken a while,
+    // and meanwhile this clip could have been deleted or cancelled (e.g. WH-09 revocation).
+    const record = await stores.clips.get(snapshot.id);
+    if (!record || record.nextAttemptAt === undefined || record.nextAttemptAt > now()) return;
     if (!(await stores.connections.get(record.accountId))) {
       await stores.clips.delete(record.id);
       return;
