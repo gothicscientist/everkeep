@@ -2,7 +2,7 @@
 
 - **Status:** Ready for Founder Review
 - **Owner:** Product, Pricing & Design Lead
-- **Target Milestone:** MVP certification (submit by February 1, 2027), launch March 1, 2027
+- **Target Milestone:** MVP certification as soon as the build passes preflight. Ring's deadlines: submission recommended by February 15, certified and live by March 1, 2027
 - **Last Updated:** 2026-12-25
 
 **In one minute**
@@ -62,7 +62,7 @@ Sources: [Footage Forever](https://ring.com/appstore/footage-forever), [Vault](h
 3. **Honest gaps.** The packet states what was saved, what was not, and why.
 4. **A plain local copy** that opens without Everkeep.
 
-**Policy position.** 3.1 (Copycats) and 3.3 (Spam, saturated categories) are the tests. Our core object is the *incident*, matching the scope of Ring's written pivot approval, "video documentation and incident management app". That wording was relayed to this board. Compliance should check the original email covers automatic backup too. Backup is the supporting feature. The listing title, first screenshot and reviewer notes must all show an incident file first. This lowers the copycat risk but does not guarantee approval.
+**Policy position.** 3.1 (Copycats) and 3.3 (Spam, saturated categories) are the tests. Our core object is the *incident*, matching the scope of Ring's written pivot approval, "video documentation and incident management app". That wording was relayed to this board. We have not seen the original email, so whether it names automatic backup is unconfirmed. Backup is the supporting feature. The listing title, first screenshot and reviewer notes must all show an incident file first. This lowers the copycat risk but does not guarantee approval.
 
 ## 3. Pricing & Hard-Paywall Math
 
@@ -214,7 +214,7 @@ Confirmed through the `ring-appstore-knowledge` MCP and consistent with the Core
 | Only motion and doorbell recordings | Never "24/7", "continuous" or "every moment". |
 | Permanent overlay with Ring logo, device ID, app name and time | Never "original", "unaltered" or "court-ready". **Final app name before certification.** |
 | Encrypted cameras (E2EE or TAKE) are unsupported | Say so on the listing, before payment, and in the app. |
-| Audio is off by default | MVP saves without audio and says so. Changing this needs Compliance review. |
+| Audio is off by default | MVP saves without audio and says so. Changing this needs a new board. |
 | Live view stops at 30 s (battery) or 60 s (wired) | Not used. |
 | Up to 1080p and 15 minutes per request | Do not promise 4K copies. |
 | We cannot unlink the account from Ring | "Delete account" erases our data, then guides the customer to Ring My Apps. |
@@ -239,7 +239,7 @@ Confirmed through the `ring-appstore-knowledge` MCP and consistent with the Core
 |---|---|
 | Allowed | Google Drive + PC/NAS |
 | Allowed, but not with direct download links | Same, with clips passing through our server |
-| Not allowed, or no answer by January 20 | **Google Drive + web dashboard.** Incident file and packets unchanged. Remove every PC/NAS claim. A customer may use Google's own desktop sync for a local copy. |
+| Not allowed, or no answer when the build is ready to submit | **Google Drive + web dashboard.** Incident file and packets unchanged. Remove every PC/NAS claim. A customer may use Google's own desktop sync for a local copy. |
 
 A hosted cloud vault is the second fallback, not the default. It adds storage cost, deletion duties and breach exposure, and it moves us closer to Footage Forever.
 
@@ -278,14 +278,14 @@ Ring began rolling out [TAKE](https://ring.com/support/articles/m508l/Using-TAKE
 | Reviewer cannot pass the paywall | Medium | Ask Ring for the approved method. Never grant free access in production |
 | Missed-clip or evidence overclaims | Medium | Show gaps. No "guaranteed", "tamper-proof", "court-ready" or "insurance-approved" |
 | Privacy zones | High | Ring says apps must not store video from areas marked as privacy zones, and its docs do not say whether delivered clips are already masked. Test in staging and ask Ring. If they are not masked, the MVP does not save cameras that have a privacy zone, and says so before payment |
-| Deletion must cover all copies (4.1.3) | Medium | Erase server data. Offer to delete Drive and local copies. Compliance to confirm what is required |
+| Deletion must cover all copies (4.1.3) | Medium | Erase server data. Offer to delete Drive and local copies in the same step, with confirmation and an audit record |
 | Sharing with police (4.3.1) | Medium | Customer downloads and sends it. Clear confirmation each time |
 | Accusing or shaming people (1.2.5 to 1.2.7) | Medium | No public pages, suspect lists or cross-customer data |
 | Outside files contain sensitive data | Medium | Size and type limits, malware checks, saved to the customer's destination |
 | App name | Medium | Never "Ring" or "Amazon" in name or domain. Confirm "Everkeep" is clear to use before certification |
 | Contest audit | High | No fake accounts, bots, paid installs, reimbursements, giveaways or pricing timed to May 1 |
 
-Compliance owns the final certification matrix (`dec-003`). The full Official Rules text was not found on any page we opened, so contest facts above come from Ring's Challenge page.
+Compliance is advisory and on demand, so none of these checks holds up the build. The full Official Rules text was not found on any page we opened, so contest facts above come from Ring's Challenge page.
 
 ## 7. Founder Decisions Needed
 
@@ -300,15 +300,15 @@ Reply **"approve all defaults"**, or name the numbers to change.
    *Alternative:* $3.99 earns more only if we keep about 75% of the cameras. A 7-day trial matches rivals but departs from the charter.
 
 3. **Where do clips go?**
-   **Default: Google Drive plus a Windows PC/NAS folder, with no video library on our servers.** If Ring has not approved the companion program by **January 20**, launch with Google Drive and web only.
+   **Default: Google Drive plus a Windows PC/NAS folder, with no video library on our servers.** Build Google Drive first. If Ring has not approved the companion program **when the build is ready to submit**, submit with Google Drive and web only.
    *Alternative:* host video ourselves. Easiest for customers, but higher cost and responsibility.
 
 4. **What do we do about TAKE encryption?**
-   **Default: build now, be open about the limit, and decide again on January 20.** Ask Ring for a date by email and at the January 8 and 13 office hours. If there is no date *and* more than half of waitlist respondents have TAKE on, we return with a revised plan before certification. The 50% line is our judgment.
+   **Default: build now, be open about the limit, and check once more just before we submit.** Ask Ring for a date now by email, and again at its January 8 and 13 office hours. If there is still no date *and* more than half of waitlist respondents have TAKE on, we return with a revised plan before certification. The 50% line is our judgment.
    *Alternative:* wait for Ring's date. This puts March 1 at risk.
 
 5. **Can we start the slow account work now?**
-   **Default: yes.** The Founder begins the Ring portal, tax form and Stripe setup by **December 28**, but does **not** submit the price plan until decision 2 is approved. Target certification submission is **February 1**, two weeks before Ring's recommended February 15.
+   **Default: yes.** The Founder begins the Ring portal, tax form and Stripe setup **now**, but does **not** submit the price plan until decision 2 is approved. A paid app cannot be approved until this is complete, so it can hold up launch.
    *Only the Founder can do this:* it needs their identity, a US bank account and tax details.
 
-**After approval:** the Core Engineer starts linking and saving, Compliance sends Ring the companion-program, TAKE, paywall-review and privacy-zone questions, and Growth uses $2.99 in the calculator and waitlist copy.
+**After approval:** the Core Engineer starts linking and saving, the companion-program, TAKE, paywall-review and privacy-zone questions go to Ring through the Chief of Staff, and Growth uses $2.99 in the calculator and waitlist copy.
