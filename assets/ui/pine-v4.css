@@ -134,6 +134,8 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .vault .num { font-size: 56px; line-height: 1; font-weight: 800; letter-spacing: -.03em; }
 .vault .what { font: 700 19px/1.25 var(--display); letter-spacing: -.01em; color: #e7f6ed; }
 .vault .sub { color: #d5f2de; }
+/* The pine and moon stand in a square as tall as the card, on the right. Words end before it. */
+.vault > div:last-child { max-width: calc(100% - 164px); }
 .vault a { color: #d5f2de; text-decoration: underline; }
 .vault a.pill { color: #fff; padding-left: 14px; text-decoration: none; }
 .vault a.pill:hover { text-decoration: underline; }
@@ -226,6 +228,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 
 /* Forms */
 form.inline { display: inline; }
+.panel ul:not(.rows) > li > form { margin: 14px 0 10px; } /* room for the raised button face */
 .filter-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .field-group { display: grid; gap: 5px; }
 label { font-size: 13px; font-weight: 700; color: var(--ink-2); display: grid; gap: 5px; }
@@ -254,6 +257,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 .lane-seg { position: absolute; top: 4px; height: 20px; border-radius: 6px; min-width: 8px; background: var(--leaf); }
 .lane-seg.owner { background: var(--gold); box-shadow: 0 0 0 2px #fff2c2; }
 .lane-seg.unsaved { background: #8da69a; }
+.lane-seg.waiting { background: none; border: 2px dashed #dff1e5; }
 .lane-seg.gap {
   top: 0; height: 28px; border-radius: 0;
   background: repeating-linear-gradient(135deg, #d5582a 0 6px, #b43c14 6px 12px);
@@ -292,6 +296,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 
 /* A short window has no room for the artwork under the menu. */
 @media (max-height: 600px) { .side .side-art { display: none; } }
+
+/* The longest button still fits its card on the smallest phones. */
+@media (max-width: 380px) { .btn:not(.sm) > span { padding: 0 14px; font-size: 14px; } }
 
 /* Mobile bottom navigation bar */
 .tabs { display: none; }

@@ -331,7 +331,7 @@ describe('searching the archive', () => {
     } as Parameters<typeof context.stores.companions.putCopy>[0]);
     await status(context, 'device_offline', NOW - 205 * DAY);
     const { text } = await get(context, '/clips?view=older');
-    expect(text).toContain('3 clips kept.');
+    expect(text).toMatch(/<div class="num">3<\/div>\s*<p class="what">clips kept\./);
     expect(text).toContain('>2 past 180 days</a>');
     expect(await shown(context, { view: 'older' })).toHaveLength(2);
     expect(await shown(context, { view: 'older', show: 'drive' })).toHaveLength(1);

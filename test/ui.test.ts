@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { Window } from 'happy-dom';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auroraBannerSvg } from '../src/ui/pine.js';
@@ -149,7 +151,7 @@ describe('Pine v4 Aurora live state, billing wording and Drive-only compliance',
     expect(settings.text).toContain('Paid through');
     expect(settings.text).not.toMatch(/\bRenews\b/i);
     expect(settings.text).toContain('Clips are saved without sound.');
-    expect(settings.text).toContain('Cancel in Ring My Apps');
+    expect(settings.text).toContain('open Ring My Apps in the Ring app');
 
     // Drive-only guard (DEC-005 & Board 003 §9): zero PC or NAS mentions across all pages when companion=false.
     for (const path of [
@@ -324,6 +326,178 @@ describe('Pine v4 Aurora review fixes: honest glow, marks, contrast and artwork'
       expect(cx - r).toBeGreaterThan(pine.to);
       expect(cx + r).toBeLessThan(size);
       expect(cy - r).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
+  type Context = Awaited<ReturnType<typeof linked>>;
+
+  const read = async (context: Context, path: string) =>
+    (await request(context.app).get(path).set('Cookie', context.cookie).expect(200)).text;
+
+  const addClip = (context: Context, id: string, status: 'waiting' | 'saved' | 'not_saved') =>
+    context.stores.clips.add({
+      id,
+      accountId: alice.accountId,
+      deviceId: 'd1',
+      kind: 'motion',
+      eventTime: NOW + 1000,
+      createdAt: NOW,
+      status,
+      attempts: 0,
+    });
+
+  /** The Clips page with its real script, in a browser stand-in that talks to the real app. */
+  async function openClips(context: Context) {
+    const window = new Window({ url: `${ORIGIN}/clips` });
+    const { document } = window;
+    document.write(await read(context, '/clips'));
+    let cookie = context.cookie;
+    let tick = async () => {};
+    const reload = vi.fn();
+    const requests: string[] = [];
+    const page = {
+      setInterval: (poll: () => Promise<void>) => (tick = poll),
+      location: { href: `${ORIGIN}/clips`, reload },
+      localStorage: window.localStorage,
+    };
+    const fetch = async (url: string) => {
+      const { pathname } = new URL(url, ORIGIN);
+      requests.push(pathname);
+      const res = await request(context.app).get(pathname).set('Cookie', cookie);
+      return new Response(res.text, { status: res.status });
+    };
+    const script = readFileSync(new URL('../assets/ui/app.js', import.meta.url), 'utf8');
+    new Function('window', 'document', 'fetch', 'DOMParser', 'HTMLElement', 'HTMLAnchorElement', script)(
+      page,
+      document,
+      fetch,
+      window.DOMParser,
+      window.HTMLElement,
+      window.HTMLAnchorElement,
+    );
+    const hero = () => document.querySelector('[data-live-poll]')!;
+    return {
+      document,
+      requests,
+      reload,
+      check: () => tick(),
+      signOut: () => (cookie = ''),
+      glows: () => hero().classList.contains('is-live'),
+      state: () => hero().getAttribute('data-state'),
+      words: () => hero().querySelector('.pills')!.textContent,
+    };
+  }
+
+  async function signDriveOut(context: Context) {
+    const drive = (await context.stores.drive.get(alice.accountId))!;
+    await context.stores.drive.put({ ...drive, status: 'needs_reconnect' });
+  }
+
+  it('changes the words with the glow when Google Drive signs out', async () => {
+    for (const [waiting, before] of [
+      [true, 'Copying new clip'],
+      [false, 'Saving new clips'],
+    ] as const) {
+      const context = await linked(false);
+      await connectDrive(context);
+      if (waiting) await addClip(context, 'w1', 'waiting');
+      const tab = await openClips(context);
+      expect(tab.words()).toContain(before);
+      expect(tab.glows()).toBe(true);
+
+      await signDriveOut(context);
+      await tab.check();
+      expect(tab.glows()).toBe(false);
+      expect(tab.state()).toBe('idle');
+      expect(tab.words()).toContain('Google Drive signed out');
+      expect(tab.words()).not.toContain(before);
+      expect(tab.words()).not.toContain('✓');
+    }
+  });
+
+  it('shows a copy that starts and ends, and keeps what is typed in the search', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    const tab = await openClips(context);
+    const from = tab.document.querySelector('input[name="from"]') as unknown as { value: string };
+    from.value = '2026-12-24';
+
+    await addClip(context, 'w1', 'waiting');
+    await tab.check();
+    expect(tab.words()).toContain('Copying new clip');
+    expect(tab.state()).toBe('copying');
+    expect(tab.document.querySelector('[data-live-list]')!.textContent).toContain('Copying');
+
+    const clip = (await context.stores.clips.get('w1'))!;
+    await context.stores.clips.update({ ...clip, status: 'saved' });
+    await tab.check();
+    expect(tab.words()).toContain('Saving new clips');
+    expect(tab.state()).toBe('idle');
+    expect(tab.document.querySelector('[data-live-list]')!.textContent).toContain('Saved');
+    expect(from.value).toBe('2026-12-24');
+    expect(tab.document.contains(from as never)).toBe(true);
+  });
+
+  it('asks for the page again only when something changed, and reloads once signed out', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    const tab = await openClips(context);
+    await tab.check();
+    await tab.check();
+    expect(tab.requests).toEqual(['/api/status', '/api/status']);
+    expect(tab.reload).not.toHaveBeenCalled();
+    tab.signOut();
+    await tab.check();
+    expect(tab.reload).toHaveBeenCalledOnce();
+  });
+
+  it('gives a waiting clip its own look and word in the incident timeline', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    const post = (path: string, body: object) =>
+      request(context.app)
+        .post(path)
+        .set('Cookie', context.cookie)
+        .set('Origin', ORIGIN)
+        .type('form')
+        .send(body)
+        .expect(303);
+    const incident = (await post('/api/incidents', { title: 'Porch' })).headers.location!;
+    const attach = async (id: string, status: 'waiting' | 'saved' | 'not_saved') => {
+      await addClip(context, id, status);
+      const form = await read(context, incident);
+      expect(form).toMatch(/<label>Ring clip <select name="clipId">/); // named for screen readers
+      await post(`/api${incident}/clips`, { clipId: id });
+      return read(context, incident);
+    };
+
+    const waiting = await attach('w1', 'waiting');
+    expect(waiting).toMatch(/class="lane-seg waiting [^>]*title="Motion. Copying"/);
+    expect(waiting).not.toContain('lane-seg unsaved');
+    expect(waiting).toContain('Dashed = copying or waiting');
+    expect(await attach('n1', 'not_saved')).toContain('lane-seg unsaved');
+    expect(waiting).not.toMatch(/1-page|one-page/i);
+    const css = (await request(context.app).get('/assets/pine-v4.css')).text;
+    expect(css).toMatch(/\.lane-seg\.waiting \{[^}]*dashed/);
+  });
+
+  it('styles every button', async () => {
+    const context = await linked(true);
+    const paths = ['/clips', '/incidents', '/settings', '/ring/linked', '/account/delete'];
+    for (const path of paths) {
+      const buttons = (await read(context, path)).match(/<button[^>]*>/g) ?? [];
+      for (const button of buttons) expect(button, path).toContain('class="btn');
+    }
+    expect(await read(context, '/ring/linked')).toContain('<span>Check Encrypted Shed again</span>');
+  });
+
+  it('has an icon for browser tabs', async () => {
+    const { app } = setup();
+    for (const path of ['/favicon.ico', '/assets/icon.svg']) {
+      const icon = await request(app).get(path).expect(200);
+      expect(icon.headers['content-type']).toContain('image/svg+xml');
     }
   });
 });

@@ -236,6 +236,13 @@ ${input('toTime', 'To time', 'time', params.toTime)}
       return;
     }
 
+    // Read before the clips: if one is saved in between, the open page notices and catches up.
+    const liveStatus = await readLiveStatus(
+      { stores, drive: deps.drive, pc: deps.pc },
+      accountIds,
+      now(),
+    );
+
     // One more than a page, to know whether there is another one.
     const found = await stores.archive.search({
       ...search.query,
@@ -269,11 +276,6 @@ ${input('toTime', 'To time', 'time', params.toTime)}
           )}">Earlier</a></p>`
         : '';
     const number = (value: number) => value.toLocaleString('en-US');
-    const liveStatus = await readLiveStatus(
-      { stores, drive: deps.drive, pc: deps.pc },
-      accountIds,
-      now(),
-    );
     const statusPill = liveStatus.live
       ? `<span class="pill live"><span class="beat" aria-hidden="true"></span><span>${liveStatus.copying > 0 ? 'Copying new clip' : 'Saving new clips'}</span></span>`
       : liveStatus.driveStatus === 'needs_reconnect'
@@ -324,12 +326,12 @@ ${input('toTime', 'To time', 'time', params.toTime)}
 </aside>`
         : '';
 
-    const hero = `<section class="vault m-live${liveStatus.live ? ' is-live' : ''}" data-live-poll data-state="${liveStatus.copying > 0 ? 'copying' : 'idle'}">
+    const hero = `<section class="vault m-live${liveStatus.live ? ' is-live' : ''}" data-live-poll data-version="${liveStatus.version}" data-state="${liveStatus.live && liveStatus.copying > 0 ? 'copying' : 'idle'}">
   ${auroraBannerSvg(960, 220, 'cl')}
   <div class="pills">${statusPill}${destPills}<a class="pill" href="/clips?view=older">${number(counts.older)} past 180 days</a></div>
   <div>
     <div class="num">${number(counts.kept)}</div>
-    <p class="what">${number(counts.kept)} ${counts.kept === 1 ? 'clip' : 'clips'} kept.${counts.copying ? ` ${number(counts.copying)} not copied yet.` : ''}</p>
+    <p class="what">${counts.kept === 1 ? 'clip' : 'clips'} kept.${counts.copying ? ` ${number(counts.copying)} not copied yet.` : ''}</p>
   </div>
 </section>`;
 
@@ -340,7 +342,7 @@ ${input('toTime', 'To time', 'time', params.toTime)}
       `${hero}
 ${nudgeHtml}
 ${filters(params, cameras, search.older)}
-${list.join('')}${next}
+<div class="stack" data-live-list>${list.join('')}${next}</div>
 <p class="sub"><a href="/incidents">Incidents</a> · <a href="/ring/linked">Your cameras</a></p>`,
       { nav: 'clips' },
     );

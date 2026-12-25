@@ -39,6 +39,9 @@ export const CANCEL_STEPS =
   'To stop paying, open Ring My Apps in the Ring app and change or cancel your Everkeep plan. ' +
   'The change takes effect at the end of the billing period.';
 
+/** The same words everywhere: nobody should delete the account to stop paying. */
+export const DELETION_BILLING = 'Deleting your account does not stop Ring from charging you.';
+
 export function timeZoneSelect(selected: string): string {
   const zones = Intl.supportedValuesOf('timeZone')
     .map((zone) => `<option${zone === selected ? ' selected' : ''}>${escapeHtml(zone)}</option>`)
@@ -85,7 +88,7 @@ function cameraLine(camera: Camera, accountId: string): string {
       : `<form method="post" action="/api/cameras/check">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
 <input type="hidden" name="deviceId" value="${escapeHtml(camera.id)}">
-<button type="submit">Check ${escapeHtml(camera.name)} again</button>
+<button class="btn soft sm" type="submit"><span>Check ${escapeHtml(camera.name)} again</span></button>
 </form>`;
   return `<li><strong>${escapeHtml(camera.name)}</strong>: ${status}${
     camera.online === false ? ' Offline now.' : ''
@@ -130,7 +133,7 @@ export function accountRouter(deps: AccountRouterDeps): Router {
 <form method="post" action="/api/drive/connect">
 <input type="hidden" name="accountId" value="${escapeHtml(connection.accountId)}">
 ${timeZoneSelect(timeZone)}
-<button type="submit">Connect Google Drive</button>
+<button class="btn gold sm" type="submit"><span>Connect Google Drive</span></button>
 </form>`;
   }
 
