@@ -7,6 +7,7 @@ import { NoDestinationError } from '../backup/destination.js';
 import { GoogleAuthError, type GoogleOAuth } from '../drive/oauth.js';
 import { BASE_CSP } from '../app.js';
 import { escapeHtml, page, type PageOptions } from '../html.js';
+import { tour } from '../ui/tour.js';
 import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
 import type { RingConnection, Stores } from '../store/types.js';
@@ -399,9 +400,21 @@ ${panels.join('')}
 <div class="panel">
 <p>Everkeep saves motion and doorbell clips recorded after linking, without sound.</p>
 ${ready && !signedOut ? '<div class="act"><a class="btn" href="/clips"><span>Go to Clips</span></a></div>\n' : ''}<p class="sub">Signed in as ${escapeHtml(user.email)}. <a href="/account/delete">Delete my account</a></p>
-</div>`,
+</div>
+${user.tourSeen ? '' : tour({ auto: true, pc: deps.companionSection !== undefined, end: left > 0 ? 'Finish setup' : 'Done' })}`,
       { nav: 'settings' },
     );
+  });
+
+  /** The tour just opened by itself. From now on it opens only from Help. */
+  router.post('/api/tour/seen', form, async (req, res) => {
+    const user = await signedIn(req);
+    if (!user || req.get('origin') !== deps.publicBaseUrl) {
+      res.status(403).end();
+      return;
+    }
+    await deps.stores.users.setTourSeen(user.id);
+    res.status(204).end();
   });
 
   /** The customer changed a camera's encryption in the Ring app: ask Ring right now. */

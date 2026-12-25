@@ -14,6 +14,7 @@ import { type Request, Router } from 'express';
 import type { Coverage } from '../backup/coverage.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml, page } from '../html.js';
+import { tour } from '../ui/tour.js';
 import type { Sessions } from '../session.js';
 import type { CameraRecord, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
@@ -471,6 +472,7 @@ ${NEW_HERE}
     <div class="row">
       <a class="btn soft sm" href="/how-it-works"><span>How it works</span></a>
       <a class="btn soft sm" href="/onboarding"><span>Setup checklist</span></a>
+      <button class="btn soft sm" type="button" data-tour-open hidden><span>Quick tour</span></button>
     </div>
   </div>
   <div class="panel">
@@ -482,7 +484,8 @@ ${NEW_HERE}
       <a href="/delete-data">Delete data</a>
     </div>
   </div>
-</section>`;
+</section>
+${tour({ pc })}`;
 
     res.status(200).type('html').send(page('Help', body, { nav: 'help' }));
   });

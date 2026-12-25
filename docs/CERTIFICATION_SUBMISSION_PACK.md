@@ -166,7 +166,7 @@ Configure both **Staging settings** and **Production settings** tabs under `Conf
 **Key in-app web routes (all on `main`):**
 - `GET /`: public start page; a signed-in customer goes to `/clips`. `GET /how-it-works`: public (`src/routes/ui.ts`)
 - `GET /clips`: saving status, clips by day with a picture, time, camera and length, closed "Search clips" filters, camera offline rows, and a card for cameras that are not backed up. `GET /clips/:id/picture.jpg`: the small picture, fetched from Ring when the page is opened (`src/routes/archive.ts`)
-- `POST /api/cameras/check`, `POST /api/drive/connect`, `POST /api/drive/disconnect`: camera check and Google Drive connection (`src/routes/account.ts`)
+- `POST /api/cameras/check`, `POST /api/drive/connect`, `POST /api/drive/disconnect`, `POST /api/tour/seen`: camera check, Google Drive connection, and remembering that the first-visit tour opened (`src/routes/account.ts`)
 - `GET /account/delete`, `POST /api/account/delete`, `GET /account/deleted`: two-step in-app deletion with a clear notice that Ring billing is cancelled in Ring `My Apps` (`src/routes/deletion.ts`)
 - `GET /incidents`, `GET /incidents/:id`, `POST /api/incidents`, `POST /api/incidents/:id` (title and notes), and under `POST /api/incidents/:id`: `/delete`, `/clips`, `/clips/:clipId/remove`, `/upload`, `/manual/:manualId/remove`; downloads `GET /incidents/:id/summary.pdf` and `/export.zip`. Folders, timeline, owner-added MP4s ("Added by you"), case bundle and summary PDF (`src/routes/incidents.ts`)
 - `GET /auth/sign-in`, `POST /auth/email`, `POST /auth/verify`, `GET` and `POST /auth/magic`, `POST /auth/sign-out`: email sign-in for customers who already linked Ring (`src/routes/auth.ts`)
@@ -284,7 +284,7 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
 3. Ring calls our Token Exchange URL (POST https://[domain]/ring/token) with form-encoded code and client_id; Everkeep exchanges the code at oauth.ring.com within 60 seconds, fetches the accountId, seals the tokens with AES-256-GCM, and returns HTTP 200.
 4. Ring redirects the reviewer's browser to our Account Link URL (GET https://[domain]/ring/link?nonce=<nonce>&time=<time_ms>). The page is titled "Finish linking Ring". Press the "Finish linking" button.
 5. The button posts to /api/link. If Ring does not share an email, the page asks for one and confirms it with an emailed 6-digit code. Everkeep checks the timestamp (<= 600s) and the HMAC-SHA256 nonce against pending unclaimed tokens in constant time, verifies and completes the integration (POST + PATCH {"status":"completed"} on /v1/accounts/me/app-integrations), starts the signed session cookie, and redirects to our App Homepage URL (GET https://[domain]/ring/linked).
-6. On /ring/linked, check the listed cameras, then choose your time zone (used for folder and file names) and connect Google Drive through standard Google OAuth (drive.file scope, returns to /api/drive/callback). Everkeep then opens /clips.
+6. On /ring/linked, a three-step tour opens the first time. Press "Skip" or read it. Then check the listed cameras, then choose your time zone (used for folder and file names) and connect Google Drive through standard Google OAuth (drive.file scope, returns to /api/drive/callback). Everkeep then opens /clips.
 ```
 *(1,592 / 4,000 characters.)*
 
@@ -346,7 +346,7 @@ Complete every row before clicking **Start review process** in the Ring Develope
 
 ## 6. Build Gaps Found At `9dd2c5f`
 
-Fix 1 to 4 before submitting. Items 5 and 6 are Ring recommendations that are only partly met.
+Fix 1 to 4 before submitting. Item 6 is a Ring recommendation that is only partly met. Item 5, the first-visit tour, is built.
 
 | # | What a reviewer would see | Ring rule | File |
 |---|---|---|---|
@@ -354,5 +354,4 @@ Fix 1 to 4 before submitting. Items 5 and 6 are Ring recommendations that are on
 | 2 | **Raw error on a wrong address or a server fault.** The browser shows `{"error":"not_found"}` or `{"error":"internal_error"}` with no next step. Linking itself is fixed: since #47 it shows a page with "Try again". | Setup errors in plain words with a next step (UX Design Guide) | `src/app.ts` (last handler and `onError`) |
 | 3 | **Sign-in email can silently never arrive.** The live server starts without `SES_FROM_EMAIL`, and the page still says "we sent a sign-in link". Without it, a customer whose email Ring does not share cannot finish linking either: the page says to try again in a few minutes. | Reviewer sign-in must work; no misleading claims | `src/config.ts` (`loadEmailConfig`), `src/routes/auth.ts` |
 | 4 | **Privacy policy is not complete.** It leaves out the camera's location ID and modules, whether motion detection is off, and the event type (person, vehicle, package). It also mentions notes "on clips", but notes exist only on incidents. | The privacy policy covers all collected data and matches the app (Program Requirements 2.18) | `src/publicPages.ts` |
-| 5 | **No first-visit tour.** There is a setup checklist with progress and a "How it works" page, but nothing that opens by itself once and can be skipped. | "First-visit tutorial is provided and skippable" (UX design checklist) | `src/routes/ui.ts` (`/onboarding`), `src/routes/account.ts` |
 | 6 | **Emails can be turned on or off by type, not made less frequent.** | Choice of type and frequency (UX Design Guide) | `src/routes/alerts.ts` |

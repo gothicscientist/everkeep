@@ -1,0 +1,118 @@
+/** The first-visit tour: opens by itself once, can be skipped, and stays in Help. */
+import { readFileSync } from 'node:fs';
+import { Window } from 'happy-dom';
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+import { link, ORIGIN, setup } from './helpers/setup.js';
+
+const alice = { accountId: 'account-alice', email: 'alice@example.com' };
+const bob = { accountId: 'account-bob', email: 'bob@example.com' };
+type Context = ReturnType<typeof setup>;
+
+const cookieOf = (res: request.Response) => res.headers['set-cookie']![0]!.split(';')[0]!;
+const script = readFileSync(new URL('../assets/ui/app.js', import.meta.url), 'utf8');
+
+/** One page with its real script, in a browser stand-in that talks to the real app. */
+async function open(context: Context, cookie: string, path: string) {
+  const window = new Window({ url: `${ORIGIN}${path}` });
+  const { document } = window;
+  document.write((await request(context.app).get(path).set('Cookie', cookie).expect(200)).text);
+  const sent: Promise<request.Response>[] = [];
+  const fetch = (url: string, { method = 'GET' } = {}) => {
+    expect(method).toBe('POST');
+    const res = request(context.app).post(url).set({ Cookie: cookie, Origin: ORIGIN }).then((r) => r);
+    sent.push(res);
+    return res;
+  };
+  new Function('window', 'document', 'fetch', 'DOMParser', 'HTMLElement', 'HTMLAnchorElement', script)(
+    { localStorage: window.localStorage, location: window.location, setInterval: () => 0 },
+    document,
+    fetch,
+    window.DOMParser,
+    window.HTMLElement,
+    window.HTMLAnchorElement,
+  );
+  const tour = document.querySelector('[data-tour]');
+  const click = (part: string) =>
+    document.querySelector(part)!.dispatchEvent(new window.Event('click', { bubbles: true }));
+  return {
+    document,
+    click,
+    isOpen: () => tour?.hasAttribute('open') ?? false,
+    title: () => tour!.querySelector('[data-tour-step]:not([hidden]) h2')!.firstChild!.textContent,
+    next: () => tour!.querySelector('[data-tour-next]')!.textContent,
+    /** Status codes of what the page sent. */
+    answers: async () => (await Promise.all(sent)).map(({ status }) => status),
+  };
+}
+
+describe('first-visit tour', () => {
+  it('opens by itself once per customer, also in another browser', async () => {
+    const context = setup();
+    const cookie = cookieOf(await link(context, alice));
+    const first = await open(context, cookie, '/ring/linked');
+    expect(first.isOpen()).toBe(true);
+    expect(await first.answers()).toEqual([204]);
+
+    // A new browser has no local memory of it: the server remembers.
+    const again = await open(context, cookie, '/ring/linked');
+    expect(again.document.querySelector('[data-tour]')).toBeNull();
+    expect(await again.answers()).toEqual([]);
+
+    const other = await open(context, cookieOf(await link(context, bob)), '/ring/linked');
+    expect(other.isOpen()).toBe(true);
+  });
+
+  it('can be skipped, or read in three steps', async () => {
+    const context = setup();
+    const cookie = cookieOf(await link(context, alice));
+    const skipped = await open(context, cookie, '/ring/linked');
+    skipped.click('[data-tour-skip]');
+    expect(skipped.isOpen()).toBe(false);
+
+    const help = await open(context, cookie, '/help');
+    expect(help.isOpen()).toBe(false);
+    expect(help.document.querySelector('[data-tour-open]')!.hasAttribute('hidden')).toBe(false);
+    for (let round = 0; round < 2; round++) {
+      help.click('[data-tour-open]');
+      expect(help.isOpen()).toBe(true);
+      const titles = [];
+      while (help.next() === 'Next') {
+        titles.push(help.title());
+        expect(help.document.activeElement!.localName).toBe('h2');
+        help.click('[data-tour-next]');
+      }
+      titles.push(help.title());
+      expect(titles).toEqual(['New clips save themselves.', 'Find any clip fast.', 'Show what happened.']);
+      expect(help.document.querySelector('[data-tour-skip]')!.hasAttribute('hidden')).toBe(true);
+      help.click('[data-tour-next]');
+      expect(help.isOpen()).toBe(false);
+    }
+    expect(await help.answers()).toEqual([]);
+  });
+
+  it('is remembered only for a signed-in customer on our own page', async () => {
+    const context = setup();
+    const cookie = cookieOf(await link(context, alice));
+    const seen = async () => (await context.stores.users.findByEmail(alice.email))!.tourSeen;
+    await request(context.app).post('/api/tour/seen').set('Origin', ORIGIN).expect(403);
+    await request(context.app)
+      .post('/api/tour/seen')
+      .set({ Cookie: cookie, Origin: 'https://evil.example' })
+      .expect(403);
+    expect(await seen()).toBe(false);
+    await request(context.app).post('/api/tour/seen').set({ Cookie: cookie, Origin: ORIGIN }).expect(204);
+    expect(await seen()).toBe(true);
+  });
+
+  it('names the computer only when it can be used', async () => {
+    for (const companion of [false, true]) {
+      const context = setup({ companion });
+      const cookie = cookieOf(await link(context, alice));
+      const { document } = await open(context, cookie, '/ring/linked');
+      const words = document.querySelector('[data-tour]')!.textContent;
+      expect(words.includes(' or PC')).toBe(companion);
+      expect(words).not.toContain('Ring');
+    }
+  });
+});
