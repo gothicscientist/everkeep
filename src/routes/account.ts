@@ -12,6 +12,7 @@ import type { Sessions } from '../session.js';
 import type { RingConnection, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { GOOGLE_STORAGE } from '../ui/nextStep.js';
+import { checkedNotice, NEW_HERE, planSteps, PRICE, type PlanAnswer } from '../ui/plan.js';
 
 export interface AccountRouterDeps {
   sessions: Sessions;
@@ -37,8 +38,8 @@ const STATE_CONTEXT = 'drive-state';
 export const DEFAULT_TIME_ZONE = 'America/New_York';
 
 /** Shown wherever a page needs a signed-in customer. */
-export const SIGN_IN =
-  '<p><a href="/auth/sign-in">Sign in to Everkeep</a> or open Everkeep from the Ring app.</p>';
+export const SIGN_IN = `<div class="act"><a class="btn" href="/auth/sign-in"><span>Sign in to Everkeep</span></a></div>
+${NEW_HERE}`;
 
 /** Ring runs billing. We only point the customer at it. */
 export const CANCEL_STEPS =
@@ -80,31 +81,39 @@ export function isTimeZone(value: string): boolean {
   }
 }
 
-function cameraLine(camera: Camera, accountId: string): string {
+type CameraPlanMode = 'active' | 'none' | 'unknown';
+
+function cameraLine(
+  camera: Camera,
+  accountId: string,
+  planMode: CameraPlanMode,
+  allowCheck: boolean,
+): string {
   const missed = camera.missed === 1 ? '1 event was' : `${camera.missed} events were`;
   const status =
     camera.encrypted === true
       ? 'Video encryption is on, so Everkeep cannot save this camera.'
       : !camera.inPlan && !camera.isCamera
         ? 'Ring did not say whether this is a camera.'
-        : !camera.inPlan
-          ? `Not in your Everkeep plan, so it is not being saved.${
-              camera.missed ? ` ${missed} not saved in the past 7 days.` : ''
-            }`
-          : camera.encrypted === false
-            ? 'In your plan.'
-            : 'In your plan. Ring did not say whether video encryption is on.';
+        : planMode === 'unknown'
+          ? ''
+          : !camera.inPlan
+            ? `${planMode === 'none' ? 'Not saved.' : 'Not in your Everkeep plan, so it is not being saved.'}${
+                camera.missed ? ` ${missed} not saved in the past 7 days.` : ''
+              }`
+            : camera.encrypted === false
+              ? 'In your plan.'
+              : 'In your plan. Ring did not say whether video encryption is on.';
+  const detail = [status, camera.online === false ? 'Offline now.' : ''].filter(Boolean).join(' ');
   const check =
-    camera.encrypted === false
+    !allowCheck || camera.encrypted === false
       ? ''
       : `<form method="post" action="/api/cameras/check">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
 <input type="hidden" name="deviceId" value="${escapeHtml(camera.id)}">
 <button class="btn soft sm" type="submit"><span>Check ${escapeHtml(camera.name)} again</span></button>
 </form>`;
-  return `<li><strong>${escapeHtml(camera.name)}</strong>: ${status}${
-    camera.online === false ? ' Offline now.' : ''
-  }${check}</li>`;
+  return `<li><strong>${escapeHtml(camera.name)}</strong>${detail ? `: ${detail}` : ''}${check}</li>`;
 }
 
 /** Never suggest paying for a sensor, or for a camera that may turn out to be encrypted. */
@@ -150,6 +159,8 @@ export function accountRouter(deps: AccountRouterDeps): Router {
   async function driveSection(
     accountId: string,
     savedZone: string | undefined,
+    /** Its button is gold only when it is the next thing to do. */
+    next: boolean,
   ): Promise<{ html: string; todo: boolean; isNew: boolean }> {
     if (!deps.drive) return { html: '', todo: false, isNew: false };
     const status = await deps.drive.destination.status(accountId);
@@ -171,13 +182,23 @@ export function accountRouter(deps: AccountRouterDeps): Router {
 <form class="stack" method="post" action="/api/drive/connect">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
 ${timeZoneSelect(savedZone)}
-<div><button class="btn gold" type="submit"><span>${status === 'needs_reconnect' ? 'Reconnect' : 'Connect'} Google Drive</span></button></div>
+<div><button class="btn${next ? ' gold' : ''}" type="submit"><span>${status === 'needs_reconnect' ? 'Reconnect' : 'Connect'} Google Drive</span></button></div>
 </form>${status === 'needs_reconnect' ? disconnectForm(accountId) : ''}`;
     return { html, todo: true, isNew: status === 'none' };
   }
 
-  async function cameraSection(accountId: string, timeZone: string): Promise<string> {
-    let cameras: Camera[];
+  async function cameraSection(
+    accountId: string,
+    timeZone: string,
+  ): Promise<{
+    html: string;
+    plan: PlanAnswer;
+    planActive: boolean;
+    until?: number;
+    savable?: boolean;
+    signedOut: boolean;
+  }> {
+    let cameras: Camera[] | undefined;
     let asOf: number | undefined;
     try {
       ({ cameras, asOf } = await deps.coverage.list(accountId));
@@ -186,21 +207,53 @@ ${timeZoneSelect(savedZone)}
         accountId,
         error: error instanceof Error ? error.name : 'unknown',
       });
-      return '<p>We could not read your cameras from Ring. Reload this page in a few minutes.</p>';
+    }
+    // Asking Ring above is what tells us whether it still accepts us.
+    const signedOut = (await deps.stores.connections.get(accountId))?.status === 'needs_relink';
+    const coverage = (await deps.stores.billing.get(accountId))?.coverage ?? [];
+    const until = coverage.length
+      ? Math.max(...coverage.map((entry) => entry.expiresAt))
+      : undefined;
+    const planActive = until !== undefined && until > now();
+    const answered = cameras !== undefined && asOf === undefined;
+    const plan: PlanAnswer = !answered ? 'no_answer' : planActive ? 'active' : 'none';
+    if (cameras === undefined) {
+      return {
+        html: signedOut
+          ? '<p>Your cameras and plan can be checked after Ring is linked again.</p>'
+          : '<p>We could not read your cameras from Ring. Reload this page in a few minutes.</p>',
+        plan,
+        planActive,
+        until,
+        signedOut,
+      };
     }
     if (cameras.length === 0) {
-      return '<p>Ring shared no cameras with Everkeep. Ring does not share cameras with end-to-end encryption.</p>';
+      const html =
+        '<p>Ring shared no cameras with Everkeep. Ring does not share cameras with end-to-end encryption.</p>';
+      return { html, plan, planActive, until, savable: false, signedOut };
     }
+    const planMode: CameraPlanMode =
+      signedOut || (!answered && !planActive) ? 'unknown' : planActive ? 'active' : 'none';
     // Only what Ring confirmed counts, and only that is worth paying for.
     const covered = cameras.filter((camera) => camera.inPlan && camera.encrypted === false).length;
     const total = cameras.filter((camera) => camera.inPlan || camera.isCamera).length;
-    const canAdd = cameras.some(isWorthAdding);
-    const paidButUnsavable = cameras.some((camera) => camera.inPlan && camera.encrypted);
-    const old = asOf === undefined ? undefined : dateAndTime(asOf, timeZone);
-    return [
+    // Without a confirmed active plan, the panel above (or the signed-out banner) says what to do.
+    const canAdd = planMode === 'active' && cameras.some(isWorthAdding);
+    const paidButUnsavable =
+      planMode === 'active' && cameras.some((camera) => camera.inPlan && camera.encrypted);
+    const old = !signedOut && asOf !== undefined ? dateAndTime(asOf, timeZone) : undefined;
+    const planLine = signedOut
+      ? '<p>Your plan can be checked after Ring is linked again.</p>'
+      : planMode === 'unknown'
+        ? '<p>We could not check your plan.</p>'
+        : total > 0 && planMode === 'active'
+          ? `<p>${covered} of ${total} cameras covered.</p>`
+          : '';
+    const html = [
       old ? `<p>Ring is not answering. This is from ${old.date}, ${old.time}.</p>` : '',
-      total > 0 ? `<p>${covered} of ${total} cameras covered.</p>` : '',
-      `<ul>${cameras.map((camera) => cameraLine(camera, accountId)).join('')}</ul>`,
+      planLine,
+      `<ul>${cameras.map((camera) => cameraLine(camera, accountId, planMode, !signedOut)).join('')}</ul>`,
       canAdd
         ? '<p>To add a camera, open Ring My Apps in the Ring app and change your Everkeep plan.</p>'
         : '',
@@ -210,6 +263,21 @@ ${timeZoneSelect(savedZone)}
         : '',
       '<p class="sub"><a href="/help">Is a camera missing here?</a></p>',
     ].join('');
+    return { html, plan, planActive, until, savable: covered > 0, signedOut };
+  }
+
+  /** The first thing to do: nothing is saved before it is done. */
+  function planPanel(
+    until: number | undefined,
+    timeZone: string,
+    checked: boolean,
+    answer: PlanAnswer,
+  ): string {
+    const ended = until === undefined ? undefined : dateAndTime(until, timeZone).date;
+    return `<div class="panel todo"><h2>${ended ? 'Restart your plan' : 'Start your plan'}</h2>
+${checked || answer === 'no_answer' ? checkedNotice(answer) : ''}
+<p>${ended ? `Your plan ended ${ended}. New clips are not saved. ` : ''}<strong>${PRICE}.</strong> Billed by Ring.</p>
+${planSteps(ended !== undefined, '/ring/linked')}</div>`;
   }
 
   router.get('/ring/linked', async (req, res) => {
@@ -221,22 +289,52 @@ ${timeZoneSelect(savedZone)}
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
     const connections = await deps.stores.connections.listByUser(user.id);
     const panels: string[] = [];
-    let isNew = false;
+    const checked = req.query.checked === '1';
+    let toStart = false;
+    let toConnect = false;
+    let ready = connections.length > 0;
+    let noCamera = false;
+    let signedOut = false;
+    let showedPlanPanel = false;
+    let answer: PlanAnswer = 'active';
+    let paidUntil: number | undefined;
     for (const connection of connections) {
       const cameras = await cameraSection(connection.accountId, timeZone);
-      const drive = await driveSection(connection.accountId, user.timeZone);
-      const computer = (await deps.companionSection?.(connection, timeZone)) ?? '';
-      isNew ||= drive.isNew && !deps.companionSection;
-      // What needs the customer comes first and stands alone.
-      if (drive.todo) panels.push(`<div class="panel todo">${drive.html}</div>`);
-      panels.push(
-        `<div class="panel">${cameras}${drive.todo ? '' : drive.html}${computer}</div>`,
+      signedOut ||= cameras.signedOut;
+      const needsPlan = !cameras.signedOut && !cameras.planActive;
+      const noSavableCamera = !cameras.signedOut && cameras.planActive && !cameras.savable;
+      const drive = await driveSection(
+        connection.accountId,
+        user.timeZone,
+        !needsPlan && !cameras.signedOut && !noSavableCamera,
       );
+      const computer = (await deps.companionSection?.(connection, timeZone)) ?? '';
+      toStart ||= needsPlan && cameras.until === undefined;
+      toConnect ||= drive.isNew && !deps.companionSection;
+      // Then the title counts no steps: Google Drive alone would save nothing.
+      noCamera ||= noSavableCamera;
+      ready &&= cameras.planActive && !drive.todo && !noSavableCamera && !cameras.signedOut;
+      if (cameras.plan !== 'active') answer = cameras.plan;
+      paidUntil = cameras.until;
+      // What needs the customer comes first and stands alone. One thing at a time is marked.
+      if (needsPlan) {
+        panels.push(planPanel(cameras.until, timeZone, checked, cameras.plan));
+        showedPlanPanel = true;
+      }
+      if (noSavableCamera && drive.isNew) {
+        panels.push(`<div class="panel todo">${cameras.html}${computer}</div>`);
+        if (drive.html) panels.push(`<div class="panel">${drive.html}</div>`);
+      } else {
+        if (drive.todo) {
+          panels.push(
+            `<div class="panel${needsPlan || cameras.signedOut ? '' : ' todo'}">${drive.html}</div>`,
+          );
+        }
+        panels.push(
+          `<div class="panel">${cameras.html}${drive.todo ? '' : drive.html}${computer}</div>`,
+        );
+      }
     }
-    // Asking for the cameras above is what tells us whether Ring still accepts us.
-    const signedOut = (await deps.stores.connections.listByUser(user.id)).some(
-      ({ status }) => status === 'needs_relink',
-    );
     if (deps.drive) {
       // The Drive form redirects to Google, which browsers check against form-action.
       res.set(
@@ -249,16 +347,27 @@ ${timeZoneSelect(savedZone)}
     }
     // With "no-referrer" browsers send "Origin: null" on form posts.
     res.set('Referrer-Policy', 'same-origin');
+    const left = signedOut || noCamera ? 0 : Number(toStart) + Number(toConnect);
+    // What is already done, while there is more to do.
+    const done =
+      left > 0 && connections.length === 1
+        ? `<div class="row"><span class="chip">✓ Ring linked</span>${
+            paidUntil !== undefined && paidUntil > now()
+              ? `<span class="chip">✓ Paid through ${dateAndTime(paidUntil, timeZone).date}</span>`
+              : ''
+          }</div>`
+        : '';
     send(
       res,
       200,
-      isNew ? 'One step left' : 'Your cameras',
+      ['Your cameras', 'One step left', 'Two steps left'][left]!,
       `${signedOut ? RING_SIGNED_OUT : ''}
+${checked && !signedOut && !showedPlanPanel ? checkedNotice(answer) : ''}
+${done}
 ${panels.join('')}
 <div class="panel">
 <p>Everkeep saves motion and doorbell clips recorded after linking, without sound.</p>
-<p><a href="/clips">Your clips</a> · <a href="/incidents">Incidents</a> · <a href="/settings">Settings</a></p>
-<p class="sub">Signed in as ${escapeHtml(user.email)}. <a href="/account/delete">Delete my account</a></p>
+${ready && !signedOut ? '<div class="act"><a class="btn" href="/clips"><span>Go to Clips</span></a></div>\n' : ''}<p class="sub">Signed in as ${escapeHtml(user.email)}. <a href="/account/delete">Delete my account</a></p>
 </div>`,
       { nav: 'settings' },
     );

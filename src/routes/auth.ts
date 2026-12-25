@@ -13,6 +13,7 @@ import { escapeHtml } from '../html.js';
 import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
 import type { Stores } from '../store/types.js';
+import { NEW_HERE } from '../ui/plan.js';
 import { send } from './account.js';
 
 export interface AuthRouterDeps {
@@ -51,7 +52,7 @@ export function authRouter(deps: AuthRouterDeps): Router {
 <p><label>Email address <input type="email" name="email" autocomplete="email" required></label></p>
 <button class="btn" type="submit"><span>Send sign-in link</span></button>
 </form>
-<p>New to Everkeep? Start from the Ring Appstore so Ring links your account first.</p>`,
+${NEW_HERE}`,
     );
   });
 

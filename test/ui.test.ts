@@ -677,7 +677,9 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     await context.stores.billing.put({ accountId: alice.accountId, coverage: [], updatedAt: NOW });
     context.fake.failNext('GET /v1/accounts/me/subscriptions', 403);
     const page = await read(context, '/settings');
-    expect(page).toContain('Start your plan in Ring My Apps.');
+    expect(page).toContain('Start your plan in the Ring Appstore');
+    expect(page).toContain('Ring did not answer, so your plan may be missing here.');
+    expect(page).not.toContain('Ring shows no active plan');
     expect(page).toContain('Change or cancel');
     expect(page).not.toContain('Your plan ended');
   });
@@ -934,5 +936,270 @@ describe('Board 006 follow-ups: links and words', () => {
     expect(await read(context, '/ring/linked')).toContain('Is a camera missing here?');
     context.fake.setDevices(alice.accountId, []);
     expect(await read(context, '/ring/linked')).toContain('Ring shared no cameras with Everkeep.');
+  });
+});
+
+describe('from first opening the app to a paid camera', () => {
+  type Context = Awaited<ReturnType<typeof linked>>;
+  const read = async (context: Context, path: string) =>
+    (await request(context.app).get(path).set('Cookie', context.cookie).expect(200)).text;
+  const PRICE = '$2.99 per camera, per month';
+  const START = 'find Everkeep in the Ring Appstore and choose your cameras.';
+  const SUBSCRIPTIONS = 'GET /v1/accounts/me/subscriptions';
+
+  /** Linked, but Ring knows no plan. */
+  async function unpaid(): Promise<Context> {
+    const context = setup();
+    const cookie = cookieOf(await link(context, alice));
+    context.fake.setDevices(alice.accountId, [{ id: 'd1', name: 'Front Door' }]);
+    context.fake.setSubscriptions(alice.accountId, []);
+    await context.maintain();
+    return { ...context, cookie };
+  }
+  const pay = (context: Context) =>
+    context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1'], expiresAt: NOW + 30 * DAY }]);
+  async function endPlan(context: Context) {
+    context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1'], expiresAt: NOW + 2 * DAY }]);
+    await context.maintain();
+    vi.setSystemTime(NOW + 3 * DAY);
+    context.fake.setSubscriptions(alice.accountId, []);
+    await context.maintain();
+  }
+
+  it('says the price, who bills and where to start before anyone signs in', async () => {
+    const { app } = setup();
+    const landing = (await request(app).get('/').expect(200)).text;
+    expect(landing).toContain(PRICE);
+    expect(landing).toContain('Billed by Ring. Cancel anytime in Ring My Apps.');
+    const about = (await request(app).get('/how-it-works').expect(200)).text;
+    expect(about).toContain(PRICE);
+    const signedOut = (await request(app).get('/ring/linked').expect(401)).text;
+    expect(signedOut).toMatch(/class="btn" href="\/auth\/sign-in"/);
+    for (const text of [landing, signedOut]) expect(text).toContain(START);
+    for (const text of [landing, about, signedOut]) expect(text).not.toMatch(/trial/i);
+  });
+
+  it('gives an expired Ring link two ways on', async () => {
+    const { app } = setup();
+    const { text } = await request(app).get('/ring/link').expect(400);
+    expect(text).toContain('Open Everkeep again from the Ring app');
+    expect(text).toContain('href="/auth/sign-in"');
+  });
+
+  it('leads from linked to paid to Drive, one marked step at a time', async () => {
+    const context = await unpaid();
+    const start = await read(context, '/ring/linked');
+    expect(start).toContain('<h1>Two steps left</h1>');
+    expect(start).toContain('✓ Ring linked');
+    expect(start).toContain(PRICE);
+    expect(start).toContain(START);
+    expect(start).toContain('Not saved.');
+    expect(start.indexOf('Start your plan')).toBeLessThan(start.indexOf('Connect Google Drive'));
+    expect(start.match(/panel todo/g)).toHaveLength(1);
+    expect(start.match(/btn gold/g)).toHaveLength(1);
+    expect(start).not.toContain('Checked just now');
+
+    const still = await read(context, '/ring/linked?checked=1');
+    expect(still).toContain('Checked just now. Ring shows no active plan yet.');
+
+    // Paid in the Ring app. No webhook came yet: the page asks Ring.
+    pay(context);
+    const paid = await read(context, '/ring/linked?checked=1');
+    expect(paid).toContain('Your plan is active.');
+    expect(paid).toContain('<h1>One step left</h1>');
+    expect(paid).toContain('✓ Paid through Jan 24, 2027');
+    expect(paid).not.toContain('Start your plan');
+    expect(paid.match(/panel todo/g)).toHaveLength(1);
+    expect(paid.match(/btn gold/g)).toHaveLength(1);
+
+    await connectDrive(context);
+    const ready = await read(context, '/ring/linked');
+    expect(ready).toContain('<h1>Your cameras</h1>');
+    expect(ready).toContain('<span>Go to Clips</span>');
+    expect(ready).not.toContain('btn gold');
+  });
+
+  it('tells a returning customer when the plan ended and how to restart', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    await endPlan(context);
+    const ended = await read(context, '/ring/linked');
+    expect(ended).toContain('Restart your plan');
+    expect(ended).toContain('Your plan ended Dec 27, 2026.');
+    expect(ended).toContain('Open Ring My Apps in the Ring app and restart your Everkeep plan.');
+    expect(ended).toContain('If your Ring subscription ended too, restart that one first.');
+    expect(ended).not.toContain('Start your plan');
+    expect(ended).not.toContain('Go to Clips');
+  });
+
+  it('never says there is no plan when Ring did not answer', async () => {
+    for (const path of ['/ring/linked?checked=1', '/settings?checked=1', '/onboarding']) {
+      const context = await unpaid();
+      context.fake.failNext(SUBSCRIPTIONS, 403);
+      const text = await read(context, path);
+      expect(text, path).toContain('Ring did not answer');
+      expect(text, path).not.toContain('Ring shows no active plan');
+    }
+  });
+
+  it('answers "Check again" in Settings', async () => {
+    const context = await unpaid();
+    expect(await read(context, '/settings')).toContain('href="/settings?checked=1"');
+    const still = await read(context, '/settings?checked=1');
+    expect(still).toContain('Checked just now. Ring shows no active plan yet.');
+    expect(still.match(/Ring shows no active plan/g)).toHaveLength(1);
+    pay(context);
+    const paid = await read(context, '/settings?checked=1');
+    expect(paid).toContain('Your plan is active.');
+    expect(paid).toContain('Paid through Jan 24, 2027');
+    expect(paid).not.toContain('Check again');
+  });
+
+  it('keeps the plan card, step count and Check again on /ring/linked when Ring does not answer', async () => {
+    const fresh = await unpaid();
+    fresh.fake.failNext(SUBSCRIPTIONS, 403);
+    const start = await read(fresh, '/ring/linked?checked=1');
+    expect(start).toContain('<h1>Two steps left</h1>');
+    expect(start).toContain('Start your plan');
+    expect(start).toContain('Ring did not answer. Try again in a few minutes.');
+    expect(start).toContain('href="/ring/linked?checked=1"');
+    expect(start).toContain('We could not check your plan.');
+    expect(start).not.toContain('cameras covered');
+    expect(start).not.toContain('Not in your Everkeep plan');
+    expect(start).not.toContain('To add a camera, open Ring My Apps');
+
+    const lapsed = await linked(false);
+    await connectDrive(lapsed);
+    await endPlan(lapsed);
+    lapsed.fake.failNext(SUBSCRIPTIONS, 403);
+    const restart = await read(lapsed, '/ring/linked?checked=1');
+    expect(restart).toContain('Restart your plan');
+    expect(restart).toContain('Ring did not answer. Try again in a few minutes.');
+    expect(restart).toContain('href="/ring/linked?checked=1"');
+    expect(restart).toContain('We could not check your plan.');
+    expect(restart).not.toContain('cameras covered');
+    expect(restart).not.toContain('Not in your Everkeep plan');
+    expect(restart).not.toContain('To add a camera, open Ring My Apps');
+
+    // Setup also notes that Ring did not answer alongside the ended date.
+    lapsed.fake.failNext(SUBSCRIPTIONS, 403);
+    const setupEnded = await read(lapsed, '/onboarding');
+    expect(setupEnded).toContain('Your plan ended Dec 27, 2026.');
+    expect(setupEnded).toContain('Ring did not answer');
+  });
+
+  it('hides plan actions and unpaid camera lines while Ring is signed out', async () => {
+    const signOut = async (context: Context) => {
+      context.fake.revokeAccessTokens();
+      context.fake.revokeRefreshTokens();
+      const connection = (await context.stores.connections.get(alice.accountId))!;
+      await context.stores.connections.replace(
+        { ...connection, status: 'needs_relink', version: connection.version + 1 },
+        connection.version,
+      );
+    };
+
+    // Unpaid and signed out.
+    const fresh = await unpaid();
+    await signOut(fresh);
+    for (const path of ['/settings', '/settings?checked=1', '/ring/linked', '/ring/linked?checked=1']) {
+      const text = await read(fresh, path);
+      expect(text, path).toContain('Ring is signed out');
+      expect(text, path).toContain('Your plan can be checked after Ring is linked again.');
+      expect(text, path).not.toContain('Start your plan');
+      expect(text, path).not.toContain('Restart your plan');
+      expect(text, path).not.toContain('Check again');
+      expect(text, path).not.toContain('Ring did not answer');
+      expect(text, path).not.toContain('Not in your Everkeep plan');
+      expect(text, path).not.toContain('Not in your plan');
+      expect(text, path).not.toContain('cameras covered');
+    }
+
+    // Ended plan and signed out: never claim the plan ended when it may have renewed.
+    const lapsed = await linked(false);
+    await connectDrive(lapsed);
+    await endPlan(lapsed);
+    await signOut(lapsed);
+    for (const path of ['/settings', '/settings?checked=1', '/ring/linked']) {
+      const text = await read(lapsed, path);
+      expect(text, path).toContain('Ring is signed out');
+      expect(text, path).toContain('Your plan can be checked after Ring is linked again.');
+      expect(text, path).not.toContain('Your plan ended');
+      expect(text, path).not.toContain('Restart your plan');
+      expect(text, path).not.toContain('Check again');
+      expect(text, path).not.toContain('Not in your Everkeep plan');
+    }
+  });
+
+  it('ticks a setup step only when it is really done, and offers one button', async () => {
+    const context = await unpaid();
+    const setupPage = async () => {
+      const text = await read(context, '/onboarding');
+      return { text, done: /aria-label="(\d) of 4 steps done"/.exec(text)?.[1], gold: text.match(/btn gold/g)?.length ?? 0 };
+    };
+    let now = await setupPage();
+    expect([now.done, now.gold]).toEqual(['1', 1]);
+    expect(now.text).toContain('Three steps left');
+    expect(now.text).toContain('How to start');
+
+    pay(context);
+    now = await setupPage();
+    expect([now.done, now.gold]).toEqual(['2', 1]);
+    expect(now.text).toContain('Paid through Jan 24, 2027.');
+    expect(now.text).toContain('<span>Connect</span>');
+
+    await connectDrive(context);
+    now = await setupPage();
+    expect([now.done, now.gold]).toEqual(['3', 1]);
+    expect(now.text).toContain('One step left');
+
+    await context.stores.clips.add({
+      id: 's1', accountId: alice.accountId, deviceId: 'd1', kind: 'motion', eventTime: NOW, createdAt: NOW,
+      status: 'saved', attempts: 0,
+    });
+    now = await setupPage();
+    expect([now.done, now.gold]).toEqual(['4', 0]);
+    expect(now.text).toContain('Everkeep is set up');
+
+    const drive = (await context.stores.drive.get(alice.accountId))!;
+    await context.stores.drive.put({ ...drive, status: 'needs_reconnect' });
+    now = await setupPage();
+    expect(now.done).toBe('3');
+    expect(now.text).toContain('Google signed Everkeep out.');
+    expect(now.text).toContain('<span>Reconnect</span>');
+
+    const connection = (await context.stores.connections.get(alice.accountId))!;
+    await context.stores.connections.replace(
+      { ...connection, status: 'needs_relink', version: connection.version + 1 },
+      connection.version,
+    );
+    now = await setupPage();
+    expect([now.done, now.gold]).toEqual(['2', 0]);
+    expect(now.text).toContain('Open Everkeep from the Ring app.');
+  });
+
+  it('counts no steps when Ring shares no camera to save, and puts the reason first', async () => {
+    const context = await linked(false);
+    context.fake.setDevices(alice.accountId, []);
+    await context.maintain();
+    const cameras = await read(context, '/ring/linked');
+    expect(cameras).toContain('<h1>Your cameras</h1>');
+    expect(cameras).toContain('Ring shared no cameras with Everkeep.');
+    expect(cameras.indexOf('Ring shared no cameras with Everkeep.')).toBeLessThan(
+      cameras.indexOf('Connect Google Drive'),
+    );
+    expect(cameras).not.toContain('btn gold');
+    const clips = await read(context, '/clips');
+    expect(clips).toContain('No camera to save');
+    expect(clips).not.toContain('One step left');
+    const setupText = await read(context, '/onboarding');
+    expect(setupText).toContain('Everkeep has no camera from Ring right now.');
+    expect(setupText).not.toContain('Press your doorbell or walk past a camera');
+
+    // Connected Drive + active plan, still no savable camera: Setup points to Review cameras.
+    await connectDrive(context);
+    const setupConnected = await read(context, '/onboarding');
+    expect(setupConnected).toContain('Review cameras');
+    expect(setupConnected).not.toContain('Press your doorbell or walk past a camera');
   });
 });

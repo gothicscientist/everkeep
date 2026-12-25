@@ -14,6 +14,8 @@ export interface RenderedEmail {
 }
 
 export interface EmailFooter {
+  /** One line above the links. */
+  note?: string;
   emailsUrl?: string;
   stopUrl?: string;
   stopLabel?: string;
@@ -85,6 +87,7 @@ ${
 }
 </td></tr>
 <tr><td style="padding:18px 28px;background:#F9F7F1;border-top:1px solid #EAE5D5;font-size:12px;line-height:1.6;color:#55665E;">
+${options.footer.note ? `<p style="margin:0 0 6px 0;">${escapeHtml(options.footer.note)}</p>` : ''}
 ${footerLinks ? `<p style="margin:0 0 6px 0;">${footerLinks}</p>` : ''}
 ${legal ? `<p style="margin:0;">${legal}</p>` : ''}
 </td></tr>
@@ -265,6 +268,64 @@ export function renderRingLinkEndedEmail(input: {
     '',
     `Change emails: ${input.emailsUrl}`,
     `Stop saving alerts: ${input.stopUrl}`,
+    ...(legal ? [legal] : []),
+  ].join('\n');
+
+  return { subject, html, text, headers: unsubscribeHeaders(input.stopUrl) };
+}
+
+/** Sent once per account, for the first clip in Google Drive. Says what happened, sells nothing. */
+export function renderFirstClipSavedEmail(input: {
+  camera: string;
+  /** Such as "Dec 1, 2026, 9:12 AM". */
+  timeText: string;
+  openUrl: string;
+  emailsUrl: string;
+  /** Stops every email: this one never comes again. */
+  stopUrl: string;
+  companyName: string;
+  postalAddress: string;
+}): RenderedEmail {
+  const subject = 'Your first clip is saved';
+  const subline = `${input.camera}, ${input.timeText}`;
+  const where = 'It is in the Everkeep folder in your Google Drive.';
+  const next = 'New clips from the cameras in your plan now save themselves.';
+  const once = 'You get this email once.';
+
+  const html = wrapHtml({
+    title: subject,
+    preview: `${subline}. ${where}`,
+    bannerTone: 'live',
+    headline: subject,
+    subline,
+    bodyHtml: `<p style="margin:0 0 8px 0;">${where}</p>
+<p style="margin:0;">${next}</p>`,
+    cta: { label: 'See it in Everkeep', url: input.openUrl },
+    footer: {
+      note: once,
+      emailsUrl: input.emailsUrl,
+      stopUrl: input.stopUrl,
+      stopLabel: 'Stop all emails',
+      companyName: input.companyName,
+      postalAddress: input.postalAddress,
+    },
+  });
+
+  const legal = [input.companyName, input.postalAddress].filter(Boolean).join(', ');
+  const text = [
+    'EVERKEEP',
+    '',
+    subject,
+    subline,
+    '',
+    where,
+    next,
+    '',
+    `See it in Everkeep: ${input.openUrl}`,
+    '',
+    once,
+    `Change emails: ${input.emailsUrl}`,
+    `Stop all emails: ${input.stopUrl}`,
     ...(legal ? [legal] : []),
   ].join('\n');
 

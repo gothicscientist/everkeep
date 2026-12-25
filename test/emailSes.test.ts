@@ -4,6 +4,7 @@ import { signAwsV4 } from '../src/aws/sign.js';
 import { createEmailTransport, EmailSendError } from '../src/email/ses.js';
 import {
   renderBackOnlineEmail,
+  renderFirstClipSavedEmail,
   renderMonthlyDigestEmail,
   renderOfflineGapEmail,
   renderRingLinkEndedEmail,
@@ -236,6 +237,15 @@ describe('email config and SES v2 transport', () => {
         postalAddress: '123 Pine St',
         pc: false,
       }),
+      renderFirstClipSavedEmail({
+        camera: xss,
+        timeText: 'Dec 1, 2026, 9:12 AM',
+        openUrl: 'https://everkeep.test/clips',
+        emailsUrl: 'https://everkeep.test/settings/emails',
+        stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
+        companyName: 'Everkeep LLC',
+        postalAddress: '123 Pine St',
+      }),
     ];
 
     for (const mail of emails) {
@@ -243,5 +253,28 @@ describe('email config and SES v2 transport', () => {
       expect(mail.html).not.toMatch(/\b(PC|NAS|companion)\b/i);
       expect(mail.text).not.toMatch(/\b(PC|NAS|companion)\b/i);
     }
+  });
+
+  it('sells nothing in the one-time first clip email', () => {
+    const footer = {
+      emailsUrl: 'https://everkeep.test/settings/emails',
+      stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
+      companyName: 'Everkeep LLC',
+      postalAddress: '123 Pine St',
+    };
+    const first = renderFirstClipSavedEmail({
+      ...footer,
+      camera: 'Front Door',
+      timeText: 'Dec 1, 2026, 9:12 AM',
+      openUrl: 'https://everkeep.test/clips',
+    });
+    expect(first.text).toContain('Front Door, Dec 1, 2026, 9:12 AM');
+    for (const body of [first.html, first.text]) {
+      expect(body).toContain('You get this email once.');
+      expect(body).not.toMatch(/\$|upgrade|add (a|another) camera/i);
+    }
+    expect(first.headers?.['List-Unsubscribe']).toBe(`<${footer.stopUrl}>`);
+    expect(first.text).toContain(footer.emailsUrl);
+    expect(first.html).toContain('123 Pine St');
   });
 });
