@@ -143,47 +143,8 @@ export function renderSignInEmail(input: {
   return { subject, html, text };
 }
 
-export type SavingStoppedReason = 'drive_disconnected' | 'storage_full' | 'ring_link_ended';
-
-const SAVING_STOPPED: Record<
-  SavingStoppedReason,
-  { subject: string; headline: string; subline: string; steps: string[]; button?: string }
-> = {
-  storage_full: {
-    subject: 'Everkeep: Google Drive is full, saving has paused',
-    headline: 'Google Drive is full',
-    subline: 'New Ring clips cannot be saved to Google Drive until this is fixed.',
-    steps: [
-      'Free up space in your Google Drive or expand your Google storage.',
-      'Open Everkeep to check waiting clips. Clips still available in Ring will catch up automatically.',
-    ],
-    button: 'Open Everkeep',
-  },
-  drive_disconnected: {
-    subject: 'Everkeep: Reconnect Google Drive to keep saving clips',
-    headline: 'Google Drive was disconnected',
-    subline: 'New Ring clips cannot be saved to Google Drive until this is fixed.',
-    steps: [
-      'Open Everkeep and select Connect Google Drive.',
-      'Approve access to the Everkeep folder so waiting clips can resume saving.',
-    ],
-    button: 'Reconnect Google Drive',
-  },
-  // No button: only the Ring app can start a new link. Removing the app there
-  // erases the Everkeep account, so the email says not to.
-  ring_link_ended: {
-    subject: 'Everkeep: Link Ring again to keep saving clips',
-    headline: 'Ring is signed out',
-    subline: 'New Ring clips are not saved until you link Ring again.',
-    steps: [
-      'Open Everkeep from the Ring app to link it again.',
-      'Do not remove Everkeep in Ring. That deletes your Everkeep account.',
-    ],
-  },
-};
-
 export function renderSavingStoppedEmail(input: {
-  reason: SavingStoppedReason;
+  reason: 'drive_disconnected' | 'storage_full';
   openUrl: string;
   emailsUrl: string;
   stopUrl: string;
@@ -191,7 +152,21 @@ export function renderSavingStoppedEmail(input: {
   postalAddress: string;
   pc: boolean;
 }): RenderedEmail {
-  const { subject, headline, subline, steps, button } = SAVING_STOPPED[input.reason];
+  const isFull = input.reason === 'storage_full';
+  const subject = isFull
+    ? 'Everkeep: Google Drive is full, saving has paused'
+    : 'Everkeep: Reconnect Google Drive to keep saving clips';
+  const headline = isFull ? 'Google Drive is full' : 'Google Drive was disconnected';
+  const subline = 'New Ring clips cannot be saved to Google Drive until this is fixed.';
+  const steps = isFull
+    ? [
+        'Free up space in your Google Drive or expand your Google storage.',
+        'Open Everkeep to check waiting clips. Clips still available in Ring will catch up automatically.',
+      ]
+    : [
+        'Open Everkeep and select Connect Google Drive.',
+        'Approve access to the Everkeep folder so waiting clips can resume saving.',
+      ];
   const savedNote = input.pc
     ? 'Clips already saved in your Google Drive or computer stay safe.'
     : 'Clips already saved in your Google Drive stay safe.';
@@ -208,7 +183,7 @@ export function renderSavingStoppedEmail(input: {
     headline,
     subline,
     bodyHtml,
-    cta: button ? { label: button, url: input.openUrl } : undefined,
+    cta: { label: isFull ? 'Open Everkeep' : 'Reconnect Google Drive', url: input.openUrl },
     footer: {
       emailsUrl: input.emailsUrl,
       stopUrl: input.stopUrl,
@@ -229,7 +204,64 @@ export function renderSavingStoppedEmail(input: {
     '',
     savedNote,
     '',
-    ...(button ? [`Open Everkeep: ${input.openUrl}`, ''] : []),
+    `Open Everkeep: ${input.openUrl}`,
+    '',
+    `Change emails: ${input.emailsUrl}`,
+    `Stop saving alerts: ${input.stopUrl}`,
+    ...(legal ? [legal] : []),
+  ].join('\n');
+
+  return { subject, html, text, headers: unsubscribeHeaders(input.stopUrl) };
+}
+
+/** Ring no longer accepts our access. Only the Ring app can fix it, so there is no button. */
+export function renderRingLinkEndedEmail(input: {
+  emailsUrl: string;
+  stopUrl: string;
+  companyName: string;
+  postalAddress: string;
+  pc: boolean;
+}): RenderedEmail {
+  const subject = 'Everkeep: Ring is signed out, saving has stopped';
+  const headline = 'Ring is signed out';
+  const subline = 'New clips are not saved until you link Ring again.';
+  const steps = ['Open the Ring app.', 'Open Everkeep from there.', 'Tap Finish linking.'];
+  const savedNote = input.pc
+    ? 'Clips already saved stay in your Google Drive and on your computer.'
+    : 'Clips already saved stay in your Google Drive.';
+
+  const html = wrapHtml({
+    title: subject,
+    preview: subline,
+    bannerTone: 'warn',
+    headline,
+    subline,
+    bodyHtml: `<p style="margin:0;"><strong>To start saving again:</strong></p>
+<ol style="margin:12px 0 16px 0;padding-left:20px;">${steps
+      .map((s) => `<li style="margin:6px 0;">${s}</li>`)
+      .join('')}</ol>
+<p style="margin:0;color:#55665E;">${savedNote}</p>`,
+    footer: {
+      emailsUrl: input.emailsUrl,
+      stopUrl: input.stopUrl,
+      stopLabel: 'Stop saving alerts',
+      companyName: input.companyName,
+      postalAddress: input.postalAddress,
+    },
+  });
+
+  const legal = [input.companyName, input.postalAddress].filter(Boolean).join(', ');
+  const text = [
+    'EVERKEEP',
+    '',
+    headline,
+    subline,
+    '',
+    'To start saving again:',
+    ...steps.map((s, i) => `${i + 1}. ${s}`),
+    '',
+    savedNote,
+    '',
     `Change emails: ${input.emailsUrl}`,
     `Stop saving alerts: ${input.stopUrl}`,
     ...(legal ? [legal] : []),

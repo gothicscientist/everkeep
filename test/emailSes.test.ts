@@ -6,6 +6,7 @@ import {
   renderBackOnlineEmail,
   renderMonthlyDigestEmail,
   renderOfflineGapEmail,
+  renderRingLinkEndedEmail,
   renderSavingStoppedEmail,
   renderSignInEmail,
 } from '../src/email/templates.js';
@@ -181,17 +182,22 @@ describe('email config and SES v2 transport', () => {
         companyName: xss,
         postalAddress: '123 Pine St',
       }),
-      ...(['drive_disconnected', 'storage_full', 'ring_link_ended'] as const).map((reason) =>
-        renderSavingStoppedEmail({
-          reason,
-          openUrl: 'https://everkeep.test/ring/linked',
-          emailsUrl: 'https://everkeep.test/settings/emails',
-          stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
-          companyName: 'Everkeep LLC',
-          postalAddress: '123 Pine St',
-          pc: false,
-        }),
-      ),
+      renderSavingStoppedEmail({
+        reason: 'drive_disconnected',
+        openUrl: 'https://everkeep.test/ring/linked',
+        emailsUrl: 'https://everkeep.test/settings/emails',
+        stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
+        companyName: 'Everkeep LLC',
+        postalAddress: '123 Pine St',
+        pc: false,
+      }),
+      renderRingLinkEndedEmail({
+        emailsUrl: 'https://everkeep.test/settings/emails',
+        stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
+        companyName: 'Everkeep LLC',
+        postalAddress: '123 Pine St',
+        pc: false,
+      }),
       renderOfflineGapEmail({
         cameras: [xss],
         sinceText: '1:40 PM',

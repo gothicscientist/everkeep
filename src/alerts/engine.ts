@@ -14,8 +14,8 @@ import {
   renderBackOnlineEmail,
   renderMonthlyDigestEmail,
   renderOfflineGapEmail,
+  renderRingLinkEndedEmail,
   renderSavingStoppedEmail,
-  type SavingStoppedReason,
 } from '../email/templates.js';
 import type { Logger } from '../log.js';
 import { DEFAULT_TIME_ZONE } from '../routes/account.js';
@@ -149,18 +149,25 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     return `${deps.publicBaseUrl}/alerts/unsubscribe?token=${encodeURIComponent(token)}`;
   }
 
-  async function sendSavingStopped(
-    accountId: string,
+  /** Ring no longer accepts our access, so nothing is saved until the customer links again. */
+  async function processEndedLink(
+    { accountId, linkedAt }: RingConnection,
     user: User,
-    reason: SavingStoppedReason,
-    dedupeKey: string,
     at: number,
   ): Promise<number> {
     if (!deps.email) return 0;
+    if (!(await deps.stores.alerts.getPrefs(user.id)).savingStopped) return 0;
+    // The plan cannot be read any more, so what counts is what Ring said last.
+    const billing = await deps.stores.billing.get(accountId);
+    const paid = billing?.coverage.some(
+      ({ expiresAt, deviceIds, locationIds }) =>
+        expiresAt > billing.updatedAt && deviceIds.length + locationIds.length > 0,
+    );
+    if (!paid) return 0;
+    const dedupeKey = `ring_link_ended:${linkedAt}`;
     if (await deps.stores.alerts.hasDelivered(accountId, 'saving_stopped', dedupeKey)) return 0;
-    const rendered = renderSavingStoppedEmail({
-      reason,
-      openUrl: `${deps.publicBaseUrl}/ring/linked`,
+
+    const rendered = renderRingLinkEndedEmail({
       emailsUrl: `${deps.publicBaseUrl}/settings/emails`,
       stopUrl: stopUrlFor(user.id, 'saving_stopped'),
       companyName: deps.companyName,
@@ -179,27 +186,9 @@ export function createAlertEngine(deps: AlertEngineDeps) {
       kind: 'saving_stopped',
       dedupeKey,
       sentAt: at,
-      data: { reason },
+      data: { reason: 'ring_link_ended' },
     });
     return 1;
-  }
-
-  /** Ring no longer accepts our access, so nothing is saved until the customer links again. */
-  async function processEndedLink(
-    connection: RingConnection,
-    user: User,
-    at: number,
-  ): Promise<number> {
-    const { accountId, linkedAt } = connection;
-    if (!(await deps.stores.alerts.getPrefs(user.id)).savingStopped) return 0;
-    // The plan cannot be read any more, so what counts is what Ring said last.
-    const billing = await deps.stores.billing.get(accountId);
-    const paid = billing?.coverage.some(
-      ({ expiresAt, deviceIds, locationIds }) =>
-        expiresAt > billing.updatedAt && deviceIds.length + locationIds.length > 0,
-    );
-    if (!paid) return 0;
-    return sendSavingStopped(accountId, user, 'ring_link_ended', `ring_link_ended:${linkedAt}`, at);
   }
 
   async function processAccount(
@@ -221,7 +210,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
 
     // 1. Immediate "Saving stopped" alert (Google Drive disconnected or storage full).
     if (hasActivePlan && prefs.savingStopped) {
-      let stoppedReason: { reason: SavingStoppedReason; dedupeKey: string } | undefined;
+      let stoppedReason: { reason: 'drive_disconnected' | 'storage_full'; dedupeKey: string } | undefined;
       if (deps.drive) {
         const driveRecord = await deps.stores.drive.get(accountId);
         if (driveRecord?.status === 'needs_reconnect') {
@@ -243,9 +232,34 @@ export function createAlertEngine(deps: AlertEngineDeps) {
         }
       }
 
-      if (stoppedReason) {
-        const { reason, dedupeKey } = stoppedReason;
-        sent += await sendSavingStopped(accountId, user, reason, dedupeKey, at);
+      if (
+        stoppedReason &&
+        !(await deps.stores.alerts.hasDelivered(accountId, 'saving_stopped', stoppedReason.dedupeKey))
+      ) {
+        const rendered = renderSavingStoppedEmail({
+          reason: stoppedReason.reason,
+          openUrl: `${deps.publicBaseUrl}/ring/linked`,
+          emailsUrl,
+          stopUrl: stopUrlFor(user.id, 'saving_stopped'),
+          companyName: deps.companyName,
+          postalAddress: deps.postalAddress,
+          pc: deps.pc,
+        });
+        await deps.email.send({
+          to: user.email,
+          subject: rendered.subject,
+          html: rendered.html,
+          text: rendered.text,
+          headers: rendered.headers,
+        });
+        await deps.stores.alerts.recordDelivery({
+          accountId,
+          kind: 'saving_stopped',
+          dedupeKey: stoppedReason.dedupeKey,
+          sentAt: at,
+          data: { reason: stoppedReason.reason },
+        });
+        sent += 1;
       }
     }
 

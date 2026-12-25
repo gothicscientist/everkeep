@@ -99,10 +99,10 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect((await ctx.alerts.runDue()).sent).toBe(0);
     const [email] = mail.sent;
     expect(email!.to).toBe(account.email);
-    expect(email!.subject).toBe('Everkeep: Link Ring again to keep saving clips');
+    expect(email!.subject).toBe('Everkeep: Ring is signed out, saving has stopped');
     for (const body of [email!.html, email!.text]) {
-      expect(body).toContain('Open Everkeep from the Ring app to link it again.');
-      expect(body).toContain('Do not remove Everkeep in Ring.');
+      expect(body).toContain('Open the Ring app.');
+      expect(body).toContain('Tap Finish linking.');
       expect(body).not.toContain('/ring/link');
     }
 
