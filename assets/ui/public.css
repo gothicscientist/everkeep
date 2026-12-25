@@ -42,6 +42,7 @@
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .contact { display: grid; align-content: start; gap: 8px; padding: 20px; border-radius: 16px; background: var(--card); box-shadow: var(--lift); }
 .contact p { color: var(--ink-2); }
+.contact a { display: inline-flex; align-items: center; min-height: 44px; }
 
 .faq { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .faq details { border-radius: 16px; background: var(--card); box-shadow: var(--lift); }

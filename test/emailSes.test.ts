@@ -322,12 +322,22 @@ describe('offline email with cameras from an earlier email', () => {
       "Garage, since 1:40 PM. Front Door is still offline. New clips can't be saved until they reconnect.",
     );
     expect(one.text).not.toContain('dropped together');
+    const oneBody = one.html.slice(one.html.indexOf('<table'));
+    expect(oneBody.split('Garage').length - 1).toBe(1);
+    expect(oneBody.split('Since 1:40 PM').length - 1).toBe(1);
+    expect(oneBody.split('Front Door').length - 1).toBe(1);
+    expect(oneBody.split('Still offline').length - 1).toBe(1);
     const four = render(['Garage', 'Backyard'], ['Front Door', 'Driveway']);
     expect(four.subject).toBe('4 cameras are offline');
     expect(four.text).toContain(
       'Garage and Backyard, since 1:40 PM. Front Door and Driveway are still offline.',
     );
     expect(four.text).not.toContain('dropped together');
+    const fourBody = four.html.slice(four.html.indexOf('<table'));
+    for (const camera of ['Garage', 'Backyard', 'Front Door', 'Driveway']) {
+      expect(fourBody.split(camera).length - 1).toBe(1);
+    }
+    expect(fourBody.split('Still offline').length - 1).toBe(2);
   });
 
   it('stays as it was without one', () => {
