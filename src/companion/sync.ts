@@ -11,6 +11,8 @@ import { mkdir, open, rename, rm } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout as wait } from 'node:timers/promises';
+import { FolderError, folderError } from './folder.js';
 import {
   type ClipDone,
   type ClipJob,
@@ -41,6 +43,14 @@ export class NotPairedError extends Error {
   }
 }
 
+/** Nobody typed the pairing code in time. */
+export class CodeExpiredError extends Error {
+  constructor() {
+    super('The code expired. Start pairing again.');
+    this.name = 'CodeExpiredError';
+  }
+}
+
 export function serverUrl(value: string): string {
   const url = new URL(value);
   const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
@@ -62,7 +72,16 @@ export function safeSegment(value: string): string {
   return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(cleaned) ? `_${cleaned}` : cleaned;
 }
 
-function post(url: string, body: unknown, fetcher: typeof fetch, token?: string) {
+/** Ends a request after `ms`, or as soon as the program stops. */
+const limit = (ms: number, stop?: AbortSignal) =>
+  stop ? AbortSignal.any([stop, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
+
+function post(
+  url: string,
+  body: unknown,
+  fetcher: typeof fetch,
+  { token, signal }: { token?: string; signal?: AbortSignal },
+) {
   return fetcher(url, {
     method: 'POST',
     headers: {
@@ -70,7 +89,7 @@ function post(url: string, body: unknown, fetcher: typeof fetch, token?: string)
       ...(token && { Authorization: `Bearer ${token}` }),
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+    signal: limit(CALL_TIMEOUT_MS, signal),
   });
 }
 
@@ -81,12 +100,16 @@ export async function pair(options: {
   show: (start: PairStart) => void;
   fetch?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
+  signal?: AbortSignal;
 }): Promise<string> {
+  const { signal } = options;
   const fetcher = options.fetch ?? fetch;
-  const sleep = options.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms)));
+  const sleep = options.sleep ?? ((ms: number) => wait(ms, undefined, { signal }));
   const server = serverUrl(options.server);
 
-  const started = await post(`${server}/api/companion/pair/start`, { name: options.name }, fetcher);
+  const started = await post(`${server}/api/companion/pair/start`, { name: options.name }, fetcher, {
+    signal,
+  });
   if (!started.ok) throw new Error(`Everkeep refused to start pairing (${started.status})`);
   const start = (await started.json()) as PairStart;
   options.show(start);
@@ -94,15 +117,22 @@ export async function pair(options: {
   const deadline = Date.now() + start.expiresInSeconds * 1000;
   while (Date.now() < deadline) {
     await sleep(3000);
-    const response = await post(
-      `${server}/api/companion/pair/poll`,
-      { secret: start.secret },
-      fetcher,
-    );
+    let response: Response;
+    try {
+      response = await post(
+        `${server}/api/companion/pair/poll`,
+        { secret: start.secret },
+        fetcher,
+        { signal },
+      );
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      continue; // the code is still good when the connection is back
+    }
     if (response.status === 200) return ((await response.json()) as { token: string }).token;
     if (response.status === 404) break;
   }
-  throw new Error('The code expired. Start pairing again.');
+  throw new CodeExpiredError();
 }
 
 async function hashFile(path: string): Promise<string | undefined> {
@@ -116,8 +146,21 @@ async function hashFile(path: string): Promise<string | undefined> {
   return digest.digest('hex');
 }
 
+/** Virus scanners and indexers on Windows hold a new file for a moment. */
+async function move(from: string, to: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await rename(from, to);
+    } catch (error) {
+      const held = ['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code!);
+      if (process.platform !== 'win32' || !held || attempt === 6) throw error;
+      await wait(100 * attempt);
+    }
+  }
+}
+
 /** Writes the body to `path`, and reports what arrived. */
-async function receive(response: Response, path: string) {
+async function receive(response: Response, path: string, signal?: AbortSignal) {
   const digest = createHash('sha256');
   let bytes = 0;
   let head = Buffer.alloc(0);
@@ -129,7 +172,7 @@ async function receive(response: Response, path: string) {
       done(null, chunk);
     },
   });
-  await pipeline(Readable.fromWeb(response.body!), measure, createWriteStream(path));
+  await pipeline(Readable.fromWeb(response.body!), measure, createWriteStream(path), { signal });
   const file = await open(path, 'r+');
   try {
     await file.sync(); // on disk before we tell the server it is saved
@@ -148,22 +191,31 @@ export interface SyncOptions {
   saveState: (state: State) => Promise<void>;
   log?: (message: string) => void;
   fetch?: typeof fetch;
+  /** Stops at once, also in the middle of a download. */
+  signal?: AbortSignal;
+  /** Asked before each recording. Throws when the folder cannot take one. */
+  checkFolder?: () => Promise<void>;
+  /** The server answered. */
+  onContact?: () => void;
+  onSaved?: () => void;
 }
 
 /** Copies everything the server is offering now. Returns how many recordings were saved. */
 export async function syncOnce(options: SyncOptions): Promise<number> {
+  const { token, signal } = options;
   const fetcher = options.fetch ?? fetch;
   const log = options.log ?? (() => {});
   const server = serverUrl(options.server);
-  const authorization = { Authorization: `Bearer ${options.token}` };
+  const authorization = { Authorization: `Bearer ${token}` };
 
   const listed = await fetcher(`${server}/api/companion/jobs`, {
     headers: authorization,
-    signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+    signal: limit(CALL_TIMEOUT_MS, signal),
   });
   if (listed.status === 401) throw new NotPairedError();
   if (!listed.ok) throw new Error(`Everkeep did not answer (${listed.status})`);
   const { jobs } = (await listed.json()) as JobList;
+  options.onContact?.();
 
   /** Where to put a new file without overwriting anything that is not ours. */
   async function target(names: string[], sha256: string, previous: SavedFile[]) {
@@ -192,7 +244,7 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
       for (const file of job.files) {
         const response = await fetcher(
           `${clip}/parts/${file.part}?version=${encodeURIComponent(job.version)}`,
-          { headers: authorization, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) },
+          { headers: authorization, signal: limit(DOWNLOAD_TIMEOUT_MS, signal) },
         );
         if (response.status === 401) throw new NotPairedError();
         if (!response.ok) {
@@ -210,10 +262,13 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
         await mkdir(dirname(temporary), { recursive: true });
         const entry = { temporary, names, bytes: 0, sha256: '' };
         received.push(entry);
-        const { bytes, sha256, isMp4 } = await receive(response, temporary);
+        const { bytes, sha256, isMp4 } = await receive(response, temporary, options.signal);
         // Never count something we cannot read as a backup.
         if (!isMp4) {
-          await post(`${clip}/unreadable`, { version: job.version }, fetcher, options.token);
+          await post(`${clip}/unreadable`, { version: job.version }, fetcher, {
+            token,
+            signal,
+          });
           return false;
         }
         Object.assign(entry, { bytes, sha256 });
@@ -223,7 +278,7 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
       const saved: SavedFile[] = [];
       for (const { temporary, names, sha256 } of received) {
         const path = await target(names, sha256, previous);
-        await rename(temporary, join(options.folder, ...path));
+        await move(temporary, join(options.folder, ...path));
         saved.push({ path, sha256 });
       }
       // Only now remove what Ring's revision replaced, and only if still as we wrote it.
@@ -240,7 +295,7 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
         files: received.map(({ bytes, sha256 }) => ({ bytes, sha256 })),
         partial,
       };
-      const reported = await post(`${clip}/done`, done, fetcher, options.token);
+      const reported = await post(`${clip}/done`, done, fetcher, { token, signal });
       if (reported.status === 401) throw new NotPairedError();
       if (!reported.ok) return false;
       for (const file of saved) log(`Saved ${file.path.join('/')}`);
@@ -253,13 +308,17 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
   let count = 0;
   for (const job of jobs) {
     try {
-      if (await copy(job)) count += 1;
+      await options.checkFolder?.();
+      if (!(await copy(job))) continue;
+      count += 1;
+      options.onSaved?.();
     } catch (error) {
       // A full or unwritable disk fails every clip: stop and say so.
-      const code = (error as NodeJS.ErrnoException).code;
-      if (error instanceof NotPairedError || ['ENOSPC', 'EACCES', 'EPERM', 'EROFS'].includes(code!)) {
+      if (signal?.aborted || error instanceof NotPairedError || error instanceof FolderError) {
         throw error;
       }
+      const problem = folderError(error);
+      if (problem) throw problem;
       log('A download was interrupted. It will be tried again.');
     }
   }
