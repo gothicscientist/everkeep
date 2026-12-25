@@ -19,7 +19,7 @@
 | 7 | **Business identity** | [US tax number (EIN)](https://www.irs.gov/businesses/small-businesses-self-employed/get-an-employer-identification-number), if a company needs one | Confirm a US legal entity and US bank account (a sole US individual can use their full legal name). | Yes or no, and the legal name. No bank or tax numbers. |
 | 8 | **Name and domain** | [US trademark search](https://tmsearch.uspto.gov/), [Route 53 domains](https://console.aws.amazon.com/route53/) | Search `Everkeep`. Register a domain without "Ring" or "Amazon" (needs item 10 if bought in Route 53). | The domain. |
 | 9 | **Email addresses** | Your domain or email provider | Create `support@<domain>`, `privacy@<domain>`, `abuse@<domain>`, forwarding to you. | "Working". |
-| 10 | **AWS account** | [Create account](https://signin.aws.amazon.com/signup?request_type=register), [budgets](https://console.aws.amazon.com/billing/home#/budgets) | Use the business name, turn on two-step sign-in, set a 40 USD monthly budget alert. | The 12-digit account ID. Core Engineer then supplies the limited deploy access to create. |
+| 10 | **AWS account** | [Create account](https://signin.aws.amazon.com/signup?request_type=register), [budgets](https://console.aws.amazon.com/billing/home#/budgets) | Use the business name, turn on two-step sign-in, set a 40 USD monthly budget alert. | The 12-digit account ID. Then follow [First setup](../deploy/README.md#first-setup) (needs item 8). |
 | 11 | **GitHub** | [Branch settings](https://github.com/gothicscientist/everkeep/settings/branches) | Keep the repository private. Add a rule for `main`: require a pull request (may need a paid plan). | "Done". |
 | 12 | **Where you live** | No link | | The country. |
 | 13a | **Google project** | [New project](https://console.cloud.google.com/projectcreate) | Project name `Everkeep`. | The project ID. |
@@ -69,7 +69,7 @@ Marketing accounts (analytics, waitlist email, ads, social) are listed in the Gr
 |---|---|---|
 | Ring Appstore knowledge (MCP) | Working | Documentation checks |
 | GitHub (MCP) | Working | Pull requests |
-| AWS deploy access | **Needed** (item 10) | Infrastructure and deploys |
+| AWS server | **Needed** (item 10, then [`deploy/README.md`](../deploy/README.md)) | Hosting. No AWS keys are shared: the server has its own role |
 | Ring app credentials | **Needed** (items 4 and 5) | Linking, webhooks, API calls |
 | Google OAuth client | **Needed** (item 13) | Drive backup |
 | DNS access for the domain | **Needed** (item 8) | TLS certificate and email records |

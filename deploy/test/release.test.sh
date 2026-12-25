@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Plays releases on a throwaway machine, with a stand-in for AWS. Run as root, in CI only:
+# it writes to /etc/everkeep and /srv/everkeep.
+set -euo pipefail
+[ "${CI:-}" = true ] || { echo "Only for CI" >&2; exit 1; }
+cd "$(dirname "$0")/.."
+
+fake=$(mktemp -d)
+settings=$fake/settings
+cat >"$fake/aws" <<AWS
+#!/bin/sh
+cat "$settings"
+AWS
+chmod +x "$fake/aws"
+export PATH="$fake:$PATH" COMPOSE_FILE=compose.yaml:test/compose.yaml
+
+mkdir -p /etc/everkeep
+install -d -m 700 -o 1000 -g 1000 /srv/everkeep
+cat >/etc/everkeep/server.env <<'ENV'
+AWS_REGION=us-east-1
+PUBLIC_BASE_URL=https://localhost
+SETTINGS_PARAMETER=/everkeep/settings
+ENV
+
+check() { echo "--- $*"; }
+page() { curl --silent --insecure --max-time 40 --output /dev/null --write-out '%{http_code}' "https://localhost$1"; }
+expect() { [ "$1" = "$2" ] || { echo "Expected $2, got $1" >&2; docker compose logs; exit 1; }; }
+
+check "Starts before the Ring keys exist"
+echo "APP_STAGE=staging" >"$settings"
+./release.sh
+for _ in $(seq 20); do page /healthz >/dev/null && break || sleep 1; done # the first certificate
+expect "$(page /healthz)" 200
+expect "$(page /readyz)" 503
+
+check "Starts with all settings"
+session=$(openssl rand -hex 32)
+cat >"$settings" <<ENV
+APP_STAGE=staging
+RING_CLIENT_ID=client
+RING_CLIENT_SECRET='with \$dollar and # sign'
+RING_HMAC_KEY=$(openssl rand -hex 32)
+SESSION_SECRET=$session
+TOKEN_ENCRYPTION_KEY=$(openssl rand -base64 32)
+ENV
+./release.sh
+expect "$(page /readyz)" 200
+expect "$(docker compose exec -T app printenv RING_CLIENT_SECRET)" 'with $dollar and # sign'
+expect "$(docker compose exec -T app id -u)" 1000
+
+check "Backs up before a release, and the backup restores"
+./release.sh
+backup=$(cd /srv/everkeep/backups && ls everkeep-*.db.enc | tail -1)
+db() { docker compose run --rm --no-deps -T app node dist/ops/db.js "$@"; }
+db verify "/data/backups/$backup"
+if db restore "/data/backups/$backup" --replace; then echo "Restored under a running server" >&2; exit 1; fi
+
+check "Stops cleanly"
+docker compose stop app
+expect "$(docker inspect --format '{{.State.ExitCode}}' everkeep-app-1)" 0
+docker compose logs --no-log-prefix app | grep '"message":"stopped","finished":true'
+db restore "/data/backups/$backup" --replace
+docker compose up -d --wait
+expect "$(page /readyz)" 200
+
+check "Goes back when a release does not start"
+cp "$settings" "$fake/good"
+sed -i '/SESSION_SECRET/d' "$settings"
+if ./release.sh; then echo "A broken release passed" >&2; exit 1; fi
+expect "$(page /readyz)" 200
+expect "$(docker compose exec -T app printenv SESSION_SECRET)" "$session"
+
+check "Keeps secrets and addresses out of the logs"
+page "/nowhere?code=private-code" >/dev/null
+docker compose stop app
+page "/nowhere?code=private-code" >/dev/null || true
+if docker compose logs | grep -e private-code -e "$session"; then exit 1; fi
+echo "All release checks passed"

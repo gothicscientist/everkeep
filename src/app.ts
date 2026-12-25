@@ -9,11 +9,13 @@ export interface AppDeps {
   logger: Logger;
   /** Proxies in front of the server, so `req.ip` is the client and not the proxy. */
   trustedProxies?: number;
+  /** Why the server cannot take customers right now, if it cannot. */
+  notReady?: () => string | undefined;
   /** Feature routers. Each one declares its own body parser. */
   routers?: Router[];
 }
 
-export function createApp({ logger, trustedProxies = 0, routers = [] }: AppDeps): Express {
+export function createApp({ logger, trustedProxies = 0, notReady, routers = [] }: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', trustedProxies);
@@ -28,8 +30,16 @@ export function createApp({ logger, trustedProxies = 0, routers = [] }: AppDeps)
     next();
   });
 
+  // The process is alive. Restart it when this fails.
   app.get('/healthz', (_req, res) => {
     res.json({ status: 'ok' });
+  });
+
+  // Customers can be served. A release is good once this answers 200.
+  app.get('/readyz', (_req, res) => {
+    const reason = notReady?.();
+    if (reason) res.status(503).json({ status: 'not_ready', reason });
+    else res.json({ status: 'ready' });
   });
 
   app.use(assetsRouter());

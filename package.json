@@ -4,12 +4,14 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.16"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "companion": "node dist/companion/main.js",
+    "db": "node --env-file-if-exists=.env dist/ops/db.js",
+    "smoke:ring": "node --env-file-if-exists=.env dist/ops/smokeRing.js",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",

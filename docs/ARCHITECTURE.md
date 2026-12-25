@@ -138,15 +138,15 @@ flowchart LR
 | Layer | Choice | Why |
 |---|---|---|
 | Server | Node.js 22 or later + TypeScript + Express, one codebase, Docker on one EC2 `t4g.small` with an Elastic IP and Caddy for TLS | Ring's Watchtower sample is Express and MIT-0. Fixed IP for Ring support. |
-| Database | SQLite (built into Node) in one file, on an encrypted disk with daily snapshots | No extra service, cost or credentials, and every write is tested locally. The code reaches it through a small interface, so DynamoDB can replace it if we ever need a second server. |
+| Database | SQLite (built into Node) in one file, on an encrypted disk, with an encrypted copy in S3 every 6 hours, kept at most 13 days | No extra service, cost or credentials, and every write is tested locally. The code reaches it through a small interface, so DynamoDB can replace it if we ever need a second server. |
 | Queue | A table in the same database | A webhook is saved before Ring gets its answer, so no job is lost on restart. Failures are retried. |
-| Secrets and tokens | SSM Parameter Store for app secrets; Ring and Google tokens encrypted with a KMS key before storage; machine IAM role, no stored AWS keys | Preflight TOK-01, AUTH-10. |
+| Secrets and tokens | SSM Parameter Store for app secrets; Ring and Google tokens encrypted (AES-256-GCM) with a key that only KMS can unlock, at startup; machine IAM role, no stored AWS keys | Preflight TOK-01, AUTH-10. |
 | Dashboard | Vite + React + TypeScript, served by the same server | Same origin, so no cross-origin (CORS) risk. |
 | Google Drive backup | Narrow `drive.file` permission, resumable uploads | Ships first. Works from a phone and is the fallback if Ring rejects a companion program. |
 | Companion (PC/NAS) | TypeScript, packaged for Windows and as a Docker image for NAS. Writes normal MP4s | Shares file-naming and evidence-packet code with the server. Packaging and code signing not yet tried. macOS later. |
 | Email | Amazon SES (sign-in codes, lifecycle mail) | Keeps Ring-derived data with one processor. |
 | Marketing site | Static host chosen by Growth (see `GROWTH_PLAN.md`), no Ring data | Separate from the app. |
-| CI/CD | GitHub Actions: lint, types, tests, dependency audit; deploy with short-lived OIDC credentials | No long-lived keys in GitHub. |
+| CI/CD | GitHub Actions: lint, types, tests, dependency audit, a practice release and restore. The server fetches and builds a release itself (`deploy/`) | GitHub holds no AWS access at all. |
 
 **Alternatives considered**
 
@@ -157,7 +157,7 @@ flowchart LR
 | Store video in our cloud | Storage and transfer cost, larger deletion and breach duties. |
 | Go for the companion | Smaller program, but packet and naming code would be written twice. |
 
-**Known trade-off:** one machine is a single point of failure, and we own the backups. Ring retries webhooks for over an hour and dead-letters for 72 h; automatic instance recovery, disk snapshots and an uptime alarm are enough for launch. A restore brings back older Ring tokens, so customers whose token has rotated since would have to link again. Deleted customers must also age out of snapshots: keep them a short, stated time.
+**Known trade-off:** one machine is a single point of failure, and we own the backups. Ring retries webhooks for over an hour and dead-letters for 72 h; automatic instance recovery, database copies in S3 and an uptime alarm are enough for launch. A restore brings back older Ring tokens, so customers whose token has rotated since would have to link again, and customers who deleted their account since that copy, so those deletions must be repeated (`deploy/README.md`). Copies are gone within 14 days, as the privacy page promises, so there are no disk snapshots.
 
 ### 4.1 Cost
 
@@ -165,7 +165,7 @@ flowchart LR
 |---|---|---|
 | EC2 `t4g.small` | about 12.26 | Third-party price trackers; confirm in the AWS calculator |
 | Public IPv4 address | about 3.65 | AWS rate of 0.005 per hour |
-| Disk, snapshots, KMS, SES | about 3 to 8 | Our estimate at beta scale |
+| Disk, backups, KMS, SES, uptime check | about 3 to 8 | Our estimate at beta scale |
 | Windows code signing | about 10 | Microsoft Q&A answer, not checked on the price page |
 | Domain | about 1 to 2 | Growth plan estimate |
 

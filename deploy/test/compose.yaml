@@ -1,0 +1,5 @@
+# For release.test.sh: a test machine has no CloudWatch.
+services:
+  app:
+    logging: !override
+      driver: json-file

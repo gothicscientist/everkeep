@@ -37,6 +37,8 @@ import type { RingEvent } from './webhooks/ringEvent.js';
 export interface ComposeDeps {
   config: Config;
   ring: RingConfig;
+  /** 32 bytes: encrypts the Ring and Google sign-ins. */
+  tokenKey: Buffer;
   billing: BillingConfig;
   drive?: DriveConfig;
   email?: EmailConfig;
@@ -48,12 +50,14 @@ export interface ComposeDeps {
   logger: Logger;
   fetch?: typeof fetch;
   onDeviceEvent?: DeviceEventHandler;
+  /** Why the server cannot take customers right now, if it cannot. */
+  notReady?: () => string | undefined;
   now?: () => number;
 }
 
 export function compose(deps: ComposeDeps) {
   const { config, ring, stores, logger } = deps;
-  const cipher = createTokenCipher(ring.tokenEncryptionKey);
+  const cipher = createTokenCipher(deps.tokenKey);
   const http = createRingHttp({ userAgent: ring.userAgent, fetch: deps.fetch });
   const client = createRingClient({ ...ring, http });
   const connections = createRingConnections({ stores, cipher, client, logger });
@@ -264,7 +268,12 @@ export function compose(deps: ComposeDeps) {
     }
   }
 
-  const app = createApp({ logger, trustedProxies: config.trustedProxies, routers });
+  const app = createApp({
+    logger,
+    trustedProxies: config.trustedProxies,
+    routers,
+    notReady: deps.notReady,
+  });
   return {
     alerts,
     app,

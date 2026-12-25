@@ -1,0 +1,8 @@
+# Only what the image needs, so that no .env file or database can end up in it.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.build.json
+!src
+!assets
