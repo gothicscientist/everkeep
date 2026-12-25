@@ -116,17 +116,16 @@ const contactSheet = (title, sub, badge, badgeCls, entries) => `<div class="shee
   <div class="sheet-5up-row">${entries.map(([label, status, html]) => `<div class="sheet-frame-col"><div class="sheet-frame-lbl"><b>${label}</b><span class="${status.startsWith('Do not') ? 'hold' : ''}">${status}</span></div><div class="sheet-frame-box">${html}</div></div>`).join('')}</div>
 </div>`;
 
-const RECAPTURE = 'Do not submit yet: capture again after PR #24';
 page('listing-sheet', 'Listing set', contactSheet(
   'Appstore listing set, in store order',
   'Frame 1 is also the main image. Frames 2 and 4 are captures of the real app with sample data.',
   'Google Drive only', '',
   [
-    ['1', 'Ready for review', listing['1-plain-mp4']],
-    ['2', RECAPTURE, listing['2-saves-itself']],
+    ['1', 'Ready for review. To check: real Drive file names', listing['1-plain-mp4']],
+    ['2', 'Ready for review', listing['2-saves-itself']],
     ['3', 'Ready for review', listing['3-past-180-days']],
-    ['4', RECAPTURE, listing['4-whole-case']],
-    ['5', 'Ready for review', listing['5-price']],
+    ['4', 'Ready for review', listing['4-whole-case']],
+    ['5', 'Ready for review. To check: price Ring approved', listing['5-price']],
   ],
 ));
 

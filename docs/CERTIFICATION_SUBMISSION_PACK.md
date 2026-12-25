@@ -5,7 +5,7 @@
 - **Hard External Deadline:** Submit for certification **by Feb 15, 2027 latest** (ship earlier to unlock Beta Rollout before the **March 1, 2027** launch)
 - **Active Submission Mode:** **Google Drive only** (`COMPANION_ENABLED=false` per `DEC-005`) until Ring Developer Support confirms the PC/NAS companion program in writing (Question #1 in `docs/CONNECTORS_AND_INFRA.md`).
 - **Bracketed Placeholders:** Fill `[Company legal name]`, `[Postal address]`, `[State, USA]`, `[Year]`, `[domain]`, `[Effective date]` and `[7 to 14 days]` once Founder completes items 7–9 in `docs/CONNECTORS_AND_INFRA.md`.
-- **Code baseline:** Checked against `main` at `bed1033` (includes #22 incidents and #25 email sign-in and alerts) plus the open PR #24 (live Pine v4 screens) at `9cf711b`. `/settings` and the live header exist **only once PR #24 is merged**. Do not submit before that.
+- **Code baseline:** Checked against `main` at `0921a6c`, which includes #22 (incidents), #24 (live Pine v4 screens) and #25 (email sign-in and alerts). Compare again with the deployed app before submitting (section 5).
 
 ---
 
@@ -77,16 +77,16 @@ One set, in this order. All files are in `docs/design-boards/pine-v4-cert-pack/p
 
 | Portal Slot | File | What It Shows | Can It Be Submitted? |
 |---|---|---|---|
-| **Appstore main image** | `1-plain-mp4.png` | "Plain MP4s. Yours to keep." Drawn file list with file names the app really wrote | Yes, after the final review in section 5 |
+| **Appstore main image** | `1-plain-mp4.png` | "Plain MP4s. Yours to keep." Drawn file list with file names the app wrote in the capture run | Yes, once the file names are compared with a real Drive save from the deployed app |
 | **Additional image 1** | `1-plain-mp4.png` | Same file as the main image | Yes, after the final review in section 5 |
-| **Additional image 2** | `2-saves-itself.png` | "Saves itself." Capture of the real Clips page | **Do not submit yet.** Capture again after PR #24 is merged |
+| **Additional image 2** | `2-saves-itself.png` | "Saves itself." Capture of the real Clips page, `main` at `0921a6c` | Yes, after the final review in section 5. Capture again if the page changes |
 | **Additional image 3** | `3-past-180-days.png` | "Keep past 180 days." Drawn picture, no ages and no counts | Yes, after the final review in section 5 |
-| **Additional image 4** | `4-whole-case.png` | "One tap. Whole case." Capture of the real incident page | **Do not submit yet.** Capture again after PR #24 is merged |
-| **Additional image 5** | `5-price.png` | "$2.99 per camera, per month" | Yes, after the final review in section 5 |
+| **Additional image 4** | `4-whole-case.png` | "One tap. Whole case." Capture of the real incident page, `main` at `0921a6c` | Yes, after the final review in section 5. Capture again if the page changes |
+| **Additional image 5** | `5-price.png` | "$2.99 per camera, per month" | Yes, once Ring approves the billing plan at this price |
 | **Video *(optional)*** | 30s Drive-only cut (see `docs/VIDEO_PRODUCTION_GUIDE.md`) | MP4, `1280×720`, ≤ 30s, ≤ 5 MB | Not filmed yet |
 | **Video thumbnail *(optional)*** | `1-plain-mp4.png` | Same file as the main image | Only together with the video |
 
-- **PC and NAS swaps: do not submit.** `swap-1-pc-nas-plain-mp4.png` (for image 1) and `swap-2-pc-nas-saves.png` (for image 2) wait for Ring's written answer to Question #1. Swap 2 also needs a new capture after PR #24.
+- **PC and NAS swaps: do not submit.** `swap-1-pc-nas-plain-mp4.png` (for image 1) and `swap-2-pc-nas-saves.png` (for image 2) wait for Ring's written approval of Question #1. Swap 2 now shows `main` at `0921a6c`.
 - **How to capture again:** `node capture-app.mjs <app checkout>`, then `node build.mjs`, `node render.mjs`, `node check.mjs` in `docs/design-boards/pine-v4-cert-pack/`. `captures/source.json` records which app commits were photographed.
 - **Sample data:** the captures run the real app code with stand-ins for Ring and Google, so the household, cameras and 153 clips are samples.
 - **Ring's watermark:** no frame shows a clip picture today. If the Clips page gets thumbnails before launch, use clips from our own test camera with Ring's watermark left in place. Do not use stock photos.
@@ -160,13 +160,13 @@ Configure both **Staging settings** and **Production settings** tabs under `Conf
 | **Google OAuth Redirect URI** *(Google Cloud)* | `https://staging.[domain]/api/drive/callback` | `https://[domain]/api/drive/callback` | `GET /api/drive/callback` (`src/routes/account.ts`) |
 | **Health Check** *(internal/ops)* | `https://staging.[domain]/healthz` | `https://[domain]/healthz` | `GET /healthz` (`src/app.ts`) |
 
-**Key in-app web routes (`main` + PR #24):**
+**Key in-app web routes (all on `main`):**
 - `GET /clips` — Searchable backup archive, live saving status, offline gaps, and uncovered-camera coverage card (`src/routes/archive.ts`, on `main`)
 - `GET /account/delete`, `POST /api/account/delete`, `GET /account/deleted` — Two-step in-app erasure + explicit Ring `My Apps` cancellation notice (`src/routes/deletion.ts`, on `main`)
 - `GET /incidents`, `POST /api/incidents`, `GET /incidents/:id`, `POST /api/incidents/:id/clips`, `POST /api/incidents/:id/upload`, `GET /incidents/:id/summary.pdf`, `GET /incidents/:id/export.zip`: incident folders, timeline, owner-added MP4s (`"Added by you"`), case bundle and summary PDF (`src/routes/incidents.ts`, on `main`)
 - `GET /auth/sign-in`, `POST /auth/email`, `POST /auth/verify`, `GET` and `POST /auth/magic`, `POST /auth/sign-out`: email sign-in for customers who already linked Ring (`src/routes/auth.ts`, on `main`)
 - `GET /settings/emails`, `POST /api/alerts/preferences`, `GET` and `POST /alerts/unsubscribe`: email alert choices and one-click unsubscribe (`src/routes/alerts.ts`, on `main`)
-- `GET /settings`: plan, destinations, cameras, delete-account link (`src/routes/ui.ts`, PR #24)
+- `GET /settings`: plan, destinations, cameras, delete-account link (`src/routes/ui.ts`, on `main`)
 - **Not served by the app:** `/privacy`, `/terms`, `/delete-data` and `/support` are static pages in `docs/public-pages/site/` that still need hosting.
 - `POST /api/companion/*` — Disabled (`404` / not mounted) whenever `COMPANION_ENABLED !== 'true'` (`src/config.ts`, `DEC-005`)
 
@@ -309,13 +309,13 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
 
 Complete every row before clicking **Start review process** in the Ring Developer Portal:
 
-- [ ] **Code Merged:** PR #24 is merged into `main` and deployed (#22 and #25 are already on `main`).
+- [ ] **Code Deployed:** `main` at `0921a6c` or later is deployed (#22, #24 and #25 are merged).
 - [ ] **Screenshots Match The Product:** Compare every frame with the deployed app, side by side:
-  - [ ] **Main image and frame 1:** folder and file names match what the app writes to Google Drive (`Everkeep/<Camera>/<date>/<time> Motion.mp4`), and the date is not in the future on submission day.
-  - [ ] **Frame 2:** captured again from the final Clips page, with thumbnails only if they ship. Clip count and dates are possible for a new customer.
+  - [ ] **Main image and frame 1:** folder and file names match what the app writes to Google Drive (`Everkeep/<Camera>/<date>/<time> Motion.mp4`), and the date is not in the future on submission day. **Not checked yet:** needs one real save from the deployed app.
+  - [ ] **Frame 2:** matches the deployed Clips page (last captured from `0921a6c`). Capture again if thumbnails ship. Clip count and dates are possible for a new customer.
   - [ ] **Frame 3:** no clip ages, no counts and nothing that suggests a customer already has clips past 180 days.
-  - [ ] **Frame 4:** captured again from the final incident page. The clips, cameras and downloads in the side card match that page, and the button reads "Download case bundle (ZIP)".
-  - [ ] **Frame 5:** price matches the approved billing plan.
+  - [ ] **Frame 4:** matches the deployed incident page (last captured from `0921a6c`). The clips, cameras and downloads in the side card match that page, and the button reads "Download case bundle (ZIP)".
+  - [ ] **Frame 5:** price matches the approved billing plan. **Not checked yet:** needs the plan approved by Ring.
   - [ ] **PC and NAS swaps:** not uploaded, unless Ring approved Question #1 in writing. Then check them the same way.
   - [ ] **Any clip picture:** comes from our own test camera and still has Ring's watermark.
 - [ ] **Email Sign-In Works For Real:** Amazon SES is out of its sandbox, and a test account received a code and signed in. If not, remove the "Coming back later" paragraph from Reviewer Field 1.
