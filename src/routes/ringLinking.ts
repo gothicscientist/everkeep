@@ -165,7 +165,7 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
 <input type="hidden" name="time" value="${escapeHtml(time)}">
 <div class="act"><button class="btn" type="submit"><span>Finish linking</span></button></div>
 </form>
-<p class="sub">By linking, you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>`,
+<p class="sub link-consent">By linking, you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>`,
     );
   });
 

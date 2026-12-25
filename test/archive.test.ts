@@ -50,7 +50,7 @@ async function shown(context: Context, params: Record<string, string> = {}) {
   const { text } = await get(context, '/clips').query(params).expect(200);
   return [...text.matchAll(/<li class="clip-row"[^>]*>(.*?)<\/li>/g)].map((match) =>
     match[1]!
-      .replace(/<details class="clip-more">.*?<\/details>/g, '')
+      .replace(/<details class="clip-more"[^>]*>.*?<\/details>/g, '')
       .replace(/<span class="(tick|sr-only)[^>]*>[^<]*<\/span>/g, '')
       .replace(/<\/p>/g, ' | ')
       .replace(/<[^>]+>/g, '')

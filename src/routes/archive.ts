@@ -351,7 +351,7 @@ ${active}
         : '';
     const items = `${parts}${inside.join('')}${incidentItems}`;
     if (!items) return '';
-    return `<details class="clip-more"><summary aria-label="More options for ${escapeHtml(what)}"><span aria-hidden="true">⋯</span></summary><div class="clip-menu">${items}</div></details>`;
+    return `<details class="clip-more" name="clip-actions"><summary aria-label="More options for ${escapeHtml(what)}"><span aria-hidden="true">⋯</span></summary><div class="clip-menu">${items}</div></details>`;
   }
 
   function line(
@@ -724,6 +724,8 @@ ${active}
       return;
     }
 
+    // Keep Origin on incident form posts without sending clip searches to Drive.
+    res.set('Referrer-Policy', 'same-origin');
     send(
       res,
       200,

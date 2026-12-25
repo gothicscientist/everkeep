@@ -636,8 +636,9 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
             });
           }
 
-          // 11% is at least 24 px on the smallest phones. The style sheet has a class for each 1%.
-          const { blocks, rows } = layoutLane(items, { min: 11, step: 1 });
+          // Reserve the tap width before grouping, so adjoining links never overlap.
+          // At 320 px the lane is 244 px wide, and 19% gives each link at least 46 px.
+          const { blocks, rows } = layoutLane(items, { min: 19, step: 1 });
           const segs = blocks.map(({ status, left, width, row, open, items: held }) => {
             const look = LANE_LOOK[status];
             const cls = open ? `${look.cls} open` : look.cls;

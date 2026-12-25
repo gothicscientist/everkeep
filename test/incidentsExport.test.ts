@@ -158,7 +158,7 @@ describe('incident timeline lanes', () => {
         const from = random();
         return clip(statuses[Math.floor(random() * 5)]!, from, from + random() * 0.2);
       });
-      for (const size of [{ min: 11, step: 1 }, { min: 1.5, step: 0.25 }]) {
+      for (const size of [{ min: 19, step: 1 }, { min: 1.5, step: 0.25 }]) {
         const { blocks, rows } = layoutLane(items, size);
         expect(blocks.flatMap((b) => b.items).sort()).toEqual(items.map((i) => i.item).sort());
         expect(rows).toBeLessThanOrEqual(5);
@@ -200,7 +200,7 @@ describe('incident timeline lanes', () => {
     const track = page.split('class="lane-track')[1]!.split('</div>')[0]!;
     expect(track).toMatch(/^ rows-2"/);
     expect(track).toMatch(/lane-seg l-0 w-\d+" [^>]*title="28 clips, 10:00 AM to 2:30 PM. Saved"[^>]*><b>28<\/b>/);
-    expect(track).toMatch(/lane-seg unsaved l-\d+ w-11 r-1"/);
+    expect(track).toMatch(/lane-seg unsaved l-\d+ w-19 r-1"/);
   });
 });
 

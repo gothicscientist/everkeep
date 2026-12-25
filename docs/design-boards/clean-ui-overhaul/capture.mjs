@@ -36,7 +36,25 @@ const { createServer: createVite } = await import(
   pathToFileURL(join(app, 'node_modules/vite/dist/node/index.js'))
 );
 const request = require('supertest');
+// Bind the fixture's public URL to the actual listening origin. Only the test
+// cookie is supplied by this harness. Leave browser origin and referrer intact.
+let current, posted;
+const server = createServer((req, res) => {
+  req.headers.cookie = current.cookie;
+  if (req.method === 'POST') {
+    res.on('finish', () => { posted = { origin: req.headers.origin, status: res.statusCode }; });
+  }
+  current.ctx.app(req, res);
+});
+await new Promise((done) => server.listen(0, '127.0.0.1', done));
+const local = `http://127.0.0.1:${server.address().port}`;
 const vite = await createVite({
+  plugins: [{
+    name: 'capture-origin',
+    transform(code, id) {
+      if (id.endsWith('/test/helpers/setup.ts')) return code.replace('https://everkeep.test', local);
+    },
+  }],
   root: app,
   configFile: false,
   logLevel: 'error',
@@ -185,6 +203,16 @@ const scenes = {
     const house = await withIncident();
     return { ...house, path: house.incidentPath };
   },
+  '12-last-menu': async () => ({ ...(await withIncident()), path: '/clips' }),
+  '13-offline': async () => ({
+    ...(await connected({ cameras: CAMERAS.slice(0, 2).map(c => ({ ...c, offline: true })) })),
+    path: '/ring/linked',
+  }),
+  '14-utc': async () => {
+    const house = await connected();
+    await house.post('/api/settings/timezone', { timeZone: 'UTC' }).expect(303);
+    return { ...house, path: '/settings' };
+  },
   '11-activity': async () => ({ ...(await populatedHome()), path: '/activity' }),
 };
 
@@ -259,12 +287,37 @@ const measure = (width) => `(async () => {
   }
   for (const el of document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, summary')) {
     if (!el.checkVisibility({ visibilityProperty: true }) || el.matches('.skip') || el.closest('[inert]')) continue;
-    if (getComputedStyle(el).display === 'inline') continue;
     const { height, width: w } = el.getBoundingClientRect();
-    if (w && height < 43.9) faults.push('"' + (el.innerText || el.name || el.getAttribute('aria-label') || '').trim().slice(0, 40) + '" height ' + Math.round(height) + 'px');
+    if (w < 44 || height < 44) faults.push('"' + (el.innerText || el.name || el.getAttribute('aria-label') || '').trim().slice(0, 40) + '" size ' + Math.round(w) + 'x' + Math.round(height) + 'px');
   }
   return { faults: [...new Set(faults)], scrollHeight, visibleWords };
 })()`;
+
+async function tap(part, size) {
+  const point = await evaluate(`(() => {
+    const el = [...document.querySelectorAll('.clip-more')].at(-1).querySelector('${part}');
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+    const bottom = document.querySelector('.tabs').getBoundingClientRect().top || innerHeight;
+    return { x, y, clear: rect.top >= 0 && rect.bottom <= bottom && el.contains(document.elementFromPoint(x, y)) };
+  })()`);
+  if (!point?.clear) {
+    problems.push(size + ' obscured ' + part);
+    return;
+  }
+  const { x, y } = point;
+  if (size === 'mobile') {
+    await call('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } else {
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    }
+  }
+  await sleep(450);
+}
 
 const SIZES = {
   mobile: { width: 390, height: 844 },
@@ -276,13 +329,9 @@ const metrics = {};
 try {
   for (const [name, prepare] of Object.entries(scenes)) {
     if (wanted.length && !wanted.some((part) => name.includes(part))) continue;
-    const { ctx, cookie, path } = await prepare();
-    const server = createServer((req, res) => {
-      req.headers.cookie = cookie;
-      ctx.app(req, res);
-    });
-    await new Promise((done) => server.listen(0, '127.0.0.1', done));
     for (const [size, { width, height }] of Object.entries(SIZES)) {
+      current = await prepare();
+      const { path, ctx, incidentPath } = current;
       await call('Emulation.setDeviceMetricsOverride', {
         width,
         height,
@@ -294,13 +343,43 @@ try {
       });
       await call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}${path}` });
       await sleep(450);
+      if (name === '14-utc') {
+        const zone = await evaluate(`(() => {
+          const select = document.querySelector('select[name=timeZone]');
+          select.closest('details').open = true;
+          select.scrollIntoView({block:'center'});
+          return select.value;
+        })()`);
+        if (zone !== 'UTC') problems.push(size + ' reopened ' + zone);
+      }
+      if (name === '12-last-menu') {
+        await evaluate('window.scrollTo(0, document.documentElement.scrollHeight)');
+        await sleep(150);
+        await tap('summary', size);
+      }
       const res = await evaluate(measure(width));
       metrics[`${name}-${size}`] = { words: res.visibleWords, height: res.scrollHeight };
       for (const fault of res.faults) problems.push(`${name}-${size}: ${fault}`);
       const { data } = await call('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(out, `${name}-${size}.png`), data, 'base64');
+      if (name === '12-last-menu') {
+        const id = incidentPath.split('/').pop();
+        const clip = await evaluate("document.querySelector('[data-clip]:last-child .clip-more[open] input').value");
+        posted = undefined;
+        await tap('button', size);
+        const report = { ...posted };
+        await call('Page.reload', { ignoreCache: true });
+        await sleep(450);
+        const count = await evaluate("document.querySelectorAll('.inc-row form[action$=\"/remove\"]').length");
+        const saved = await ctx.stores.incidents.listClips(id);
+        log(size, report, count, 'after reload');
+        if (report.origin !== local || report.status !== 303 || count !== 4 ||
+            saved.length !== 4 || !saved.some(c => c.id === clip)) problems.push(size + ' addition failed');
+        const result = await call('Page.captureScreenshot', { format: 'png' });
+        writeFileSync(join(out, '15-reload-' + size + '.png'), result.data, 'base64');
+      }
     }
-    server.close();
+
     log(
       `captured ${name} (mobile: ${metrics[`${name}-mobile`].words}w / ${metrics[`${name}-mobile`].height}px, desktop: ${metrics[`${name}-desktop`].words}w / ${metrics[`${name}-desktop`].height}px)`,
     );
@@ -308,6 +387,7 @@ try {
   writeFileSync(join(out, 'metrics.json'), JSON.stringify(metrics, null, 2));
   for (const problem of problems) log(`PROBLEM: ${problem}`);
 } finally {
+  server.close();
   chrome.kill();
   await vite.close();
 }

@@ -591,6 +591,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 }
 
 /* Touch targets for standalone action links */
+.link-consent { font-size: 13px; text-wrap: balance; }
+.link-consent a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+.rows > li > a:not(.btn) { min-width: 44px; justify-content: center; }
 .rows > li > a:not(.btn), .spread > a:not(.btn), .row > a:not(.btn), .inc-card-title {
   display: inline-flex; align-items: center; min-height: 44px;
 }
@@ -630,9 +633,11 @@ a.clip-main:hover .clip-title { color: #137347; }
 .clip-more > summary:hover, .clip-more[open] > summary { background: var(--sand); color: var(--ink); }
 .clip-menu {
   position: absolute; right: 0; top: 48px; z-index: 15; width: 220px;
+  max-height: calc(50vh - 64px); max-height: calc(50dvh - 64px); overflow-y: auto; overscroll-behavior: contain;
   border-radius: 14px; background: var(--card); box-shadow: 0 12px 30px -6px rgb(17 38 28 / .22), 0 0 0 1px var(--line);
   padding: 6px; display: grid; gap: 2px;
 }
+.clip-more.opens-up .clip-menu { top: auto; bottom: 48px; }
 .clip-menu a, .clip-menu button {
   display: flex; align-items: center; width: 100%; min-height: 44px; padding: 8px 12px;
   border: 0; border-radius: 10px; background: transparent; color: var(--ink);

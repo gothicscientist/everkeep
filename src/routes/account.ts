@@ -71,7 +71,8 @@ export const RING_SIGNED_OUT =
 /** Manual time zone selector tucked inside Settings. */
 export function timeZoneSelect(saved: string | undefined): string {
   const selected = saved ?? DEFAULT_TIME_ZONE;
-  const zones = Intl.supportedValuesOf('timeZone')
+  // Intl omits UTC and some accepted aliases. Keep the customer's exact choice.
+  const zones = [...new Set(['UTC', ...Intl.supportedValuesOf('timeZone'), selected])]
     .map((zone) => `<option${zone === selected ? ' selected' : ''}>${escapeHtml(zone)}</option>`)
     .join('');
   return `<label>Time zone <select name="timeZone"${saved ? '' : ' data-guess-zone'}>${zones}</select></label>`;
@@ -115,8 +116,9 @@ function cameraLine(
   answered: boolean,
   planAnswered: boolean,
   destinationReady: boolean,
-): string {
+): { html: string; saving: boolean } {
   let chip: string;
+  let saving = false;
   if (camera.encrypted === true) {
     chip = '<span class="chip warn">Encrypted</span>';
   } else if (signedOut) {
@@ -134,7 +136,8 @@ function cameraLine(
   } else if (camera.encrypted === undefined) {
     chip = '<span class="chip off">Unverified</span>';
   } else {
-    chip = `<span class="chip">${destinationReady ? 'Saving' : 'In plan'}</span>`;
+    saving = destinationReady;
+    chip = `<span class="chip">${saving ? 'Saving' : 'In plan'}</span>`;
   }
 
   const check =
@@ -146,7 +149,8 @@ function cameraLine(
 <button class="cam-recheck" type="submit">Recheck<span class="sr-only"> ${escapeHtml(camera.name)}</span></button>
 </form>`;
 
-  return `<li><div class="grow"><strong>${escapeHtml(camera.name)}</strong></div><div class="cam-row-actions">${chip}${check}</div></li>`;
+  const html = `<li><div class="grow"><strong>${escapeHtml(camera.name)}</strong></div><div class="cam-row-actions">${chip}${check}</div></li>`;
+  return { html, saving };
 }
 
 const isWorthAdding = (camera: Pick<Camera, 'inPlan' | 'isCamera' | 'encrypted'>) =>
@@ -310,17 +314,21 @@ ${timeZoneHidden(savedZone)}
           !camera.motionOff,
       );
     const old = !signedOut && asOf !== undefined ? dateAndTime(asOf, timeZone) : undefined;
+    const rows = cameras.map((camera) =>
+      cameraLine(camera, accountId, planMode, signedOut, answered, planAnswered, destinationReady),
+    );
+    const saving = rows.filter((row) => row.saving).length;
     const headerMeta = signedOut
       ? 'Ring signed out'
       : planMode === 'unknown'
         ? 'Plan unconfirmed'
         : total > 0 && planMode === 'active'
-          ? `${covered} of ${total} ${destinationReady ? 'saving' : 'in plan'}`
+          ? `${destinationReady ? saving : covered} of ${total} ${destinationReady ? 'saving' : 'in plan'}`
           : '';
     const html = [
       `<div class="spread"><h2>Cameras</h2>${headerMeta ? `<span class="muted">${escapeHtml(headerMeta)}</span>` : ''}</div>`,
       old ? `<p class="sub">Last checked ${old.date}, ${old.time}.</p>` : '',
-      `<ul class="rows bare">${cameras.map((camera) => cameraLine(camera, accountId, planMode, signedOut, answered, planAnswered, destinationReady)).join('')}</ul>`,
+      `<ul class="rows bare">${rows.map((row) => row.html).join('')}</ul>`,
       answered && planMode === 'active'
         ? motionOffNotice(
             cameras

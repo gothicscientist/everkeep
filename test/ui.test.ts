@@ -357,6 +357,57 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
       attempts: 0,
     });
 
+  it('allows same-origin incident saves from Clips and rejects missing, null and foreign origins', async () => {
+    const context = await linked();
+    await connectDrive(context);
+    await addClip(context, 's1', 'saved');
+    const { app, cookie, stores } = context;
+    const created = await request(app).post('/api/incidents')
+      .set({ Cookie: cookie, Origin: ORIGIN }).type('form').send({ title: 'Porch' }).expect(303);
+    const incident = created.headers.location!;
+    const id = incident.split('/').pop()!;
+    const action = `/api${incident}/clips`;
+    const clips = await request(app).get('/clips').set('Cookie', cookie).expect(200);
+    expect(clips.headers['referrer-policy']).toBe('same-origin');
+    expect(clips.text).toContain(`formaction="${action}"`);
+    expect((await request(app).get('/clips')).headers['referrer-policy']).toBe('no-referrer');
+    for (const origin of [undefined, 'null', 'https://other.example']) {
+      const post = request(app).post(action).set('Cookie', cookie);
+      if (origin) post.set('Origin', origin);
+      await post.type('form').send({ clipId: 's1' }).expect(403);
+    }
+    expect(await stores.incidents.listClips(id)).toHaveLength(0);
+    await request(app).post(action).set({ Cookie: cookie, Origin: ORIGIN })
+      .type('form').send({ clipId: 's1' }).expect(303).expect('Location', incident);
+    expect(await read(context, incident)).toContain(`action="${action}/s1/remove"`);
+    expect(await read(context, '/clips')).toContain(`href="${incident}">In Porch`);
+  });
+
+  it.each([0, 1, 2])('counts exactly %i saving rows when other paid cameras are offline', async (saving) => {
+    const context = await linked();
+    await connectDrive(context);
+    vi.setSystemTime(NOW + 60_000);
+    context.fake.setDevices(alice.accountId, [
+      { id: 'd1', name: 'Front Door', offline: saving < 1 },
+      { id: 'd2', name: 'Garage', offline: saving < 2 },
+    ]);
+    context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1', 'd2'], expiresAt: NOW + DAY }]);
+    await context.maintain();
+    const page = await read(context, '/ring/linked');
+    expect(page).toContain(`${saving} of 2 saving`);
+    expect(page.match(/>Saving<\/span>/g) ?? []).toHaveLength(saving);
+    expect(page.match(/>Offline<\/span>/g) ?? []).toHaveLength(2 - saving);
+  });
+
+  it.each(['UTC', 'US/Eastern'])('keeps the selected zone %s after a reload', async (timeZone) => {
+    const context = await linked();
+    await request(context.app).post('/api/settings/timezone')
+      .set({ Cookie: context.cookie, Origin: ORIGIN }).type('form').send({ timeZone }).expect(303);
+    const page = await read(context, '/settings');
+    expect(page).toContain(`<option selected>${timeZone}</option>`);
+    expect(page.match(/<option selected>/g)).toHaveLength(1);
+  });
+
   /** The Clips page with its real script, in a browser stand-in that talks to the real app. */
   async function openClips(context: Context) {
     const window = new Window({ url: `${ORIGIN}/clips` });
@@ -370,6 +421,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
       setInterval: (poll: () => Promise<void>) => (tick = poll),
       location: { href: `${ORIGIN}/clips`, reload },
       localStorage: window.localStorage,
+      addEventListener: window.addEventListener.bind(window),
       scrollY: 0,
       innerHeight: 300,
       scrollBy: (_x: number, y: number) => void (page.scrollY += y),
