@@ -9,7 +9,7 @@ import type { Logger } from '../log.js';
 import type { RingConnections } from '../ring/connections.js';
 import type { Sessions } from '../session.js';
 import type { Stores } from '../store/types.js';
-import { CANCEL_STEPS, send } from './account.js';
+import { CANCEL_STEPS, DELETION_BILLING, send } from './account.js';
 
 export interface DeletionRouterDeps {
   sessions: Sessions;
@@ -23,7 +23,7 @@ export interface DeletionRouterDeps {
   pc?: boolean;
 }
 
-const BILLING = `<p><strong>Deleting your account does not stop Ring from charging you.</strong> ${CANCEL_STEPS}</p>`;
+const BILLING = `<p><strong>${DELETION_BILLING}</strong> ${CANCEL_STEPS}</p>`;
 const KEEP = '<p><a href="/ring/linked">Keep my account</a></p>';
 
 export function deletionRouter(deps: DeletionRouterDeps): Router {

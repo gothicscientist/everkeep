@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Router } from 'express';
+import { auroraIconSvg } from './pine.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -39,6 +40,14 @@ const ALLOWLIST: Record<string, { file: string; type: string }> = {
 export function assetsRouter(): Router {
   const router = Router();
   const cache = new Map<string, Buffer>();
+
+  // Browsers also ask for /favicon.ico by themselves.
+  const icon = auroraIconSvg().replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ');
+  router.get(['/assets/icon.svg', '/favicon.ico'], (_req, res) => {
+    res
+      .set({ 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=3600' })
+      .send(icon);
+  });
 
   for (const [routePath, entry] of Object.entries(ALLOWLIST)) {
     router.get(routePath, (_req, res) => {

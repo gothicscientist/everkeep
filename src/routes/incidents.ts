@@ -336,8 +336,8 @@ ${list}
           for (const c of timeline.ringClips.filter((x) => x.cameraName === lane)) {
             const l = bucket((c.eventTime - timeline.windowStart!) / span, 0, 95);
             const w = bucket(((c.durationSec ?? 30) * 1000) / span, 5, 100 - l);
-            const cls = c.clip.status === 'saved' ? '' : ' unsaved';
-            segs.push(`<span class="lane-seg${cls} l-${l} w-${w}" title="${escapeHtml(c.eventLabel)}"></span>`);
+            const cls = { saved: '', waiting: ' waiting', not_saved: ' unsaved' }[c.clip.status];
+            segs.push(`<span class="lane-seg${cls} l-${l} w-${w}" title="${escapeHtml(`${c.eventLabel}. ${c.statusLabel}`)}"></span>`);
           }
           for (const m of timeline.manualClips.filter((x) => x.cameraName === lane)) {
             const l = bucket((m.eventTime - timeline.windowStart!) / span, 0, 95);
@@ -348,7 +348,7 @@ ${list}
         })
         .join('');
       laneBarHtml = `<section class="time-card" aria-label="Multi-camera timeline">
-<div class="spread"><h2>Multi-camera timeline</h2><span class="muted">Green = saved · Gold = Added by you · Grey = not saved · Red = offline</span></div>
+<div class="spread"><h2>Multi-camera timeline</h2><span class="muted">Green = saved · Dashed = copying or waiting · Gold = Added by you · Grey = not saved · Red = offline</span></div>
 <div>${lanes}</div>
 </section>`;
     }
@@ -357,14 +357,14 @@ ${list}
       availableClips.length > 0
         ? `<section class="panel">
 <h2>Add a Ring clip</h2>
-<form class="row" method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/clips">
-<select name="clipId">${availableClips
+<form class="filter-bar" method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/clips">
+<label>Ring clip <select name="clipId">${availableClips
             .map((clip) => {
               const when = dateAndTime(clip.eventTime, timeZone);
               const label = `${when.date}, ${when.time} — ${clip.deviceName ?? clip.deviceId} (${clip.status})`;
               return `<option value="${escapeHtml(clip.id)}">${escapeHtml(label)}</option>`;
             })
-            .join('')}</select>
+            .join('')}</select></label>
 <button class="btn sm" type="submit"><span>Add clip</span></button>
 </form>
 </section>`
@@ -404,7 +404,7 @@ ${
     <a class="btn soft" href="/incidents/${encodeURIComponent(incident.id)}/summary.pdf"><span>Download case summary (PDF)</span></a>
   </div>
   <div class="pack-bar"><div class="bar"></div></div>
-  <p class="pack-status" data-export-status>Plain MP4s and a clear 1-page SHA-256 summary PDF.</p>
+  <p class="pack-status" data-export-status>Plain MP4s and a clear SHA-256 summary PDF.</p>
 </section>
 ${laneBarHtml}
 <section class="stack-sm">

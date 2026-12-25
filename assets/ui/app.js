@@ -1,4 +1,4 @@
-/* global window, document, fetch, Blob, URL, setTimeout, HTMLElement, HTMLAnchorElement */
+/* global window, document, fetch, Blob, URL, DOMParser, setTimeout, HTMLElement, HTMLAnchorElement */
 /* Progressive enhancement for Everkeep Pine v4 Aurora.
  * Follows motion.css contract strictly: zero fake timers claiming success.
  * Every progress or success state is driven solely by real network/server events.
@@ -86,23 +86,40 @@
     });
   }
 
-  // 3. Live status check for .vault[data-live-poll] — updates .is-live only from server truth.
-  const vault = document.querySelector('[data-live-poll]');
-  if (vault instanceof HTMLElement) {
+  // 3. Keeps an open Clips page true. When /api/status says something changed, the server
+  // draws the page again and its words, glow and clips replace the old ones. The search
+  // form stays as it is, so nothing the customer is typing gets lost.
+  const live = () => document.querySelector('[data-live-poll]');
+  if (live()) {
+    const refresh = async () => {
+      const res = await fetch(window.location.href, { credentials: 'same-origin' });
+      if (!res.ok) return;
+      const fresh = new DOMParser().parseFromString(await res.text(), 'text/html');
+      const focused = document.activeElement?.getAttribute('href');
+      for (const part of ['[data-live-poll]', '[data-live-list]']) {
+        const next = fresh.querySelector(part);
+        if (next) document.querySelector(part)?.replaceWith(next);
+      }
+      if (focused && document.activeElement === document.body) {
+        [...document.links].find((link) => link.getAttribute('href') === focused)?.focus();
+      }
+    };
     const poll = async () => {
       try {
         const res = await fetch('/api/status', { credentials: 'same-origin' });
-        if (!res.ok) return;
-        const data = await res.json();
-        vault.classList.toggle('is-live', Boolean(data.live));
-        const liveState = vault.querySelector('.m-live');
-        if (liveState instanceof HTMLElement) {
-          liveState.dataset.state = data.copying > 0 ? 'copying' : data.live ? 'idle' : 'idle';
+        if (res.status === 401) {
+          window.location.reload(); // signed out: nothing here is known to be true any more
+        } else if (res.ok && (await res.json()).version !== live().dataset.version) {
+          await refresh();
         }
       } catch {
-        // Silent; next poll or page load retries.
+        // No connection: the old version stays on the page, so the next check tries again.
       }
     };
     window.setInterval(poll, 30_000);
+    // A phone or laptop that was asleep checks at once.
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) void poll();
+    });
   }
 })();

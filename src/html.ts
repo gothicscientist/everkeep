@@ -53,6 +53,7 @@ export function page(title: string, body: string, options: PageOptions = {}): st
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)} · Everkeep</title>
+<link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
 <link rel="stylesheet" href="/assets/pine-v4.css">
 <link rel="stylesheet" href="/assets/motion.css">
 <script src="/assets/app.js" defer></script>

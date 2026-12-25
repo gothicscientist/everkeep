@@ -18,7 +18,7 @@ import type { Sessions } from '../session.js';
 import type { Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { auroraBannerSvg } from '../ui/pine.js';
-import { CANCEL_STEPS, DEFAULT_TIME_ZONE } from './account.js';
+import { CANCEL_STEPS, DEFAULT_TIME_ZONE, DELETION_BILLING } from './account.js';
 import { clipStatus, clipTick, clipType, gapTimes } from './archive.js';
 
 export interface UiRouterDeps {
@@ -41,6 +41,8 @@ export interface LiveStatus {
   planActive: boolean;
   paidThrough?: number;
   pcPaired: number;
+  /** Changes whenever the words on an open Clips page would be out of date. */
+  version: string;
 }
 
 export async function readLiveStatus(
@@ -48,6 +50,16 @@ export async function readLiveStatus(
   accountIds: string[],
   now: number,
 ): Promise<LiveStatus> {
+  const status = await readStatus(deps, accountIds, now);
+  const { live, driveStatus, pcPaired, copying, kept } = status;
+  return { ...status, version: [live, driveStatus, pcPaired, copying, kept].join('.') };
+}
+
+async function readStatus(
+  deps: Pick<UiRouterDeps, 'stores' | 'drive' | 'pc'>,
+  accountIds: string[],
+  now: number,
+): Promise<Omit<LiveStatus, 'version'>> {
   if (accountIds.length === 0) {
     return {
       live: false,
@@ -228,7 +240,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
 
 <section class="panel">
   <h2>Account</h2>
-  <p class="sub">Deleting Everkeep doesn&#39;t cancel billing. Cancel in Ring My Apps.</p>
+  <p class="sub">${DELETION_BILLING}</p>
   <div><a class="btn danger sm" href="/account/delete"><span>Delete my account</span></a></div>
 </section>`;
 
@@ -433,7 +445,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
     const destLabel = pc ? 'Connect Google Drive or your PC' : 'Connect Google Drive';
 
     const body = `<section class="panel">
-  <div class="steps" aria-label="Setup progress">
+  <div class="steps" role="img" aria-label="Setup progress: ${[step1, step2, step3].filter(Boolean).length} of 3 steps done">
     <i class="${step1 ? 'on' : ''}"></i>
     <i class="${step2 ? 'on' : ''}"></i>
     <i class="${step3 ? 'on' : ''}"></i>
