@@ -52,6 +52,13 @@ export interface ClipRequest {
   componentId?: string;
 }
 
+export interface PictureRequest {
+  /** Epoch milliseconds, within the past 180 days. */
+  at: number;
+  /** Required on multi-camera devices. */
+  componentId?: string;
+}
+
 export interface RingClip {
   data: Buffer;
   /** Ring could only return part of the range. */
@@ -174,31 +181,25 @@ export function createRingClient(options: RingClientOptions) {
     };
   }
 
-  /** Ring answers with a redirect to a short-lived download link. No audio is requested. */
-  async function openClip(
+  /** Ring answers media requests with a redirect to a short-lived download link. */
+  async function openMedia(
+    operation: string,
     auth: RingAuth,
-    deviceId: string,
-    clip: ClipRequest,
-    timeoutMs = 5 * 60_000,
-  ): Promise<{ response: Response; partial: boolean }> {
-    const operation = 'media download';
+    path: string,
+    json: object,
+    timeoutMs: number,
+  ): Promise<Response> {
     const redirect = await options.http({
       operation,
       method: 'POST',
-      url: `${options.apiBaseUrl}/v1/devices/${encodeURIComponent(deviceId)}/media/video/download`,
+      url: `${options.apiBaseUrl}/v1/devices/${path}`,
       ...auth,
-      json: {
-        timestamp: clip.start,
-        duration: clip.duration,
-        ...(clip.componentId && {
-          components: [{ component_id: clip.componentId }],
-        }),
-      },
+      json,
     });
     if (redirect.status !== 303) throw new RingApiError(operation, redirect.status);
     const location = redirect.headers.get('location');
     if (!location?.startsWith('https://')) {
-      throw new Error('Ring media download returned an unexpected redirect');
+      throw new Error(`Ring ${operation} returned an unexpected redirect`);
     }
 
     // The link carries its own authorization: never send it our token.
@@ -212,6 +213,26 @@ export function createRingClient(options: RingClientOptions) {
     if (response.status !== 200 && response.status !== 206) {
       throw new RingApiError(operation, response.status);
     }
+    return response;
+  }
+
+  const module = (componentId?: string) =>
+    componentId && { components: [{ component_id: componentId }] };
+
+  /** No audio is requested. */
+  async function openClip(
+    auth: RingAuth,
+    deviceId: string,
+    clip: ClipRequest,
+    timeoutMs = 5 * 60_000,
+  ): Promise<{ response: Response; partial: boolean }> {
+    const response = await openMedia(
+      'media download',
+      auth,
+      `${encodeURIComponent(deviceId)}/media/video/download`,
+      { timestamp: clip.start, duration: clip.duration, ...module(clip.componentId) },
+      timeoutMs,
+    );
     return { response, partial: response.status === 206 };
   }
 
@@ -349,6 +370,28 @@ export function createRingClient(options: RingClientOptions) {
     async downloadClip(auth: RingAuth, deviceId: string, clip: ClipRequest): Promise<RingClip> {
       const { response, partial } = await openClip(auth, deviceId, clip);
       return { data: Buffer.from(await response.arrayBuffer()), partial };
+    },
+
+    /** One small JPEG from Ring's own recording. Undefined when we cannot read what Ring sent. */
+    async downloadPicture(
+      auth: RingAuth,
+      deviceId: string,
+      { at, componentId }: PictureRequest,
+    ): Promise<Buffer | undefined> {
+      const response = await openMedia(
+        'picture download',
+        auth,
+        `${encodeURIComponent(deviceId)}/media/image/download`,
+        {
+          type: 'at_timestamp',
+          timestamp: at,
+          image_options: { format: 'jpeg', resolution: { width: 320, height: 180 } },
+          ...module(componentId),
+        },
+        10_000,
+      );
+      const data = Buffer.from(await response.arrayBuffer());
+      return data.toString('hex', 0, 3) === 'ffd8ff' ? data : undefined;
     },
 
     /** First linking step: proves the nonce and names the Everkeep account. */

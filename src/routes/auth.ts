@@ -47,9 +47,9 @@ export function authRouter(deps: AuthRouterDeps): Router {
       'Sign in to Everkeep',
       `${notice}
 <p>Enter the email on your Ring account. We will send a one-time link and 6-digit code.</p>
-<form method="post" action="/auth/email">
+<form class="stack-sm" method="post" action="/auth/email">
 <p><label>Email address <input type="email" name="email" autocomplete="email" required></label></p>
-<button type="submit">Send sign-in link</button>
+<button class="btn" type="submit"><span>Send sign-in link</span></button>
 </form>
 <p>New to Everkeep? Start from the Ring Appstore so Ring links your account first.</p>`,
     );
@@ -86,10 +86,10 @@ export function authRouter(deps: AuthRouterDeps): Router {
       200,
       'Check your email',
       `<p>If <strong>${escapeHtml(email)}</strong> is linked to Everkeep, we sent a sign-in link and 6-digit code. Expires in 10 minutes.</p>
-<form method="post" action="/auth/verify">
+<form class="stack-sm" method="post" action="/auth/verify">
 <input type="hidden" name="email" value="${escapeHtml(email)}">
 <p><label>6-digit code <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label></p>
-<button type="submit">Sign in</button>
+<button class="btn" type="submit"><span>Sign in</span></button>
 </form>
 <p><a href="/auth/sign-in">Use a different email</a></p>`,
     );
@@ -109,10 +109,10 @@ export function authRouter(deps: AuthRouterDeps): Router {
         400,
         'Code did not work',
         `<p>That code was wrong or has expired. Enter the 6-digit code again or request a fresh one.</p>
-<form method="post" action="/auth/verify">
+<form class="stack-sm" method="post" action="/auth/verify">
 <input type="hidden" name="email" value="${escapeHtml(email)}">
 <p><label>6-digit code <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label></p>
-<button type="submit">Sign in</button>
+<button class="btn" type="submit"><span>Sign in</span></button>
 </form>
 <p><a href="/auth/sign-in">Send a new code</a></p>`,
       );
@@ -140,9 +140,9 @@ export function authRouter(deps: AuthRouterDeps): Router {
       200,
       'Confirm sign in',
       `<p>Tap below to finish signing in to Everkeep.</p>
-<form method="post" action="/auth/magic">
+<form class="stack-sm" method="post" action="/auth/magic">
 <input type="hidden" name="token" value="${escapeHtml(token)}">
-<button type="submit">Continue to Everkeep</button>
+<button class="btn" type="submit"><span>Continue to Everkeep</span></button>
 </form>`,
     );
   });

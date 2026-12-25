@@ -3,6 +3,10 @@ import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml } from '../html.js';
+import type { Logger } from '../log.js';
+import type { RingClient } from '../ring/client.js';
+import { NeedsRelinkError, type RingConnections } from '../ring/connections.js';
+import { RingApiError } from '../ring/http.js';
 import type { Sessions } from '../session.js';
 import type {
   ArchiveCursor,
@@ -16,12 +20,15 @@ import type {
 } from '../store/types.js';
 import { dateAndTime, intersect, timeRanges } from '../time.js';
 import { auroraBannerSvg } from '../ui/pine.js';
-import { DEFAULT_TIME_ZONE, send } from './account.js';
+import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
 import { readLiveStatus } from './ui.js';
 
 export interface ArchiveRouterDeps {
   sessions: Sessions;
   stores: Stores;
+  client: RingClient;
+  connections: RingConnections;
+  logger: Logger;
   drive?: DriveDestination;
   /** The PC and NAS program is switched on. */
   pc: boolean;
@@ -98,6 +105,17 @@ export function gapTimes(gap: OfflineGap, timeZone: string): string {
   const end = dateAndTime(gap.endedAt, timeZone);
   const day = end.date === start.date ? '' : `${end.date}, `;
   return `from ${from} to ${day}${end.time}${gap.endExact ? '' : ' or earlier'}`;
+}
+
+/** Ring makes pictures only from recordings that it still has and that we can read. */
+function hasPicture(clip: ClipRecord, camera: CameraRecord | undefined, now: number): boolean {
+  return (
+    clip.status !== 'not_saved' &&
+    clip.eventTime > now - RING_KEEPS_MS &&
+    camera !== undefined &&
+    !camera.removedAt &&
+    camera.encrypted !== true
+  );
 }
 
 const isKey = <T extends object>(options: T, key: string): key is keyof T & string =>
@@ -192,11 +210,21 @@ ${input('toTime', 'To time', 'time', params.toTime)}
 </form>`;
   }
 
+  /** The picture comes from Ring when the page is opened. We never keep one. */
+  function thumb(clip: ClipRecord, camera: CameraRecord | undefined): string {
+    const picture = hasPicture(clip, camera, now())
+      ? `<img src="/clips/${encodeURIComponent(clip.id)}/picture.jpg" alt="" width="96" height="54" loading="lazy" decoding="async">`
+      : '';
+    return `<span class="thumb">${picture}${clipTick(clip.status)}</span>`;
+  }
+
   function line(item: ArchiveItem, cameras: Map<string, CameraRecord>, timeZone: string): string {
     const deviceId = (item.clip ?? item.gap).deviceId;
     const camera = cameras.get(deviceId);
     const name = escapeHtml(camera?.name ?? item.clip?.deviceName ?? 'Camera');
-    if (item.gap) return `<li>${name} offline ${gapTimes(item.gap, timeZone)}</li>`;
+    if (item.gap) {
+      return `<li class="clip-row"><span class="thumb off"></span><div class="grow">${name} offline ${gapTimes(item.gap, timeZone)}</div></li>`;
+    }
     const { clip } = item;
     const module = camera?.components?.find(({ id }) => id === clip.componentId)?.name;
     const files = clip.saved?.fileIds ?? [];
@@ -204,16 +232,51 @@ ${input('toTime', 'To time', 'time', params.toTime)}
       const part = files.length > 1 ? ` part ${index + 1}` : '';
       return ` <a href="https://drive.google.com/file/d/${encodeURIComponent(id)}/view">Open${part} in Google Drive</a>`;
     });
-    return `<li>${dateAndTime(item.time, timeZone).time} ${clipType(clip)}, ${name}${
+    return `<li class="clip-row" data-clip="${escapeHtml(clip.id)}" data-status="${clip.status}">${thumb(clip, camera)}<div class="grow">${dateAndTime(item.time, timeZone).time} ${clipType(clip)}, ${name}${
       module ? ` (${escapeHtml(module)})` : ''
-    }. ${clipStatus(clip, item.onPc)}.${clip.partial ? ' Ring had only part of it.' : ''}${links.join('')}</li>`;
+    }. ${clipStatus(clip, item.onPc)}.${clip.partial ? ' Ring had only part of it.' : ''}${links.join('')}</div></li>`;
   }
+
+  /** Passes one small picture from Ring to the customer, straight through. */
+  router.get('/clips/:id/picture.jpg', async (req, res) => {
+    const none = () => void res.status(404).end();
+    const userId = deps.sessions.read(req);
+    const user = userId ? await stores.users.findById(userId) : undefined;
+    const clip = user && (await stores.clips.get(req.params.id));
+    if (!clip) return none();
+    const own = await stores.connections.listByUser(user.id);
+    if (!own.some(({ accountId }) => accountId === clip.accountId)) return none();
+    const cameras = await stores.cameras.list([clip.accountId]);
+    const camera = cameras.find(({ deviceId }) => deviceId === clip.deviceId);
+    if (!hasPicture(clip, camera, now())) return none();
+
+    // Ring needs a moment that it recorded.
+    const { start = clip.eventTime, end = clip.eventTime } = clip.recording ?? {};
+    const at = Math.min(Math.max(clip.eventTime, start), end);
+    let picture: Buffer | undefined;
+    try {
+      picture = await deps.connections.withAuth(clip.accountId, (auth) =>
+        deps.client.downloadPicture(auth, clip.deviceId, { at, componentId: clip.componentId }),
+      );
+    } catch (error) {
+      // The list says everything without it, so a missing picture is not a problem to show.
+      if (!(error instanceof RingApiError) && !(error instanceof NeedsRelinkError)) {
+        deps.logger.error('picture not loaded', {
+          accountId: clip.accountId,
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+      }
+    }
+    if (!picture) return none();
+    // Only the customer's own browser may keep it, and not for long.
+    res.set('Cache-Control', 'private, max-age=3600').type('jpeg').send(picture);
+  });
 
   router.get('/clips', async (req, res) => {
     const userId = deps.sessions.read(req);
     const user = userId ? await stores.users.findById(userId) : undefined;
     if (!user) {
-      send(res, 401, 'Not signed in', '<p>Open Everkeep again from the Ring app.</p>');
+      send(res, 401, 'Not signed in', SIGN_IN);
       return;
     }
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;

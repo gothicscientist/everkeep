@@ -146,6 +146,12 @@ export function createDriveDestination(options: DriveDestinationOptions) {
       }
     },
 
+    /** The customer's own choice. Their files stay, and connecting again uses the same folder. */
+    async disconnect(accountId: string): Promise<void> {
+      const connection = await store.remove(accountId);
+      if (connection) await withdraw(connection);
+    },
+
     /** Downloads a saved file from the customer's Google Drive, or undefined if gone. */
     async download(accountId: string, fileId: string): Promise<Buffer | undefined> {
       return api.download(await accessToken(accountId), fileId);

@@ -422,13 +422,13 @@ describe('incidents, timeline, manual MP4 drop-in and case export', () => {
         deviceId: 'd1',
         deviceName: 'Front Door',
         kind: 'motion',
-        eventTime: NOW - (20 - i) * MINUTE,
+        eventTime: NOW - (20 - i) * 25 * SECOND,
         createdAt: NOW,
         status: 'saved',
         attempts: 0,
         saved: {
-          start: NOW - (20 - i) * MINUTE,
-          end: NOW - (20 - i) * MINUTE + 20 * SECOND,
+          start: NOW - (20 - i) * 25 * SECOND,
+          end: NOW - (20 - i) * 25 * SECOND + 20 * SECOND,
           prerollOffset: 0,
           fileIds: [`missing-file-${i}`],
           files: [
@@ -442,7 +442,7 @@ describe('incidents, timeline, manual MP4 drop-in and case export', () => {
           ],
         },
       });
-      await context.stores.incidents.addClip(id, clipId, alice.accountId, NOW);
+      expect(await context.stores.incidents.addClip(id, clipId, alice.accountId, NOW)).toBeTruthy();
     }
 
     const zipRes = await request(context.app)
@@ -458,9 +458,26 @@ describe('incidents, timeline, manual MP4 drop-in and case export', () => {
     const bundle = parseZip(zipRes.body as Buffer);
     const pdf = bundle.get('case-summary.pdf')!;
     expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
-    // PDFKit emits one `/Type /Page\b` object per page: 18 clips must span >= 2 pages.
+    // PDFKit emits one `/Type /Page\b` object per page: 18 clips fill 2, and the footer adds none.
     const pageCount = (pdf.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length;
-    expect(pageCount).toBeGreaterThanOrEqual(2);
+    expect(pageCount).toBe(2);
+  });
+
+  it('fits a small case on one page', async () => {
+    const context = await customer();
+    const id = await createIncident(context, 'Porch', 'One short note.');
+    const pdf = await request(context.app)
+      .get(`/incidents/${id}/summary.pdf`)
+      .set('Cookie', context.cookie)
+      .buffer(true)
+      .parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    const pages = (pdf.body as Buffer).toString('latin1').match(/\/Type \/Page\b/g) ?? [];
+    expect(pages).toHaveLength(1);
   });
 
   it('enforces session auth, CSRF origin, cross-customer isolation and complete deletion/relink scoping', async () => {
