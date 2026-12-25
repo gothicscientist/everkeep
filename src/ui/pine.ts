@@ -122,12 +122,18 @@ ${moonDisc(690, 318, 220, id)}
 </svg>`;
 }
 
-/** Wide Aurora night landscape with grounded pine, crisp white moon, and `.glow`/`.rays` hooks. */
+/** Square stage for the pine and moon. The moon sits right of the lowest bough, so they never touch. */
+const STAGE = { size: 240, pineX: 78, moonX: 190, moonY: 67, moonR: 33, scale: 0.72 };
+
+/**
+ * Aurora night landscape with `.glow`/`.rays` hooks. The sky and ridges fill the
+ * box and may crop. The pine and moon scale to fit it, so they stay whole at any
+ * width; `.stage` lets CSS make them smaller where text needs the room.
+ */
 export function auroraBannerSvg(w = 960, h = 240, id = 'bn'): string {
+  const { size, pineX, moonX, moonY, moonR, scale } = STAGE;
   const horizon = h * 0.86;
-  const tx = w * 0.84;
-  const ty = h * 0.98;
-  const scale = (h * 0.72) / 240;
+  const stageHorizon = size * 0.86;
   const reach = scale * 260;
   const tall = scale * 240;
   const stars = Array.from({ length: 24 }, (_, i) => {
@@ -137,33 +143,43 @@ export function auroraBannerSvg(w = 960, h = 240, id = 'bn'): string {
     const op = n(0.3 + (i % 4) * 0.16);
     return `<circle cx="${sx}" cy="${sy}" r="${sr}" fill="#fff" opacity="${op}"/>`;
   }).join('');
+  const fill = `viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMax slice"`;
+  const stage = `class="stage" viewBox="0 0 ${size} ${size}" preserveAspectRatio="xMaxYMax meet"`;
 
-  return `<svg class="land" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  return `<div class="land" aria-hidden="true">
+<svg ${fill}>
+<defs><linearGradient id="${id}s" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#04241a"/><stop offset="1" stop-color="#0d5a40"/></linearGradient></defs>
+<rect width="${w}" height="${h}" fill="url(#${id}s)"/>
+${stars}
+</svg>
+<svg ${stage}>
 <defs>
-<linearGradient id="${id}s" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#04241a"/><stop offset="1" stop-color="#0d5a40"/></linearGradient>
 <radialGradient id="${id}h"><stop offset=".5" stop-color="#f2fff9" stop-opacity=".55"/><stop offset="1" stop-color="#d5ffec" stop-opacity="0"/></radialGradient>
 <radialGradient id="${id}a"><stop stop-color="#b9ffdf" stop-opacity=".9"/><stop offset=".35" stop-color="#5fefae" stop-opacity=".7"/><stop offset=".68" stop-color="#2bc983" stop-opacity=".28"/><stop offset="1" stop-color="#1aa468" stop-opacity="0"/></radialGradient>
 <linearGradient id="${id}c" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#59f0ad" stop-opacity="0"/><stop offset=".7" stop-color="#59f0ad" stop-opacity=".7"/><stop offset="1" stop-color="#b6ffdf" stop-opacity=".95"/></linearGradient>
 <filter id="${id}q" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="4 7"/></filter>
 </defs>
-<rect width="${w}" height="${h}" fill="url(#${id}s)"/>
-${stars}
-<ellipse class="glow" cx="${n(tx)}" cy="${n(horizon - tall * 0.28)}" rx="${n(reach)}" ry="${n(tall * 0.74)}" fill="url(#${id}a)"/>
+<ellipse class="glow" cx="${pineX}" cy="${n(stageHorizon - tall * 0.28)}" rx="${n(reach)}" ry="${n(tall * 0.74)}" fill="url(#${id}a)"/>
 <g class="rays" filter="url(#${id}q)">${auroraCurtain({
-    from: tx - reach * 1.4,
-    to: tx + reach * 1.4,
+    from: pineX - reach * 1.4,
+    to: pineX + reach * 1.4,
     step: reach / 12,
     id,
-    foot: horizon - tall * 0.04,
+    foot: stageHorizon - tall * 0.04,
     tall: tall * 0.62,
-    middle: tx,
+    middle: pineX,
     reach,
   })}</g>
-<circle class="halo" cx="${n(w * 0.91)}" cy="${n(h * 0.28)}" r="${n(h * 0.25)}" fill="url(#${id}h)"/>
-${moonDisc(n(w * 0.91), n(h * 0.28), n(h * 0.145), id)}
+<circle class="halo" cx="${moonX}" cy="${moonY}" r="${n(moonR * 1.7)}" fill="url(#${id}h)"/>
+${moonDisc(moonX, moonY, moonR, id)}
+</svg>
+<svg ${fill}>
 ${ridge(w, h, horizon - 26, 20, 1.4, '#137050')}
 ${ridge(w, h, horizon - 10, 14, 3.1, '#0a4631')}
 ${ridge(w, h, horizon + 6, 8, 5.2, '#042117')}
-<g transform="translate(${n(tx - 100 * scale)} ${n(ty - 240 * scale)}) scale(${n(scale)})">${pineParts(`${id}p`)}</g>
-</svg>`;
+</svg>
+<svg ${stage}>
+<g transform="translate(${n(pineX - 100 * scale)} ${n(size * 0.98 - 240 * scale)}) scale(${scale})">${pineParts(`${id}p`)}</g>
+</svg>
+</div>`;
 }

@@ -19,7 +19,7 @@ import type { Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { auroraBannerSvg } from '../ui/pine.js';
 import { CANCEL_STEPS, DEFAULT_TIME_ZONE } from './account.js';
-import { clipStatus, clipType, gapTimes } from './archive.js';
+import { clipStatus, clipTick, clipType, gapTimes } from './archive.js';
 
 export interface UiRouterDeps {
   sessions: Sessions;
@@ -290,9 +290,6 @@ export function uiRouter(deps: UiRouterDeps): Router {
               }
               const { clip } = item;
               const name = byId.get(clip.deviceId)?.name ?? clip.deviceName ?? 'Camera';
-              const tickCls =
-                clip.status === 'saved' ? '' : clip.status === 'waiting' ? 'busy' : 'gap';
-              const mark = clip.status === 'saved' ? '✓' : clip.status === 'waiting' ? '…' : '!';
               const statusText = pc
                 ? clipStatus(clip, item.onPc)
                 : clip.status === 'saved'
@@ -300,7 +297,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
                   : clip.status === 'waiting'
                     ? 'Saving clip'
                     : clipStatus(clip, false);
-              return `<li><span class="tick ${tickCls}" aria-hidden="true">${mark}</span><div class="grow"><strong>${escapeHtml(name)} · ${escapeHtml(clipType(clip))}</strong><div class="sub">${escapeHtml(statusText)}</div></div><span class="muted">${escapeHtml(when.date)}, ${escapeHtml(when.time)}</span></li>`;
+              return `<li>${clipTick(clip.status)}<div class="grow"><strong>${escapeHtml(name)} · ${escapeHtml(clipType(clip))}</strong><div class="sub">${escapeHtml(statusText)}</div></div><span class="muted">${escapeHtml(when.date)}, ${escapeHtml(when.time)}</span></li>`;
             })
             .join('')}</ul>`
         : '<div class="panel"><p>No activity recorded yet. New clips and offline gaps appear here automatically.</p></div>';
@@ -389,7 +386,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
     const user = await signedIn(req);
     const destText = pc ? 'To your own computer and Google Drive' : 'To your own Google Drive';
     const body = `<div class="stack">
-  <div class="vault is-live">
+  <div class="vault">
     ${auroraBannerSvg(880, 180, 'hw')}
     <div>
       <p class="what">Own your Ring footage</p>

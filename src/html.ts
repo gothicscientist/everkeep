@@ -65,7 +65,7 @@ ${head}
 <body>
 <div class="solo">
   <main class="solo-card">
-    <div class="solo-hero is-live">
+    <div class="solo-hero">
       ${auroraBannerSvg(560, 140, 'sh')}
       <div class="brand">${auroraIconSvg('si')}<span class="word">Everkeep</span></div>
     </div>

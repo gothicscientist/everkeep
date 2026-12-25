@@ -82,6 +82,13 @@ export function clipStatus(clip: ClipRecord, onPc: boolean): string {
   return `Not saved${clip.reason ? `: ${NOT_SAVED[clip.reason]}` : ''}`;
 }
 
+/** Waiting is not a failure: only a clip that was not saved gets the red mark. */
+export function clipTick(status: ClipRecord['status']): string {
+  const [cls, mark] =
+    status === 'saved' ? ['', '✓'] : status === 'waiting' ? [' busy', '…'] : [' gap', '!'];
+  return `<span class="tick${cls}" aria-hidden="true">${mark}</span>`;
+}
+
 /** Says "or earlier" when we only found out later. */
 export function gapTimes(gap: OfflineGap, timeZone: string): string {
   const start = dateAndTime(gap.startedAt, timeZone);
@@ -319,13 +326,10 @@ ${input('toTime', 'To time', 'time', params.toTime)}
 
     const hero = `<section class="vault m-live${liveStatus.live ? ' is-live' : ''}" data-live-poll data-state="${liveStatus.copying > 0 ? 'copying' : 'idle'}">
   ${auroraBannerSvg(960, 220, 'cl')}
-  <div class="spread">
-    <div class="pills">${statusPill}${destPills}</div>
-    <a class="pill" href="/clips?view=older">${number(counts.older)} past 180 days</a>
-  </div>
+  <div class="pills">${statusPill}${destPills}<a class="pill" href="/clips?view=older">${number(counts.older)} past 180 days</a></div>
   <div>
     <div class="num">${number(counts.kept)}</div>
-    <p class="what">${number(counts.kept)} clips kept.${counts.copying ? ` ${number(counts.copying)} not copied yet.` : ''}</p>
+    <p class="what">${number(counts.kept)} ${counts.kept === 1 ? 'clip' : 'clips'} kept.${counts.copying ? ` ${number(counts.copying)} not copied yet.` : ''}</p>
   </div>
 </section>`;
 

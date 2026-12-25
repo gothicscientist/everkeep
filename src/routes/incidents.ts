@@ -22,7 +22,7 @@ import type { Sessions } from '../session.js';
 import type { IncidentRecord, RingConnection, Stores } from '../store/types.js';
 import { dateAndTime, timeRanges } from '../time.js';
 import { DEFAULT_TIME_ZONE, send } from './account.js';
-import { gapTimes } from './archive.js';
+import { clipTick, gapTimes } from './archive.js';
 
 const DEFAULT_MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
 const MAX_TITLE_LEN = 120;
@@ -309,7 +309,7 @@ ${list}
               const { item } = entry;
               const when = dateAndTime(item.eventTime, timeZone);
               const hash = item.files[0]?.sha256;
-              return `<li><span class="tick ${item.clip.status === 'saved' ? '' : 'gap'}" aria-hidden="true">${item.clip.status === 'saved' ? '✓' : '!'}</span><div class="grow">${when.date}, ${when.time} · <strong>${escapeHtml(item.cameraName)}</strong> · ${escapeHtml(item.eventLabel)} · ${escapeHtml(item.statusLabel)}${hash ? ` · SHA-256 ${escapeHtml(hash.slice(0, 12))}…` : ''}</div>
+              return `<li>${clipTick(item.clip.status)}<div class="grow">${when.date}, ${when.time} · <strong>${escapeHtml(item.cameraName)}</strong> · ${escapeHtml(item.eventLabel)} · ${escapeHtml(item.statusLabel)}${hash ? ` · SHA-256 ${escapeHtml(hash.slice(0, 12))}…` : ''}</div>
 <form class="inline" method="post" action="/api/incidents/${encodeURIComponent(incident.id)}/clips/${encodeURIComponent(item.clip.id)}/remove"><button class="btn soft sm" type="submit"><span>Remove</span></button></form></li>`;
             })
             .join('')}</ul>`
@@ -348,7 +348,7 @@ ${list}
         })
         .join('');
       laneBarHtml = `<section class="time-card" aria-label="Multi-camera timeline">
-<div class="spread"><h2>Multi-camera timeline</h2><span class="muted">Green = saved · Gold = Added by you · Red = offline</span></div>
+<div class="spread"><h2>Multi-camera timeline</h2><span class="muted">Green = saved · Gold = Added by you · Grey = not saved · Red = offline</span></div>
 <div>${lanes}</div>
 </section>`;
     }
