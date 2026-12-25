@@ -58,9 +58,18 @@ export function publicPages(pc: boolean): PublicPage[] {
       {
         heading: '2. Information we collect',
         blocks: [
-          ['p', 'We collect only the information needed to save new recordings to ' + where + ', show your archive and offline gaps, and run your account:'],
+          ['p', 'We collect only the information needed to save new recordings to ' + where + ', show your archive and offline gaps, and run your account.'],
+          ['p', '**From your Ring account, after you link it:**'],
           ['ul', [
-            '**From your Ring account (after you link):** your Ring account identifier and the email address returned by Ring. For each linked camera and doorbell: its name and identifier, the identifier of the Ring location it is at (not the address), the names and identifiers of its camera modules if it has more than one, whether it is online, whether motion detection is turned off, and whether its video encryption is on. For each motion and doorbell event: its time and identifier, and what Ring says caused it, such as a person, a vehicle or a package. Your subscription status, and the cameras and locations it covers. And new motion or doorbell clips (MP4 files without sound), which only pass through our server memory while they are being saved.',
+            '**Account:** your Ring account identifier, the email address returned by Ring, and the encrypted keys that let Everkeep reach your Ring account (never your Ring password).',
+            '**Plan:** your subscription status, and the cameras and locations it covers.',
+            '**Each camera and doorbell:** its name and identifier, the identifier of the Ring location it is at (not the address), and the names and identifiers of its camera modules if it has more than one.',
+            '**Camera status:** whether it is online, and when it went offline or came back. Also whether motion detection is turned off, and whether its video encryption is on.',
+            '**Motion and doorbell events:** the time and identifier, and what Ring says caused it, such as a person, a vehicle or a package.',
+            '**New clips:** MP4 files without sound. They only pass through our server memory while they are being saved.',
+          ]],
+          ['p', '**From other places:**'],
+          ['ul', [
             '**From your Google account (after you connect Drive):** the encrypted keys that let Everkeep save to your Drive (never your Google password), the identifier of the `Everkeep` folder, and the names, identifiers, sizes and fingerprints (SHA-256) of the files we create there. We ask only for access to files that Everkeep creates, so we cannot see or read your other Drive files (Google calls this permission `https://www.googleapis.com/auth/drive.file`).',
             ...(pc ? ['**From the optional PC or NAS saver (if you pair it):** a record of the paired computer, which you can remove, when we last heard from it, and the size and fingerprint (SHA-256) of each saved file. The saver never receives the keys to your Ring or Google account.'] : []),
             '**From you directly:** incident folder names, notes you write on incidents, any external MP4 files you manually add to an incident (`Added by you`, stored in ' + whereShort + ') with the camera name, date and time you enter for them, your time zone, your email alert choices and the alerts we sent, and messages you send to support or abuse channels. If we don\'t have your email and Ring doesn\'t share it, we ask for it and confirm it with a code before linking.',
