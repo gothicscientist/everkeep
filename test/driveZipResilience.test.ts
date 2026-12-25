@@ -482,7 +482,8 @@ describe('Zero-copy streaming Case Bundle ZIP export', () => {
 
 describe('Backup worker recheck cleanup resilience', () => {
   it('still cleans up remaining replaced files and finishes recheck when one delete fails', async () => {
-    let clock = Date.parse('2026-12-25T20:00:00Z');
+    // Ahead of the real time, when the account is linked: older clips are not kept.
+    let clock = Date.now() + 2 * 3_600_000;
     const context = setup({ now: () => clock });
     const alice = { accountId: 'ava1.ring.account.recheck', email: 'recheck@example.com' };
     await link(context, alice);
