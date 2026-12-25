@@ -326,6 +326,22 @@ describe('incidents, timeline, manual MP4 drop-in and case export', () => {
       .attach('file', Buffer.from('not-an-mp4'), 'notes.txt')
       .expect(400);
     expect(badUpload.text).toContain('Use an MP4 file.');
+    expect(badUpload.type).toBe('text/html');
+
+    // The page's script gets only the problem, to show it in the form.
+    const inForm = await request(context.app)
+      .post(`/api/incidents/${id}/upload`)
+      .set('Cookie', context.cookie)
+      .set('Origin', ORIGIN)
+      .set('Accept', 'application/json')
+      .field('cameraName', 'Neighbor driveway')
+      .field('date', '2026-12-25')
+      .field('time', '14:56')
+      .attach('file', Buffer.from('damaged'), 'van.mp4')
+      .expect(400);
+    expect(inForm.body).toEqual({
+      problem: 'We could not read this file as a video. It may be damaged. Use an MP4 file.',
+    });
 
     // Spring-forward nonexistent time rejected cleanly.
     await request(context.app)

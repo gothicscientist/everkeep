@@ -175,6 +175,16 @@ There is no free trial, so a new customer has already paid when they first open 
 11. **Cancelling is in plain sight.** Under "Change or cancel" in Settings, with "Saved clips stay where they are."
 12. **A picture that fails becomes a plain green tile,** never a broken icon.
 
+### The Clips page: find it, open it, use it
+
+1. **Order each row the way people look for it:** time and event, camera and length, then one status.
+2. **An icon and a word for every status.** Green only when the clip is saved.
+3. **Results before the form.** After a search, close the form and show each filter as a chip that one tap removes.
+4. **No offers during a search.** The person came to find something.
+5. **Offline is a fact, not an alarm.** An ember `!`, the word "Offline" and the exact times, the same as in an incident.
+
+Before and after pictures: [Clips archive](design-boards/clips-archive/README.md).
+
 ### From first opening the app to a paid camera
 
 Ring sells the plan and takes the payment. We cannot link to the listing or charge anyone, so our screens have two jobs: say exactly where to go, and notice when they come back.
@@ -235,3 +245,4 @@ When a design choice is about to be made or a result comes in, add one line belo
 | 2026-12-25 | With Ring signed out, the Clips page still said "Copying new clip". Before Drive was connected, it said "0 clips kept" and gave no next step | Captures of 16 states on phone and desktop | First-week rules in section 7, and a new line in the screen checklist |
 | 2026-12-25 | Without a plan, pages sent new customers to Ring My Apps, where there is nothing to start, and going back to the page looked the same after paying | Captures of the path from landing to a paid camera | The paid-camera rules in section 7 |
 | 2026-12-25 | Live SVG blur filters dropped hero frame rate to 52 fps, and companion pairing uses an 8-character `XXXX-XXXX` device code approved in the signed-in web app | Local Chrome measurement & `src/routes/companion.ts` | Pre-rendered 3-layer WebP hero for 60 fps compositor motion; added zero-gamification tactile rules for timeline scrubbing, export completion, and first-session activation |
+| 2026-12-25 | On a phone, the open search form pushed the results below the first screen, and each clip was one long sentence | Captures of `/clips` in 8 states | The Clips page rules in section 7 |

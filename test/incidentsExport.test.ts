@@ -158,7 +158,7 @@ describe('incident timeline lanes', () => {
         const from = random();
         return clip(statuses[Math.floor(random() * 5)]!, from, from + random() * 0.2);
       });
-      for (const size of [{ min: 8, step: 1 }, { min: 1.5, step: 0.25 }]) {
+      for (const size of [{ min: 11, step: 1 }, { min: 1.5, step: 0.25 }]) {
         const { blocks, rows } = layoutLane(items, size);
         expect(blocks.flatMap((b) => b.items).sort()).toEqual(items.map((i) => i.item).sort());
         expect(rows).toBeLessThanOrEqual(5);
@@ -191,7 +191,7 @@ describe('incident timeline lanes', () => {
     const track = page.split('class="lane-track')[1]!.split('</div>')[0]!;
     expect(track).toMatch(/^ rows-2"/);
     expect(track).toMatch(/lane-seg l-0 w-\d+" [^>]*title="28 clips, 10:00 AM to 2:30 PM. Saved"[^>]*><b>28<\/b>/);
-    expect(track).toMatch(/lane-seg unsaved l-\d+ w-8 r-1"/);
+    expect(track).toMatch(/lane-seg unsaved l-\d+ w-11 r-1"/);
   });
 });
 
@@ -347,13 +347,16 @@ describe('the download button and file field in the browser', () => {
       });
     };
     const script = readFileSync(new URL('../assets/ui/app.js', import.meta.url), 'utf8');
-    new Function('window', 'document', 'fetch', 'DOMParser', 'HTMLElement', 'HTMLAnchorElement', script)(
-      { setInterval: vi.fn(), location: { href: window.location.href }, localStorage: window.localStorage },
+    const assign = vi.fn();
+    const names = ['window', 'document', 'fetch', 'DOMParser', 'HTMLElement', 'HTMLAnchorElement', 'FormData'];
+    new Function(...names, script)(
+      { setInterval: vi.fn(), location: { href: window.location.href, assign }, localStorage: window.localStorage },
       document,
       fetch,
       window.DOMParser,
       window.HTMLElement,
       window.HTMLAnchorElement,
+      window.FormData,
     );
     const status = document.querySelector('[data-export-status]')!;
     const download = async () => {
@@ -362,7 +365,7 @@ describe('the download button and file field in the browser', () => {
         .dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
       await vi.waitFor(() => expect(box.getAttribute('data-state')).not.toBe('packing'));
     };
-    return { window, document, box, status, seen, download };
+    return { window, document, box, status, seen, download, assign, context };
   }
 
   const bundle = (parts: number[], headers: Record<string, string>) => () =>
@@ -438,5 +441,60 @@ describe('the download button and file field in the browser', () => {
     );
     expect(picker.validity.customError).toBe(false);
     expect(note.classList.contains('bad')).toBe(false);
+  });
+
+  /** Fills in the form for an own MP4 and presses the button. */
+  async function add(answer: () => Response | Promise<Response>) {
+    const calls: string[] = [];
+    const page = await open((url) => {
+      calls.push(url);
+      return answer() as Response;
+    });
+    const form = page.document.querySelector('form[data-upload]')!;
+    const name = form.querySelector('[name="cameraName"]') as HTMLInputElement;
+    const note = form.querySelector('[data-upload-status]')!;
+    name.value = 'Neighbor driveway';
+    const press = () =>
+      form.dispatchEvent(new page.window.Event('submit', { bubbles: true, cancelable: true }));
+    press();
+    return { ...page, form, name, note, press, calls };
+  }
+
+  it('shows a refused MP4 in the form and keeps what was typed', async () => {
+    const problem = 'We could not read this file as a video. It may be damaged. Use an MP4 file.';
+    const page = await add(() => Response.json({ problem }, { status: 400 }));
+    await vi.waitFor(() => expect(page.note.textContent).toBe(problem));
+    expect(page.note.classList.contains('bad')).toBe(true);
+    expect(page.name.value).toBe('Neighbor driveway');
+    expect(page.assign).not.toHaveBeenCalled();
+    // Changing something takes the old problem away, and the button works again.
+    page.name.dispatchEvent(new page.window.Event('input', { bubbles: true }));
+    expect(page.note.textContent).toBe('');
+    page.press();
+    await vi.waitFor(() => expect(page.calls).toHaveLength(2));
+  });
+
+  it('sends one MP4 once, then opens the incident', async () => {
+    let finish = (_: Response) => {};
+    const page = await add(() => new Promise<Response>((resolve) => (finish = resolve)));
+    page.press();
+    expect(page.calls).toHaveLength(1);
+    expect(page.note.textContent).toBe('Adding your clip…');
+    const done = new Response('');
+    Object.defineProperty(done, 'url', { value: `${ORIGIN}${page.context.incident}` });
+    finish(done);
+    await vi.waitFor(() =>
+      expect(page.assign).toHaveBeenCalledWith(`${ORIGIN}${page.context.incident}`),
+    );
+  });
+
+  it('says so in the form when the session ended or the answer never came', async () => {
+    const signedOut = await add(() => new Response('', { status: 403 }));
+    await vi.waitFor(() =>
+      expect(signedOut.note.textContent).toBe('You are signed out. Sign in again, then add the clip.'),
+    );
+    const lost = await add(() => Promise.reject(new TypeError('network')));
+    await vi.waitFor(() => expect(lost.note.textContent).toContain('Reload this page to check'));
+    expect(lost.name.value).toBe('Neighbor driveway');
   });
 });
