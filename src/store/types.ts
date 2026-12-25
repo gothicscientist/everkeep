@@ -21,6 +21,24 @@ export interface PendingLink {
   lockedUntil?: number;
   /** Ring accepted the nonce; only the final PATCH is left. */
   verified?: boolean;
+  /** The email Ring gave with the token, encrypted. Missing if Ring left it out. */
+  sealedEmail?: string;
+  /** Only when Ring shares no email: the one the customer typed. */
+  emailProof?: EmailProof;
+}
+
+/** An email the customer typed while linking, and the code that proves it is theirs. */
+export interface EmailProof {
+  sealedEmail: string;
+  codeHash: string;
+  expiresAt: number;
+  /** Codes tried so far. */
+  attempts: number;
+  /** Codes sent for this link, to any address. */
+  sends: number;
+  sentAt: number;
+  /** They entered the right code. */
+  proven?: boolean;
 }
 
 export interface RingConnection {
@@ -119,6 +137,8 @@ export interface PendingLinkStore {
   lock(accountId: string, now: number, ttlMs: number): Promise<boolean>;
   unlock(accountId: string): Promise<void>;
   markVerified(accountId: string): Promise<void>;
+  /** False if the link is gone or Ring sent a newer token meanwhile. */
+  setEmailProof(accountId: string, sealedTokens: string, proof: EmailProof): Promise<boolean>;
   delete(accountId: string): Promise<void>;
 }
 

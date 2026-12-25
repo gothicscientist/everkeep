@@ -908,6 +908,17 @@ export function openSqliteStores(
           accountId,
         );
       },
+      async setEmailProof(accountId, sealedTokens, proof) {
+        return (
+          run(
+            `UPDATE pending_links SET data = json_set(data, '$.emailProof', json(?))
+             WHERE account_id = ? AND json_extract(data, '$.sealedTokens') = ?`,
+            JSON.stringify(proof),
+            accountId,
+            sealedTokens,
+          ) === 1
+        );
+      },
       async delete(accountId) {
         run('DELETE FROM pending_links WHERE account_id = ?', accountId);
       },

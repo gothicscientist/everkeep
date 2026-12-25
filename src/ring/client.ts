@@ -373,7 +373,8 @@ export function createRingClient(options: RingClientOptions) {
       });
     },
 
-    async getProfile(auth: RingAuth): Promise<{ accountId: string; email: string }> {
+    /** Ring can leave the email out. The account id is always there. */
+    async getProfile(auth: RingAuth): Promise<{ accountId: string; email?: string }> {
       const body = (await call({
         operation: 'profile read',
         method: 'GET',
@@ -383,10 +384,12 @@ export function createRingClient(options: RingClientOptions) {
 
       const accountId = body.data?.id;
       const email = body.data?.attributes?.email;
-      if (typeof accountId !== 'string' || !accountId || typeof email !== 'string' || !email) {
+      if (typeof accountId !== 'string' || !accountId) {
         throw new Error('Ring profile read returned an unexpected body');
       }
-      return { accountId, email };
+      return typeof email === 'string' && email.includes('@')
+        ? { accountId, email }
+        : { accountId };
     },
 
     async getSubscriptions(auth: RingAuth): Promise<RingSubscription[]> {

@@ -48,16 +48,16 @@ export function createCoverage(options: CoverageOptions) {
     return cameras.find((camera) => camera.deviceId === deviceId && !camera.removedAt);
   }
 
-  /** Accounts whose latest camera check failed, so what is stored may be out of date. */
-  const unanswered = new Set<string>();
+  /** Whether Ring answered the latest camera check of an account. Empty after a restart. */
+  const answered = new Map<string, boolean>();
 
   /** Asks Ring for the cameras and notes what changed. */
   async function sync(accountId: string): Promise<void> {
     try {
       await readCameras(accountId);
-      unanswered.delete(accountId);
+      answered.set(accountId, true);
     } catch (error) {
-      unanswered.add(accountId);
+      answered.set(accountId, false);
       throw error;
     }
   }
@@ -145,7 +145,10 @@ export function createCoverage(options: CoverageOptions) {
     sync,
 
     /** False when the latest check failed: do not present what is stored as true now. */
-    isCurrent: (accountId: string) => !unanswered.has(accountId),
+    isCurrent: (accountId: string) => answered.get(accountId) !== false,
+
+    /** False after a restart, until the first check: what is stored can be from long ago. */
+    wasChecked: (accountId: string) => answered.has(accountId),
 
     /** `asOf` is set when Ring did not answer and this is what it said before. */
     async list(accountId: string): Promise<{ cameras: Camera[]; asOf?: number }> {
@@ -157,7 +160,7 @@ export function createCoverage(options: CoverageOptions) {
       } catch (error) {
         failure = error;
         // Without the plan, the cameras were not asked for either.
-        unanswered.add(accountId);
+        answered.set(accountId, false);
       }
       const known = (await stores.cameras.list([accountId])).filter((camera) => !camera.removedAt);
       if (failure) {

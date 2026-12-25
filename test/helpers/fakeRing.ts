@@ -2,6 +2,8 @@
 export interface FakeAccount {
   accountId: string;
   email: string;
+  /** Ring answers without the email. */
+  hidesEmail?: boolean;
 }
 
 export interface FakeDevice {
@@ -103,7 +105,11 @@ export function createFakeRing() {
     if (!account) return json(401, {});
     if (url.pathname === '/v1/users/me') {
       return json(200, {
-        data: { type: 'users', id: account.accountId, attributes: { email: account.email } },
+        data: {
+          type: 'users',
+          id: account.accountId,
+          attributes: account.hidesEmail ? {} : { email: account.email },
+        },
       });
     }
     if (url.pathname === '/v1/accounts/me/subscriptions') {

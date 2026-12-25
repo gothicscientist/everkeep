@@ -12,16 +12,16 @@ import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import type { EmailTransport } from '../email/ses.js';
 import { renderSignInEmail } from '../email/templates.js';
 import type { Logger } from '../log.js';
+import { createRateLimit } from '../rateLimit.js';
 import type { Stores } from '../store/types.js';
 
 export const CODE_LIFETIME_MS = 10 * 60_000;
 export const RESEND_COOLDOWN_MS = 45_000;
 export const MAX_EMAIL_PER_HOUR = 5;
 export const MAX_VERIFY_ATTEMPTS = 5;
-const IP_WINDOW_MS = 15 * 60_000;
-const MAX_IP_PER_WINDOW = 20;
-const MAX_VERIFY_IP_PER_WINDOW = 30;
-const MAX_IP_TRACKED = 5_000;
+export const IP_WINDOW_MS = 15 * 60_000;
+export const MAX_IP_PER_WINDOW = 20;
+export const MAX_VERIFY_IP_PER_WINDOW = 30;
 
 export interface EmailAuthDeps {
   stores: Stores;
@@ -45,8 +45,8 @@ export function normalizeEmail(raw: unknown): string | undefined {
 
 export function createEmailAuth(deps: EmailAuthDeps) {
   const now = deps.now ?? Date.now;
-  const ipHits = new Map<string, number[]>();
-  const verifyIpHits = new Map<string, number[]>();
+  const allowIp = createRateLimit(MAX_IP_PER_WINDOW, IP_WINDOW_MS);
+  const allowVerifyIp = createRateLimit(MAX_VERIFY_IP_PER_WINDOW, IP_WINDOW_MS);
   /** Emails being handled now, so parallel requests cannot slip past the cooldown. */
   const issuing = new Set<string>();
 
@@ -61,28 +61,6 @@ export function createEmailAuth(deps: EmailAuthDeps) {
     const bb = Buffer.from(b, 'hex');
     return ba.length === bb.length && ba.length > 0 && timingSafeEqual(ba, bb);
   };
-
-  function allowBucket(bucket: Map<string, number[]>, ip: string, at: number, limit: number): boolean {
-    if (bucket.size > MAX_IP_TRACKED) {
-      for (const [key, times] of bucket) {
-        const fresh = times.filter((t) => at - t < IP_WINDOW_MS);
-        if (fresh.length === 0) bucket.delete(key);
-        else bucket.set(key, fresh);
-      }
-    }
-    const recent = (bucket.get(ip) ?? []).filter((t) => at - t < IP_WINDOW_MS);
-    if (recent.length >= limit) {
-      bucket.set(ip, recent);
-      return false;
-    }
-    recent.push(at);
-    bucket.set(ip, recent);
-    return true;
-  }
-
-  const allowIp = (ip: string, at: number) => allowBucket(ipHits, ip, at, MAX_IP_PER_WINDOW);
-  const allowVerifyIp = (ip: string, at: number) =>
-    allowBucket(verifyIpHits, ip, at, MAX_VERIFY_IP_PER_WINDOW);
 
   async function issue(email: string, at: number): Promise<{ accepted: true; sent: boolean }> {
     const user = await deps.stores.users.findByEmail(email);
