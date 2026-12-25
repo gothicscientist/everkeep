@@ -225,8 +225,10 @@ export function renderRingLinkEndedEmail(input: {
   const subject = 'Everkeep: Ring is signed out, saving has stopped';
   const headline = 'Ring is signed out';
   const subline = 'New clips are not saved until you link Ring again.';
-  const steps = ['Open the Ring app.', 'Open Everkeep from there to link it again.'];
-  const warning = 'Do not remove Everkeep in Ring. That deletes your Everkeep account.';
+  const steps = [
+    'Open Everkeep from the Ring app to link it again.',
+    'Do not remove Everkeep in Ring. That deletes your Everkeep account.',
+  ];
   const savedNote = input.pc
     ? 'Clips already saved stay in your Google Drive and on your computer.'
     : 'Clips already saved stay in your Google Drive.';
@@ -237,12 +239,10 @@ export function renderRingLinkEndedEmail(input: {
     bannerTone: 'warn',
     headline,
     subline,
-    bodyHtml: `<p style="margin:0;"><strong>To start saving again:</strong></p>
-<ol style="margin:12px 0 16px 0;padding-left:20px;">${steps
-      .map((s) => `<li style="margin:6px 0;">${s}</li>`)
+    bodyHtml: `<ol style="margin:0 0 16px 0;padding-left:20px;">${steps
+      .map((s) => `<li style="margin:6px 0;">${escapeHtml(s)}</li>`)
       .join('')}</ol>
-<p style="margin:0 0 12px 0;"><strong>${warning}</strong></p>
-<p style="margin:0;color:#55665E;">${savedNote}</p>`,
+<p style="margin:0;color:#55665E;">${escapeHtml(savedNote)}</p>`,
     footer: {
       emailsUrl: input.emailsUrl,
       stopUrl: input.stopUrl,
@@ -259,10 +259,7 @@ export function renderRingLinkEndedEmail(input: {
     headline,
     subline,
     '',
-    'To start saving again:',
     ...steps.map((s, i) => `${i + 1}. ${s}`),
-    '',
-    warning,
     '',
     savedNote,
     '',

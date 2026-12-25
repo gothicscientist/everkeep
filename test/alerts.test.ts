@@ -101,12 +101,20 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect(email!.to).toBe(account.email);
     expect(email!.subject).toBe('Everkeep: Ring is signed out, saving has stopped');
     for (const body of [email!.html, email!.text]) {
-      expect(body).toContain('Open the Ring app.');
-      expect(body).toContain('Open Everkeep from there to link it again.');
+      expect(body).toContain('Ring is signed out');
+      expect(body).toContain('New clips are not saved until you link Ring again.');
+      expect(body).toContain('Open Everkeep from the Ring app to link it again.');
       expect(body).toContain('Do not remove Everkeep in Ring. That deletes your Everkeep account.');
+      expect(body).toContain('Clips already saved stay in your Google Drive.');
+      expect(body).not.toContain('To start saving again');
       expect(body).not.toContain('Finish linking');
       expect(body).not.toContain('/ring/link');
     }
+    expect(email!.text).toContain('1. Open Everkeep from the Ring app to link it again.');
+    expect(email!.text).toContain(
+      '2. Do not remove Everkeep in Ring. That deletes your Everkeep account.',
+    );
+    expect(email!.html).not.toContain('display:inline-block;background:#1B6B4F');
 
     // Linked again, and that link ends too: a new email.
     await new Promise((resolve) => setTimeout(resolve, 5));
