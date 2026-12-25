@@ -1,28 +1,43 @@
 name: CI
-
 on:
+  # No branch filter, so stacked pull requests are checked too.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
-
+permissions:
+  contents: read
 jobs:
   repo-hygiene:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Check required agentic docs exist
         run: |
           test -f AGENTS.md
           test -f CLAUDE.md
           test -f docs/CHARTER.md
           test -f docs/WORKTREE_PLAYBOOK.md
-
       - name: Reject committed .env files
         run: |
           if git ls-files | grep -E '(^|/)\.env(\..+)?$' | grep -v '\.env\.example$'; then
             echo "Error: committed .env file detected!"
             exit 1
           fi
+  app:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=high
