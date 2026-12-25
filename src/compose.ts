@@ -20,7 +20,7 @@ import { ringWebhookRouter } from './routes/webhooks.js';
 import { createSessions } from './session.js';
 import type { Stores } from './store/types.js';
 import { createRingEventProcessor, type DeviceEventHandler } from './webhooks/processor.js';
-import { createMemoryQueue } from './webhooks/queue.js';
+import { createQueue } from './webhooks/queue.js';
 import type { RingEvent } from './webhooks/ringEvent.js';
 
 export interface ComposeDeps {
@@ -105,23 +105,20 @@ export function compose(deps: ComposeDeps) {
     }),
   );
 
-  const queue = createMemoryQueue<RingEvent>(
-    createRingEventProcessor({
+  const queue = createQueue<RingEvent>({
+    inbox: stores.inbox,
+    handle: createRingEventProcessor({
       connections,
       connectionStore: stores.connections,
       billing,
       logger,
       onDeviceEvent: deps.onDeviceEvent ?? backup.accept,
     }),
-    { logger },
-  );
-  routers.push(
-    ringWebhookRouter({
-      hmacKey: ring.hmacKey,
-      receipts: stores.receipts,
-      queue,
-    }),
-  );
+    // Deleting a removed customer's data is an obligation, not a best effort.
+    mustFinish: (event) => event.type === 'app_integration_removed',
+    logger,
+  });
+  routers.push(ringWebhookRouter({ hmacKey: ring.hmacKey, queue }));
 
   /** Scheduled work: keep tokens alive and catch missed billing webhooks. */
   async function maintain(): Promise<void> {

@@ -1,11 +1,9 @@
 import express, { Router } from 'express';
-import type { ReceiptStore } from '../store/types.js';
 import type { Queue } from '../webhooks/queue.js';
 import { parseRingEvent, type RingEvent, signatureIsValid } from '../webhooks/ringEvent.js';
 
 export interface WebhookRouterDeps {
   hmacKey: string;
-  receipts: ReceiptStore;
   queue: Queue<RingEvent>;
 }
 
@@ -13,7 +11,7 @@ export interface WebhookRouterDeps {
 const raw = express.raw({ type: () => true, limit: '256kb' });
 const bytes = (body: unknown): Buffer => (Buffer.isBuffer(body) ? body : Buffer.alloc(0));
 
-export function ringWebhookRouter({ hmacKey, receipts, queue }: WebhookRouterDeps): Router {
+export function ringWebhookRouter({ hmacKey, queue }: WebhookRouterDeps): Router {
   const router = Router();
 
   router.post('/webhooks/ring', raw, async (req, res) => {
@@ -27,15 +25,8 @@ export function ringWebhookRouter({ hmacKey, receipts, queue }: WebhookRouterDep
       res.status(400).json({ error: 'bad_payload' });
       return;
     }
-    if (await receipts.claim(event.requestId, Date.now())) {
-      try {
-        await queue.enqueue(event);
-      } catch (error) {
-        // Let Ring's retry try again.
-        await receipts.release(event.requestId);
-        throw error;
-      }
-    }
+    // Saved before we answer. If saving fails, the error makes Ring retry.
+    await queue.add(event.requestId, event);
     res.json({ status: 'ok' });
   });
 

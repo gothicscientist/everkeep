@@ -1,42 +1,82 @@
 import { createApp } from './app.js';
 import { compose } from './compose.js';
-import { loadBillingConfig, loadConfig, loadDriveConfig, loadRingConfig } from './config.js';
+import {
+  loadBillingConfig,
+  loadConfig,
+  loadDatabasePath,
+  loadDriveConfig,
+  loadRingConfig,
+} from './config.js';
+import { createTokenCipher } from './crypto.js';
 import { consoleLogger } from './log.js';
-import { createMemoryStores } from './store/memory.js';
+import { openSqliteStores } from './store/sqlite.js';
 
 const config = loadConfig(process.env);
 const ring = loadRingConfig(process.env);
+const databasePath = loadDatabasePath(process.env);
 
-// Losing tokens on restart would silently unlink every customer.
-if (config.nodeEnv === 'production') {
-  throw new Error('No durable store exists yet, so this build cannot run in production');
+/** How long a shutdown waits for work in progress. */
+const SHUTDOWN_WAIT_MS = 10_000;
+
+function every(ms: number, work: () => Promise<unknown>, failure: string): NodeJS.Timeout {
+  return setInterval(() => {
+    work().catch(() => consoleLogger.error(failure));
+  }, ms).unref();
 }
 
 let app;
+let stop = async (): Promise<void> => {};
 if (ring) {
+  const database = openSqliteStores(databasePath);
+  database.checkKey(createTokenCipher(ring.tokenEncryptionKey));
   const services = compose({
     config,
     ring,
     billing: loadBillingConfig(process.env),
     drive: loadDriveConfig(process.env),
-    stores: createMemoryStores(),
+    stores: database,
     logger: consoleLogger,
   });
   app = services.app;
-  setInterval(
-    () => {
-      services.maintain().catch(() => consoleLogger.error('scheduled work failed'));
-    },
-    6 * 60 * 60_000,
-  ).unref();
-  setInterval(() => {
-    services.backup.runDue().catch(() => consoleLogger.error('backup pass failed'));
-  }, 5_000).unref();
+
+  const maintain = async () => {
+    await services.maintain();
+    database.checkpoint();
+  };
+  const work = async () => {
+    await services.queue.resume();
+    await services.backup.runDue();
+  };
+  // Also at startup: a server that restarts often must still refresh tokens.
+  maintain().catch(() => consoleLogger.error('scheduled work failed'));
+  const timers = [
+    every(6 * 60 * 60_000, maintain, 'scheduled work failed'),
+    every(5_000, work, 'backup pass failed'),
+  ];
+
+  stop = async () => {
+    timers.forEach(clearInterval);
+    await Promise.race([
+      Promise.all([services.queue.idle(), services.backup.idle(), services.connections.idle()]),
+      new Promise((done) => setTimeout(done, SHUTDOWN_WAIT_MS).unref()),
+    ]);
+    database.close();
+  };
 } else {
   consoleLogger.info('ring is not configured: only the health check is served');
   app = createApp({ logger: consoleLogger });
 }
 
-app.listen(config.port, () => {
+const server = app.listen(config.port, () => {
   consoleLogger.info('listening', { port: config.port });
 });
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => {
+    server.close();
+    stop().then(
+      () => process.exit(0),
+      () => process.exit(1),
+    );
+  });
+}

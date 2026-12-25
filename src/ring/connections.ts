@@ -109,6 +109,11 @@ export function createRingConnections(options: ConnectionsOptions) {
   return {
     authFor,
 
+    /** Resolves once no refresh is half done. Ring has already rotated that token. */
+    async idle(): Promise<void> {
+      await Promise.allSettled(inFlight.values());
+    },
+
     /** Runs a Ring call, refreshing once if Ring says the token is no longer valid. */
     async withAuth<T>(accountId: string, call: (auth: RingAuth) => Promise<T>): Promise<T> {
       try {

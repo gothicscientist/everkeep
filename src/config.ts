@@ -32,6 +32,18 @@ export function loadConfig(env: Env): Config {
   return { nodeEnv, port, publicBaseUrl: url.origin };
 }
 
+/**
+ * The database file. Without one everything is kept in memory and lost on
+ * restart, which would silently unlink every customer.
+ */
+export function loadDatabasePath(env: Env): string {
+  const path = env.DATABASE_PATH || ':memory:';
+  if (env.NODE_ENV === 'production' && path === ':memory:') {
+    throw new Error('DATABASE_PATH must name a file in production');
+  }
+  return path;
+}
+
 export interface RingConfig {
   clientId: string;
   clientSecret: string;

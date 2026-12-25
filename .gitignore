@@ -21,6 +21,12 @@ out/
 coverage/
 .turbo/
 
+# Local databases hold customer data
+data/
+*.db
+*.db-wal
+*.db-shm
+
 # Logs & OS
 *.log
 .DS_Store
