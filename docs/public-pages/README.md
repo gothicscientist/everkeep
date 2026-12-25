@@ -1,40 +1,24 @@
-# Everkeep Public Compliance & Support Pages
+# Public pages
 
-Plain-English drafts and static Pine v4 Aurora HTML for the four public pages required before Ring Appstore certification and Google Drive OAuth verification (`docs/CONNECTORS_AND_INFRA.md`).
+The app serves four pages that Ring and Google require: `/privacy`, `/terms`, `/delete-data` and `/support`. No sign-in, no scripts, no inline styles.
 
-| Route | Draft copy | Static HTML | Covers |
-|---|---|---|---|
-| `/privacy` | [privacy.md](./privacy.md) | [site/privacy.html](./site/privacy.html) | Ring Content Policy 4.1, Ring Privacy & Legal Questionnaire, Google Drive `drive.file` Limited Use verbatim disclosure, COPPA/US scope |
-| `/terms` | [terms.md](./terms.md) | [site/terms.html](./site/terms.html) | `$2.99/cam/mo`, no free trial, Native Ring Billing, Ring `My Apps` cancel path, forward-only/E2EE/watermark/"clear record" limits, non-alarm disclaimer (Program Requirements 2.8) |
-| `/delete-data` | [delete-data.md](./delete-data.md) | [site/delete-data.html](./site/delete-data.html) | Ring Content Policy 4.1.3 & Program Requirements 2.11, in-app deletion, explicit billing-not-cancelled warning, email fallback, snapshot roll-off & de-identified audit log |
-| `/support` | [support.md](./support.md) | [site/support.html](./site/support.html) | Ring Appstore Schedule §9 SLA (24 h critical / 5 business days general), public abuse reporting channel (`abuse@`, Program Requirements 2.14), zero-JS FAQ |
+| Page | Text | Covers |
+|---|---|---|
+| `/privacy` | [privacy.md](./privacy.md) | Ring Content Policy 4.1, Ring Privacy & Legal Questionnaire, Google's Limited Use statement word for word, US and age limits |
+| `/terms` | [terms.md](./terms.md) | `$2.99/cam/mo`, no free trial, Ring billing and how to cancel, limits of the service, not an alarm (Program Requirements 2.8) |
+| `/delete-data` | [delete-data.md](./delete-data.md) | Ring Content Policy 4.1.3 and Program Requirements 2.11: deletion in the app or by email, billing is not cancelled, backups gone within 14 days |
+| `/support` | [support.md](./support.md) | Answer times (24 hours urgent, 5 business days general), abuse reports (Program Requirements 2.14), common questions |
 
-## Drive-only default (`DEC-005`)
+## Changing a text
 
-The committed files are generated in **Google Drive only** mode (`companion: false`), with an automated guard that fails the build if `PC`, `NAS`, or `companion` appears anywhere in the output. Once Ring confirms the PC/NAS companion in writing, regenerate with:
+1. Edit [`src/publicPages.ts`](../../src/publicPages.ts). It is the only source.
+2. Run `npx vitest run test/publicPages.test.ts -u`. This rewrites the `.md` files here, which are copies for reading and review.
+3. Set `PAGES_EFFECTIVE_DATE` on the server to the day the new text goes live.
 
-```sh
-node docs/public-pages/build.mjs --companion
-```
+## Company details
 
-To verify both variants without overwriting the Drive-only files:
+The words in brackets in the `.md` files come from six server settings ([`.env.example`](../../.env.example)). While one is missing or still in brackets, the pages answer 404 "This page is not published yet." and the live server does not start.
 
-```sh
-node docs/public-pages/build.mjs --check
-```
+## PC and NAS program (`DEC-005`)
 
-## Placeholders to fill before publishing
-
-These drafts intentionally leave legal-entity and domain fields bracketed so nothing is invented before Founder setup (`docs/CONNECTORS_AND_INFRA.md` items 7–9):
-
-- `[Company legal name]` and `[Postal address]`
-- `[State, USA]` (governing law)
-- `[domain]` (`support@[domain]`, `privacy@[domain]`, `abuse@[domain]`)
-- `[Effective date]`
-- `[7 to 14 days]` (confirm final AWS EBS snapshot retention window with Core Engineer)
-
-Review with the Founder (and counsel if desired) before publishing to the live domain.
-
-## Strict CSP & serving notes for Core Engineer
-
-All four HTML files have zero scripts and zero inline styles, and pass the server's strict CSP (`default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'`) when `/assets/` serves `docs/design-boards/pine-v4-kit/app/`.
+The pages mention it only when `COMPANION_ENABLED` is on. That waits for Ring's written answer.
