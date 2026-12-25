@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ClipRecord } from '../src/store/types.js';
 import { auroraBannerSvg } from '../src/ui/pine.js';
 import { link, ORIGIN, setup } from './helpers/setup.js';
 
@@ -692,6 +693,86 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(tab.words()).toContain('Ring is signed out');
     expect(tab.list()).toMatch(/Offline from .+, end not known/);
     expect(await activity()).toMatch(/>from \d.+, end not known/);
+  });
+
+  /** The chart of the past week: day, saved clips, and clips that could not be saved. */
+  async function week(context: Context) {
+    const window = new Window();
+    window.document.write(await read(context, '/activity'));
+    return [...window.document.querySelectorAll('.bar-col')].map((bar) => {
+      const [saved, day] = [...bar.querySelectorAll('span')].map((span) => span.textContent);
+      const missed = bar.querySelector('.bar-miss')?.getAttribute('title');
+      return [day, saved, missed].filter(Boolean).join(' ');
+    });
+  }
+
+  /** Linked 11 days before `now`: older clips are never kept. */
+  async function linkedBefore(now: number) {
+    vi.setSystemTime(now - 11 * DAY);
+    const context = await linked(false);
+    await connectDrive(context);
+    vi.setSystemTime(now);
+    return context;
+  }
+
+  it('counts every clip of the past week, on a busy week too', async () => {
+    const context = await linkedBefore(NOW);
+    const busy = (id: string, time: number, more: Partial<ClipRecord> = {}) =>
+      context.stores.clips.add({
+        id,
+        accountId: alice.accountId,
+        deviceId: 'd1',
+        kind: 'motion',
+        eventTime: time,
+        createdAt: time,
+        status: 'saved',
+        attempts: 0,
+        ...more,
+      });
+    // Dec 25, 3 PM in New York. 40 clips on each of ten days.
+    for (let day = 0; day < 10; day++) {
+      for (let n = 0; n < 40; n++) await busy(`c${day}-${n}`, NOW - day * DAY - n * 60_000);
+    }
+    await busy('late', NOW - 6 * DAY, { status: 'not_saved', reason: 'no_recording' });
+    await busy('unpaid', NOW, { deviceId: 'd2', status: 'not_saved', reason: 'not_subscribed' });
+    await busy('coming', NOW, { status: 'waiting' });
+    // Just before and just after midnight between Dec 23 and 24 in New York.
+    await busy('before', Date.parse('2026-12-24T04:59:59Z'));
+    await busy('after', Date.parse('2026-12-24T05:00:00Z'));
+
+    expect(await week(context)).toEqual([
+      'Sat 40 1 not saved',
+      'Sun 40',
+      'Mon 40',
+      'Tue 40',
+      'Wed 41',
+      'Thu 41',
+      'Fri 40',
+    ]);
+    const window = new Window();
+    window.document.write(await read(context, '/activity'));
+    expect(window.document.querySelectorAll('.rows > li')).toHaveLength(30);
+  });
+
+  it.each([
+    // Clocks go back on Nov 1, 2026, a day of 25 hours, and forward on Mar 14, 2027.
+    ['back', '2026-11-02T04:30:00Z', '2026-11-01T04:10:00Z', 'Sun 1', 'Mon,Tue,Wed,Thu,Fri,Sat,Sun'],
+    ['forward', '2027-03-15T04:30:00Z', '2027-03-14T05:10:00Z', 'Sun 1', 'Tue,Wed,Thu,Fri,Sat,Sun,Mon'],
+  ])('shows seven different days when clocks go %s', async (_, now, clip, bar, names) => {
+    const context = await linkedBefore(Date.parse(now));
+    await context.stores.clips.add({
+      id: 'c1',
+      accountId: alice.accountId,
+      deviceId: 'd1',
+      kind: 'motion',
+      eventTime: Date.parse(clip),
+      createdAt: Date.parse(clip),
+      status: 'saved',
+      attempts: 0,
+    });
+    const days = await week(context);
+    expect(days.map((day) => day.split(' ')[0]).join()).toBe(names);
+    expect(days.filter((day) => !day.endsWith(' 0'))).toEqual([bar]);
   });
 
   it('speaks of two offline cameras in the plural', async () => {

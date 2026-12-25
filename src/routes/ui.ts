@@ -12,11 +12,12 @@
  */
 import { type Request, Router } from 'express';
 import type { Coverage } from '../backup/coverage.js';
+import { localDateTime } from '../backup/naming.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml, page } from '../html.js';
 import type { Sessions } from '../session.js';
 import type { CameraRecord, Stores } from '../store/types.js';
-import { dateAndTime } from '../time.js';
+import { dateAndTime, timeRanges } from '../time.js';
 import { GOOGLE_STORAGE, isPaid } from '../ui/nextStep.js';
 import { checkedNotice, NEW_HERE, planSteps, PRICE } from '../ui/plan.js';
 import { MISSING_CLIPS, noCameras, OFFLINE_MEANS } from '../ui/ringSettings.js';
@@ -373,24 +374,19 @@ ${NEW_HERE}
       deps.coverage.isCurrent(accountId) && !signedOut.has(accountId);
     const cameras = await stores.cameras.list(accountIds);
     const byId = new Map(cameras.map((c) => [c.deviceId, c]));
-    const items = await stores.archive.search({ accountIds, limit: 60 });
+    const items = await stores.archive.search({ accountIds, limit: 30 });
 
-    // Real 7-day saved vs missed bar chart (zero fake counts).
-    const todayStart = now() - 6 * DAY_MS;
-    const days = Array.from({ length: 7 }, (_, idx) => {
-      const ts = todayStart + idx * DAY_MS;
-      const label = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(ts);
-      const key = dateAndTime(ts, timeZone).date;
-      return { key, label, saved: 0, missed: 0 };
-    });
-    const dayByKey = new Map(days.map((d) => [d.key, d]));
-    for (const item of items) {
-      if (!item.clip) continue;
-      const bucket = dayByKey.get(dateAndTime(item.time, timeZone).date);
-      if (!bucket) continue;
-      if (item.clip.status === 'saved') bucket.saved += 1;
-      else if (item.clip.status === 'not_saved') bucket.missed += 1;
-    }
+    // The last seven dates on the customer's clock. A date is not always 24 hours long.
+    const today = Date.parse(`${localDateTime(now(), timeZone).date}T00:00:00Z`);
+    const days = await Promise.all(
+      Array.from({ length: 7 }, async (_, index) => {
+        const day = today - (6 - index) * DAY_MS;
+        const date = new Date(day).toISOString().slice(0, 10);
+        const label = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' }).format(day);
+        const ranges = timeRanges({ from: date, to: date }, timeZone) ?? [];
+        return { label, ...(await stores.archive.tally(accountIds, ranges)) };
+      }),
+    );
     const maxSaved = Math.max(1, ...days.map((d) => d.saved));
     const barsHtml = `<div class="bars">${days
       .map((d) => {
@@ -402,7 +398,6 @@ ${NEW_HERE}
     const feedHtml =
       items.length > 0
         ? `<ul class="rows">${items
-            .slice(0, 30)
             .map((item) => {
               const when = dateAndTime(item.time, timeZone);
               if (item.gap) {
