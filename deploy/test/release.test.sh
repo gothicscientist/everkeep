@@ -11,7 +11,19 @@ cat >"$fake/aws" <<AWS
 #!/bin/sh
 cat "$settings"
 AWS
-chmod +x "$fake/aws"
+# Docker Hub refuses the first download of each kind, as it did here once.
+cat >"$fake/docker" <<DOCKER
+#!/bin/sh
+case "\$1 \$2" in
+  "build --pull" | "compose pull")
+    if mkdir "$fake/refused \$1" 2>/dev/null; then
+      echo "received unexpected HTTP status: 502 Bad Gateway" >&2
+      exit 1
+    fi ;;
+esac
+exec $(command -v docker) "\$@"
+DOCKER
+chmod +x "$fake/aws" "$fake/docker"
 export PATH="$fake:$PATH" COMPOSE_FILE=compose.yaml:test/compose.yaml
 
 mkdir -p /etc/everkeep
@@ -38,6 +50,7 @@ APP_STAGE=staging
 $company
 ENV
 ./release.sh
+expect "$(ls -d "$fake"/refused* | wc -l)" 2 # both were tried again
 for _ in $(seq 20); do page /healthz >/dev/null && break || sleep 1; done # the first certificate
 expect "$(page /healthz)" 200
 expect "$(page /readyz)" 503

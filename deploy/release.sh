@@ -14,8 +14,20 @@ write_env() {
     "$1" "$PUBLIC_BASE_URL" "$AWS_REGION" >.env
 }
 
+# Docker Hub sometimes answers "502 Bad Gateway" for a moment.
+retry() {
+  local wait
+  for wait in 5 15 30; do
+    "$@" && return
+    say "Trying again in $wait seconds"
+    sleep "$wait"
+  done
+  "$@"
+}
+
 start() {
-  docker compose up -d --remove-orphans --wait --wait-timeout 300 &&
+  retry docker compose pull --quiet --policy missing caddy &&
+    docker compose up -d --remove-orphans --wait --wait-timeout 300 &&
     docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
 }
 
@@ -33,7 +45,7 @@ main() {
     --query Parameter.Value --output text | tr -d '\r' >"$etc/settings.env.new"
 
   say "Building $commit"
-  docker build --pull --tag "everkeep:$commit" ..
+  retry docker build --pull --tag "everkeep:$commit" ..
 
   if [ -n "$previous" ] && [ -f /srv/everkeep/everkeep.db ] && [ -z "${SKIP_BACKUP:-}" ]; then
     say "Backing up the database"
