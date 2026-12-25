@@ -189,7 +189,7 @@ ${timeZoneSelect(timeZone)}
       200,
       'Your cameras',
       `<p>Signed in as ${escapeHtml(user.email)}.</p>
-<p><a href="/clips">Your clips</a></p>${sections.join('')}
+<p><a href="/clips">Your clips</a> · <a href="/incidents">Incidents</a></p>${sections.join('')}
 <p>Everkeep saves motion and doorbell clips recorded after linking, without sound.</p>
 <p><a href="/account/delete">Delete my account</a></p>`,
     );

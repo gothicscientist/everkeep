@@ -146,6 +146,11 @@ export function createDriveDestination(options: DriveDestinationOptions) {
       }
     },
 
+    /** Downloads a saved file from the customer's Google Drive, or undefined if gone. */
+    async download(accountId: string, fileId: string): Promise<Buffer | undefined> {
+      return api.download(await accessToken(accountId), fileId);
+    },
+
     /** Moves our folder, with every clip in it, to the customer's trash. */
     async trashFolder(accountId: string): Promise<void> {
       const token = await accessToken(accountId);

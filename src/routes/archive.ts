@@ -267,7 +267,7 @@ ${input('toTime', 'To time', 'time', params.toTime)}
       }</p>
 ${filters(params, cameras, search.older)}
 ${list.join('')}${next}
-<p><a href="/ring/linked">Your cameras</a></p>`,
+<p><a href="/incidents">Incidents</a> · <a href="/ring/linked">Your cameras</a></p>`,
     );
   });
 

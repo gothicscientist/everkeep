@@ -78,6 +78,14 @@ export function createFakeGoogle() {
       files.set(id, { id, ...body, parentId: body.parents?.[0] });
       return json(200, { id });
     }
+    if (url.pathname.startsWith('/drive/v3/files/') && method === 'GET') {
+      const file = files.get(url.pathname.split('/').pop()!);
+      if (!file || file.trashed || !file.data) return json(404, {});
+      return new Response(new Uint8Array(file.data), {
+        status: 200,
+        headers: { 'Content-Type': 'video/mp4' },
+      });
+    }
     if (url.pathname.startsWith('/drive/v3/files/') && method === 'PATCH') {
       if (trashFails) return json(503, {});
       const file = files.get(url.pathname.split('/').pop()!);
@@ -161,6 +169,13 @@ export function createFakeGoogle() {
       return [...files.values()]
         .filter((file) => file.data)
         .map((file) => ({ path: pathOf(file), data: file.data! }));
+    },
+    /** Test helper to simulate a file missing or modified in Drive after save. */
+    setFileData(id: string, data: Buffer | undefined) {
+      const file = files.get(id);
+      if (!file) return;
+      if (data === undefined) files.delete(id);
+      else file.data = data;
     },
     folders() {
       return [...files.values()].filter((file) => !file.data).map(pathOf);

@@ -17,6 +17,10 @@ import type {
   Companion,
   DriveConnection,
   Erased,
+  IncidentRecord,
+  LocalCopy,
+  ManualClipRecord,
+  OfflineGap,
   Pairing,
   PendingLink,
   RingConnection,
@@ -107,6 +111,23 @@ const MIGRATIONS = [
       WHERE p.account_id = s.account_id AND p.device_id = s.device_id AND p.at < s.at
       ORDER BY p.at DESC LIMIT 1), '') <> 'offline';
   `,
+  // Incident folders, clip memberships, and owner-added MP4 records.
+  `
+  CREATE TABLE incidents (
+    id TEXT PRIMARY KEY, account_id TEXT NOT NULL, linked_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, data TEXT NOT NULL);
+  CREATE INDEX incidents_account ON incidents (account_id, updated_at DESC);
+  CREATE TABLE incident_clips (
+    incident_id TEXT NOT NULL, clip_id TEXT NOT NULL, account_id TEXT NOT NULL,
+    added_at INTEGER NOT NULL, PRIMARY KEY (incident_id, clip_id));
+  CREATE INDEX incident_clips_account ON incident_clips (account_id, clip_id);
+  CREATE TABLE manual_clips (
+    id TEXT PRIMARY KEY, account_id TEXT NOT NULL, incident_id TEXT NOT NULL,
+    linked_at INTEGER NOT NULL, event_time INTEGER NOT NULL, created_at INTEGER NOT NULL,
+    data TEXT NOT NULL);
+  CREATE INDEX manual_clips_incident ON manual_clips (incident_id, event_time);
+  CREATE INDEX manual_clips_account ON manual_clips (account_id, event_time);
+  `,
 ];
 
 /** Condition for writes that must not outlive the Ring account. Takes its id. */
@@ -134,6 +155,11 @@ const OF_THIS_LINK: Record<string, string> = {
   cameras: `linked_at >= ?2 OR ${HEARD_SINCE('cameras')}`,
   camera_status: `CASE source WHEN 'event' THEN at >= ?3
     ELSE linked_at >= ?2 OR (state = 'removed' AND at >= ?2 AND ${HEARD_SINCE('camera_status')}) END`,
+  incidents: 'linked_at >= ?2',
+  incident_clips: `added_at >= ?2
+    AND EXISTS (SELECT 1 FROM incidents i WHERE i.id = incident_id AND i.linked_at >= ?2)
+    AND EXISTS (SELECT 1 FROM clips c WHERE c.id = clip_id AND json_extract(c.data, '$.createdAt') >= ?2)`,
+  manual_clips: 'linked_at >= ?2',
 };
 
 const marks = (values: unknown[]) => values.map(() => '?').join(', ');
@@ -569,6 +595,7 @@ export function openSqliteStores(path: string): SqliteStores {
         );
       },
       async delete(id) {
+        run('DELETE FROM incident_clips WHERE clip_id = ?', id);
         run('DELETE FROM clips WHERE id = ?', id);
         run('DELETE FROM local_copies WHERE clip_id = ?', id);
       },
@@ -771,6 +798,133 @@ export function openSqliteStores(path: string): SqliteStores {
           .all(accountId, since);
         return new Map(rows.map((row) => [String(row.device_id), Number(row.total)]));
       },
+
+      async gaps(accountId, from, before) {
+        const rows = db
+          .prepare(
+            `SELECT account_id, device_id, started_at, start_source, ended_at, end_source
+             FROM offline_gaps
+             WHERE account_id = ? AND (ended_at IS NULL OR ended_at > ?) AND started_at < ?
+             ORDER BY started_at ASC, device_id ASC`,
+          )
+          .all(accountId, from, before);
+        return rows.map(
+          (row): OfflineGap => ({
+            accountId: String(row.account_id),
+            deviceId: String(row.device_id),
+            startedAt: Number(row.started_at),
+            startExact: row.start_source === 'event',
+            endedAt: row.ended_at === null ? undefined : Number(row.ended_at),
+            endExact: row.end_source === 'event',
+          }),
+        );
+      },
+    },
+
+    incidents: {
+      async list(accountIds) {
+        if (accountIds.length === 0) return [];
+        return many<IncidentRecord>(
+          `SELECT data FROM incidents WHERE account_id IN (${marks(accountIds)})
+           ORDER BY updated_at DESC, id ASC`,
+          ...accountIds,
+        );
+      },
+      async get(id) {
+        return one<IncidentRecord>('SELECT data FROM incidents WHERE id = ?', id);
+      },
+      async create(record) {
+        return (
+          run(
+            `INSERT INTO incidents (id, account_id, linked_at, created_at, updated_at, data)
+             SELECT ?1, ?2, json_extract(c.data, '$.linkedAt'), ?3, ?4, ?5
+             FROM connections c WHERE c.account_id = ?2`,
+            record.id,
+            record.accountId,
+            record.createdAt,
+            record.updatedAt,
+            JSON.stringify(record),
+          ) === 1
+        );
+      },
+      async update(id, { title, note, updatedAt }) {
+        const existing = one<IncidentRecord>('SELECT data FROM incidents WHERE id = ?', id);
+        if (!existing) return false;
+        const next: IncidentRecord = { ...existing, title, note, updatedAt };
+        return (
+          run(
+            'UPDATE incidents SET updated_at = ?, data = ? WHERE id = ?',
+            updatedAt,
+            JSON.stringify(next),
+            id,
+          ) === 1
+        );
+      },
+      async delete(id) {
+        atomically(() => {
+          run('DELETE FROM incident_clips WHERE incident_id = ?', id);
+          run('DELETE FROM manual_clips WHERE incident_id = ?', id);
+          run('DELETE FROM incidents WHERE id = ?', id);
+        });
+      },
+      async addClip(incidentId, clipId, accountId, addedAt) {
+        return (
+          run(
+            `INSERT INTO incident_clips (incident_id, clip_id, account_id, added_at)
+             SELECT ?1, ?2, ?3, ?4
+             WHERE EXISTS (SELECT 1 FROM incidents WHERE id = ?1 AND account_id = ?3)
+               AND EXISTS (SELECT 1 FROM clips WHERE id = ?2 AND account_id = ?3)
+             ON CONFLICT (incident_id, clip_id) DO NOTHING`,
+            incidentId,
+            clipId,
+            accountId,
+            addedAt,
+          ) === 1 ||
+          db
+            .prepare(
+              'SELECT 1 FROM incident_clips WHERE incident_id = ? AND clip_id = ? AND account_id = ?',
+            )
+            .get(incidentId, clipId, accountId) !== undefined
+        );
+      },
+      async removeClip(incidentId, clipId) {
+        run('DELETE FROM incident_clips WHERE incident_id = ? AND clip_id = ?', incidentId, clipId);
+      },
+      async listClips(incidentId) {
+        return many<ClipRecord>(
+          `SELECT c.data FROM incident_clips ic
+           JOIN clips c ON c.id = ic.clip_id
+           WHERE ic.incident_id = ?
+           ORDER BY c.event_time ASC, c.id ASC`,
+          incidentId,
+        );
+      },
+      async addManualClip(record) {
+        return (
+          run(
+            `INSERT INTO manual_clips (id, account_id, incident_id, linked_at, event_time, created_at, data)
+             SELECT ?1, ?2, ?3, json_extract(c.data, '$.linkedAt'), ?4, ?5, ?6
+             FROM connections c
+             WHERE c.account_id = ?2
+               AND EXISTS (SELECT 1 FROM incidents WHERE id = ?3 AND account_id = ?2)`,
+            record.id,
+            record.accountId,
+            record.incidentId,
+            record.eventTime,
+            record.createdAt,
+            JSON.stringify(record),
+          ) === 1
+        );
+      },
+      async removeManualClip(incidentId, manualId) {
+        run('DELETE FROM manual_clips WHERE incident_id = ? AND id = ?', incidentId, manualId);
+      },
+      async listManualClips(incidentId) {
+        return many<ManualClipRecord>(
+          `SELECT data FROM manual_clips WHERE incident_id = ? ORDER BY event_time ASC, id ASC`,
+          incidentId,
+        );
+      },
     },
 
     companions: {
@@ -881,6 +1035,20 @@ export function openSqliteStores(path: string): SqliteStores {
             .prepare("SELECT 1 FROM local_copies WHERE clip_id = ? AND status = 'saved' LIMIT 1")
             .get(clipId) !== undefined
         );
+      },
+      async listCopies(clipIds) {
+        const grouped = new Map<string, LocalCopy[]>();
+        if (clipIds.length === 0) return grouped;
+        const rows = db
+          .prepare(`SELECT clip_id, data FROM local_copies WHERE clip_id IN (${marks(clipIds)})`)
+          .all(...clipIds);
+        for (const row of rows) {
+          const id = String(row.clip_id);
+          const list = grouped.get(id) ?? [];
+          list.push(JSON.parse(String(row.data)) as LocalCopy);
+          grouped.set(id, list);
+        }
+        return grouped;
       },
     },
 

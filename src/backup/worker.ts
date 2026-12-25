@@ -118,6 +118,7 @@ export function createBackup(options: BackupOptions) {
       .get(record.accountId)
       .then((connection) => connection && stores.users.findById(connection.userId));
     const fileIds: string[] = [];
+    const files: NonNullable<ClipRecord['saved']>['files'] = [];
     let partial = false;
 
     for (const [index, { start, duration }] of clipRanges(event.start, event.end).entries()) {
@@ -133,6 +134,7 @@ export function createBackup(options: BackupOptions) {
         return undefined;
       }
       partial ||= clip.partial;
+      const sha256 = createHash('sha256').update(clip.data).digest('hex');
       const file: ClipFile = {
         ...clipPath(record, user?.timeZone, index + 1),
         // A revised recording gets a new key, so it is uploaded again.
@@ -145,9 +147,17 @@ export function createBackup(options: BackupOptions) {
         ].join('|'),
         data: clip.data,
       };
-      fileIds.push(await destination.save(record.accountId, file));
+      const id = await destination.save(record.accountId, file);
+      fileIds.push(id);
+      files.push({
+        id,
+        name: file.name,
+        bytes: clip.data.length,
+        sha256,
+        savedAt: now(),
+      });
     }
-    return { fileIds, partial };
+    return { fileIds, files, partial };
   }
 
   const recordingOf = ({ start, end, prerollOffset }: RingHistoryEvent) => ({
@@ -204,7 +214,7 @@ export function createBackup(options: BackupOptions) {
     record.reason = undefined;
     record.attempts = 0; // the second look gets its own retries
     record.partial = copied.partial;
-    record.saved = { start, end, prerollOffset, fileIds: copied.fileIds };
+    record.saved = { start, end, prerollOffset, fileIds: copied.fileIds, files: copied.files };
     return wait(record, Math.max(end + RECHECK_AFTER - now(), 0));
   }
 
@@ -225,7 +235,7 @@ export function createBackup(options: BackupOptions) {
     if (!copied) return; // keep the copy we have
 
     const { start, end, prerollOffset } = event;
-    record.saved = { start, end, prerollOffset, fileIds: copied.fileIds };
+    record.saved = { start, end, prerollOffset, fileIds: copied.fileIds, files: copied.files };
     record.partial = copied.partial;
     // Only now is it safe to remove what was replaced.
     for (const fileId of saved.fileIds) {
