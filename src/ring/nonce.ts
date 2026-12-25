@@ -1,11 +1,12 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-const VALID_FOR_MS = 600_000;
+/** How long after Ring made a link it can be used. */
+export const LINK_VALID_MS = 600_000;
 
 export function isFreshTimestamp(time: string, now: number): boolean {
   if (!/^\d{13}$/.test(time)) return false;
   const age = now - Number(time);
-  return age >= 0 && age <= VALID_FOR_MS;
+  return age >= 0 && age <= LINK_VALID_MS;
 }
 
 /** Ring's linking nonce: unpadded base64url HMAC-SHA256 of "<time_ms>:<account_id>". */
