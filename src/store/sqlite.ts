@@ -10,6 +10,8 @@ import { dirname } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type { TokenCipher } from '../crypto.js';
 import type {
+  AlertDelivery,
+  AlertPreferences,
   ArchiveItem,
   BillingRecord,
   CameraRecord,
@@ -128,6 +130,27 @@ const MIGRATIONS = [
   CREATE INDEX manual_clips_incident ON manual_clips (incident_id, event_time);
   CREATE INDEX manual_clips_account ON manual_clips (account_id, event_time);
   `,
+  // Returning-customer email sign-in challenges, notification preferences, and calm alert log.
+  `
+  CREATE TABLE auth_challenges (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL,
+    code_hash TEXT NOT NULL, magic_hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, used_at INTEGER);
+  CREATE INDEX auth_challenges_user ON auth_challenges (user_id, created_at DESC);
+  CREATE INDEX auth_challenges_email ON auth_challenges (email, created_at DESC);
+  CREATE TABLE alert_prefs (
+    user_id TEXT PRIMARY KEY,
+    saving_stopped INTEGER NOT NULL DEFAULT 1,
+    camera_offline INTEGER NOT NULL DEFAULT 1,
+    monthly_digest INTEGER NOT NULL DEFAULT 1,
+    updated_at INTEGER NOT NULL);
+  CREATE TABLE alert_deliveries (
+    account_id TEXT NOT NULL, kind TEXT NOT NULL, dedupe_key TEXT NOT NULL,
+    sent_at INTEGER NOT NULL, data TEXT NOT NULL,
+    PRIMARY KEY (account_id, kind, dedupe_key));
+  CREATE INDEX alert_deliveries_kind ON alert_deliveries (account_id, kind, sent_at DESC);
+  `,
 ];
 
 /** Condition for writes that must not outlive the Ring account. Takes its id. */
@@ -160,6 +183,7 @@ const OF_THIS_LINK: Record<string, string> = {
     AND EXISTS (SELECT 1 FROM incidents i WHERE i.id = incident_id AND i.linked_at >= ?2)
     AND EXISTS (SELECT 1 FROM clips c WHERE c.id = clip_id AND json_extract(c.data, '$.createdAt') >= ?2)`,
   manual_clips: 'linked_at >= ?2',
+  alert_deliveries: 'sent_at >= ?2',
 };
 
 const marks = (values: unknown[]) => values.map(() => '?').join(', ');
@@ -265,12 +289,23 @@ export function openSqliteStores(path: string): SqliteStores {
     .all()
     .map((row) => String(row.name));
 
-  const deleteUnlinkedUser = (id: string) =>
-    run(
-      `DELETE FROM users WHERE id = ?1
-       AND NOT EXISTS (SELECT 1 FROM connections WHERE user_id = ?1)`,
-      id,
-    );
+  const userTables = db
+    .prepare(
+      `SELECT t.name FROM sqlite_master t JOIN pragma_table_info(t.name) c
+       WHERE t.type = 'table' AND c.name = 'user_id' AND t.name <> 'connections'`,
+    )
+    .all()
+    .map((row) => String(row.name));
+
+  const deleteUnlinkedUser = (id: string) => {
+    const stillHasLink =
+      db.prepare('SELECT 1 FROM connections WHERE user_id = ? LIMIT 1').get(id) !== undefined;
+    if (stillHasLink) return 0;
+    for (const table of userTables) {
+      run(`DELETE FROM ${table} WHERE user_id = ?`, id);
+    }
+    return run('DELETE FROM users WHERE id = ?', id);
+  };
 
   /** What was erased while each piece of work ran, up to which moment. */
   const watches = new Set<Map<string, number>>();
@@ -337,6 +372,7 @@ export function openSqliteStores(path: string): SqliteStores {
       );
       if (connection) {
         deleteUnlinkedUser(connection.userId);
+        run('DELETE FROM auth_challenges WHERE user_id = ?', connection.userId);
         run('UPDATE users SET generation = ? WHERE id = ?', randomUUID(), connection.userId);
       }
     } else {
@@ -388,8 +424,10 @@ export function openSqliteStores(path: string): SqliteStores {
         // A replacement login invalidates every browser holding the old grant
         // and retires old queued retries, even when Ring delivers the removal late.
         if (existing) {
+          run('DELETE FROM auth_challenges WHERE user_id = ?', customer.id);
           run('UPDATE users SET generation = ? WHERE id = ?', randomUUID(), customer.id);
           if (existing.userId !== customer.id) {
+            run('DELETE FROM auth_challenges WHERE user_id = ?', existing.userId);
             run('UPDATE users SET generation = ? WHERE id = ?', randomUUID(), existing.userId);
           }
           retireInboxBefore(accountId, confirmedAt, at, true);
@@ -493,8 +531,232 @@ export function openSqliteStores(path: string): SqliteStores {
       async findById(id) {
         return user('id', id);
       },
+      async findByEmail(email) {
+        return user('email', email.trim().toLowerCase());
+      },
       async setTimeZone(id, timeZone) {
         run('UPDATE users SET time_zone = ? WHERE id = ?', timeZone, id);
+      },
+    },
+
+    authChallenges: {
+      async create(challenge, now) {
+        const normalized = challenge.email.trim().toLowerCase();
+        return atomically(() => {
+          // Keep recent rate-limit history for 2 hours, purge older expired rows.
+          run('DELETE FROM auth_challenges WHERE expires_at <= ? AND created_at < ?', now, now - 2 * 60 * 60_000);
+          const linked =
+            db
+              .prepare(
+                `SELECT 1 FROM users u
+                 WHERE u.id = ? AND EXISTS (SELECT 1 FROM connections c WHERE c.user_id = u.id)`,
+              )
+              .get(challenge.userId) !== undefined;
+          if (!linked) return false;
+          // Invalidate earlier unused codes/links for this customer.
+          run(
+            'UPDATE auth_challenges SET used_at = ? WHERE user_id = ? AND used_at IS NULL',
+            now,
+            challenge.userId,
+          );
+          return (
+            run(
+              `INSERT INTO auth_challenges
+               (id, user_id, email, code_hash, magic_hash, created_at, expires_at, attempts, used_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL)`,
+              challenge.id,
+              challenge.userId,
+              normalized,
+              challenge.codeHash,
+              challenge.magicHash,
+              challenge.createdAt,
+              challenge.expiresAt,
+            ) === 1
+          );
+        });
+      },
+      async recentStats(email, since) {
+        const normalized = email.trim().toLowerCase();
+        const row = db
+          .prepare(
+            `SELECT count(*) AS total, max(created_at) AS latest
+             FROM auth_challenges WHERE email = ? AND created_at >= ?`,
+          )
+          .get(normalized, since);
+        return {
+          count: Number(row?.total ?? 0),
+          ...(row?.latest === null || row?.latest === undefined
+            ? {}
+            : { latestAt: Number(row.latest) }),
+        };
+      },
+      async latestActiveByEmail(email, now) {
+        const normalized = email.trim().toLowerCase();
+        const row = db
+          .prepare(
+            `SELECT * FROM auth_challenges
+             WHERE email = ? AND used_at IS NULL AND expires_at > ?
+             ORDER BY created_at DESC LIMIT 1`,
+          )
+          .get(normalized, now);
+        if (!row) return undefined;
+        return {
+          id: String(row.id),
+          userId: String(row.user_id),
+          email: String(row.email),
+          codeHash: String(row.code_hash),
+          magicHash: String(row.magic_hash),
+          createdAt: Number(row.created_at),
+          expiresAt: Number(row.expires_at),
+          attempts: Number(row.attempts),
+        };
+      },
+      async findActiveByMagicHash(magicHash, now) {
+        const row = db
+          .prepare(
+            `SELECT * FROM auth_challenges
+             WHERE magic_hash = ? AND used_at IS NULL AND expires_at > ?`,
+          )
+          .get(magicHash, now);
+        if (!row) return undefined;
+        return {
+          id: String(row.id),
+          userId: String(row.user_id),
+          email: String(row.email),
+          codeHash: String(row.code_hash),
+          magicHash: String(row.magic_hash),
+          createdAt: Number(row.created_at),
+          expiresAt: Number(row.expires_at),
+          attempts: Number(row.attempts),
+        };
+      },
+      async consume(id, now, maxAttempts) {
+        return (
+          run(
+            `UPDATE auth_challenges SET used_at = ?
+             WHERE id = ? AND used_at IS NULL AND expires_at > ? AND attempts < ?`,
+            now,
+            id,
+            now,
+            maxAttempts,
+          ) === 1
+        );
+      },
+      async recordFailure(id, now, maxAttempts) {
+        return atomically(() => {
+          run(
+            `UPDATE auth_challenges
+             SET attempts = attempts + 1,
+                 used_at = CASE WHEN attempts + 1 >= ? THEN ? ELSE used_at END
+             WHERE id = ? AND used_at IS NULL`,
+            maxAttempts,
+            now,
+            id,
+          );
+          const row = db.prepare('SELECT attempts FROM auth_challenges WHERE id = ?').get(id);
+          return Number(row?.attempts ?? maxAttempts);
+        });
+      },
+    },
+
+    alerts: {
+      async getPrefs(userId) {
+        const row = db.prepare('SELECT * FROM alert_prefs WHERE user_id = ?').get(userId);
+        if (!row) {
+          return { savingStopped: true, cameraOffline: true, monthlyDigest: true };
+        }
+        return {
+          savingStopped: Number(row.saving_stopped) !== 0,
+          cameraOffline: Number(row.camera_offline) !== 0,
+          monthlyDigest: Number(row.monthly_digest) !== 0,
+        };
+      },
+      async setPrefs(userId, patch, at) {
+        return atomically(() => {
+          const exists = db.prepare('SELECT 1 FROM users WHERE id = ?').get(userId) !== undefined;
+          if (!exists) return false;
+          const row = db.prepare('SELECT * FROM alert_prefs WHERE user_id = ?').get(userId);
+          const current: AlertPreferences = row
+            ? {
+                savingStopped: Number(row.saving_stopped) !== 0,
+                cameraOffline: Number(row.camera_offline) !== 0,
+                monthlyDigest: Number(row.monthly_digest) !== 0,
+              }
+            : { savingStopped: true, cameraOffline: true, monthlyDigest: true };
+          const next: AlertPreferences = { ...current, ...patch };
+          run(
+            `INSERT INTO alert_prefs (user_id, saving_stopped, camera_offline, monthly_digest, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (user_id) DO UPDATE SET
+               saving_stopped = excluded.saving_stopped,
+               camera_offline = excluded.camera_offline,
+               monthly_digest = excluded.monthly_digest,
+               updated_at = excluded.updated_at`,
+            userId,
+            next.savingStopped ? 1 : 0,
+            next.cameraOffline ? 1 : 0,
+            next.monthlyDigest ? 1 : 0,
+            at,
+          );
+          return true;
+        });
+      },
+      async hasDelivered(accountId, kind, dedupeKey) {
+        return (
+          db
+            .prepare(
+              'SELECT 1 FROM alert_deliveries WHERE account_id = ? AND kind = ? AND dedupe_key = ?',
+            )
+            .get(accountId, kind, dedupeKey) !== undefined
+        );
+      },
+      async latestDelivery(accountId, kind) {
+        const row = db
+          .prepare(
+            `SELECT * FROM alert_deliveries
+             WHERE account_id = ? AND kind = ?
+             ORDER BY sent_at DESC LIMIT 1`,
+          )
+          .get(accountId, kind);
+        if (!row) return undefined;
+        return {
+          accountId: String(row.account_id),
+          kind: String(row.kind) as AlertDelivery['kind'],
+          dedupeKey: String(row.dedupe_key),
+          sentAt: Number(row.sent_at),
+          data: JSON.parse(String(row.data)) as Record<string, unknown>,
+        };
+      },
+      async listDeliveries(accountId, kind) {
+        return db
+          .prepare(
+            `SELECT * FROM alert_deliveries
+             WHERE account_id = ? AND kind = ?
+             ORDER BY sent_at DESC`,
+          )
+          .all(accountId, kind)
+          .map((row) => ({
+            accountId: String(row.account_id),
+            kind: String(row.kind) as AlertDelivery['kind'],
+            dedupeKey: String(row.dedupe_key),
+            sentAt: Number(row.sent_at),
+            data: JSON.parse(String(row.data)) as Record<string, unknown>,
+          }));
+      },
+      async recordDelivery(delivery) {
+        return (
+          run(
+            `INSERT INTO alert_deliveries (account_id, kind, dedupe_key, sent_at, data)
+             SELECT ?, ?, ?, ?, ? WHERE ${STILL_LINKED}
+             ON CONFLICT (account_id, kind, dedupe_key) DO NOTHING`,
+            delivery.accountId,
+            delivery.kind,
+            delivery.dedupeKey,
+            delivery.sentAt,
+            JSON.stringify(delivery.data ?? {}),
+            delivery.accountId,
+          ) === 1
+        );
       },
     },
 
@@ -609,6 +871,17 @@ export function openSqliteStores(path: string): SqliteStores {
         return many<ClipRecord>(
           'SELECT data FROM clips WHERE account_id = ? ORDER BY event_time DESC',
           accountId,
+        );
+      },
+      async waitingForSpace(accountId, since) {
+        return (
+          db
+            .prepare(
+              `SELECT 1 FROM clips WHERE account_id = ? AND event_time >= ?
+                 AND json_extract(data, '$.status') = 'waiting'
+                 AND json_extract(data, '$.reason') = 'storage_full' LIMIT 1`,
+            )
+            .get(accountId, since) !== undefined
         );
       },
       async listByEvent(accountId, eventId) {

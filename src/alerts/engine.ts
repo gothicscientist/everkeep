@@ -1,0 +1,475 @@
+/**
+ * Calm retention & operations email alert engine (Design Board 004):
+ * - Immediate "Saving stopped" alert when Google Drive disconnects or fills up (deduped).
+ * - 15-minute double-check "Camera offline" alert with multi-camera coalescing (Wi-Fi first)
+ *   and max 1 routine offline email per 24 hours.
+ * - Single "Camera back online" recovery email (only if an offline alert went out).
+ * - Monthly Backup Health Digest per completed calendar month in the customer's time zone,
+ *   omitting "past 180 days" in month 1 and stating the exact date the first clip turns 180 days old.
+ */
+import type { DriveDestination } from '../drive/destination.js';
+import type { EmailTransport } from '../email/ses.js';
+import {
+  renderBackOnlineEmail,
+  renderMonthlyDigestEmail,
+  renderOfflineGapEmail,
+  renderSavingStoppedEmail,
+} from '../email/templates.js';
+import type { Logger } from '../log.js';
+import { DEFAULT_TIME_ZONE } from '../routes/account.js';
+import { RING_KEEPS_MS } from '../routes/archive.js';
+import type { CameraRecord, ClipRecord, OfflineGap, RingConnection, Stores, User } from '../store/types.js';
+import { dateAndTime, timeRanges } from '../time.js';
+import type { UnsubscribeCategory, UnsubscribeTokens } from './unsubscribe.js';
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+const OFFLINE_CONFIRM_MS = 15 * MINUTE_MS;
+const OFFLINE_GROUP_WINDOW_MS = 15 * MINUTE_MS;
+const OFFLINE_CALM_COOLDOWN_MS = 24 * 60 * MINUTE_MS;
+
+export interface AlertEngineDeps {
+  stores: Stores;
+  drive?: DriveDestination;
+  email?: EmailTransport;
+  unsubscribe: UnsubscribeTokens;
+  publicBaseUrl: string;
+  companyName: string;
+  postalAddress: string;
+  pc: boolean;
+  logger: Logger;
+  now?: () => number;
+}
+
+export interface AlertRunResult {
+  sent: number;
+}
+
+function formatDuration(ms: number): string {
+  const totalMin = Math.max(1, Math.round(ms / MINUTE_MS));
+  if (totalMin < 60) return `${totalMin} min`;
+  const hours = Math.floor(totalMin / 60);
+  const mins = totalMin % 60;
+  return mins > 0 ? `${hours} hr ${mins} min` : `${hours} hr`;
+}
+
+function formatGapWindow(gap: OfflineGap, timeZone: string): string {
+  const start = dateAndTime(gap.startedAt, timeZone);
+  if (gap.endedAt === undefined) return start.time;
+  const end = dateAndTime(gap.endedAt, timeZone);
+  const sameDay = start.date === end.date;
+  return sameDay ? `${start.time} to ${end.time}` : `${start.date} ${start.time} to ${end.date} ${end.time}`;
+}
+
+/** Local YYYY, MM (1..12) for `at` in `timeZone`. */
+function localYearMonth(at: number, timeZone: string): { year: number; month: number } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(at);
+  const year = Number(parts.find((p) => p.type === 'year')?.value);
+  const month = Number(parts.find((p) => p.type === 'month')?.value);
+  return { year, month };
+}
+
+function previousMonth(year: number, month: number): {
+  key: string;
+  label: string;
+  fromDate: string;
+  toDate: string;
+} {
+  const prevYear = month === 1 ? year - 1 : year;
+  const prevMonth = month === 1 ? 12 : month - 1;
+  const mm = String(prevMonth).padStart(2, '0');
+  const lastDay = new Date(Date.UTC(prevYear, prevMonth, 0)).getUTCDate();
+  const dd = String(lastDay).padStart(2, '0');
+  const label = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long' }).format(
+    Date.UTC(prevYear, prevMonth - 1, 15),
+  );
+  return {
+    key: `${prevYear}-${mm}`,
+    label,
+    fromDate: `${prevYear}-${mm}-01`,
+    toDate: `${prevYear}-${mm}-${dd}`,
+  };
+}
+
+function isCameraInPlan(
+  camera: CameraRecord,
+  coverage: { deviceIds: string[]; locationIds: string[]; expiresAt: number }[],
+  at: number,
+): boolean {
+  return coverage.some(
+    (entry) =>
+      entry.expiresAt > at &&
+      (entry.deviceIds.includes(camera.deviceId) ||
+        (camera.locationId !== undefined && entry.locationIds.includes(camera.locationId))),
+  );
+}
+
+function explainFailure(clips: ClipRecord[], timeZone: string): string | undefined {
+  const failed = clips.filter((c) => c.status === 'not_saved');
+  if (failed.length === 0) return undefined;
+  const counts = new Map<string, { count: number; latestAt: number }>();
+  for (const clip of failed) {
+    const key = clip.reason ?? 'failed';
+    const prev = counts.get(key);
+    counts.set(key, {
+      count: (prev?.count ?? 0) + 1,
+      latestAt: Math.max(prev?.latestAt ?? 0, clip.eventTime),
+    });
+  }
+  const top = [...counts.entries()].sort((a, b) => b[1].count - a[1].count)[0];
+  if (!top) return undefined;
+  const [reason, info] = top;
+  const onDate = dateAndTime(info.latestAt, timeZone).date;
+  switch (reason) {
+    case 'storage_full':
+      return `Google Drive was full on ${onDate}.`;
+    case 'relink_needed':
+      return `Ring needed to be reconnected on ${onDate}.`;
+    case 'encrypted':
+      return 'Video encryption was turned on for a camera.';
+    case 'no_destination':
+      return 'Google Drive was not connected yet.';
+    default:
+      return undefined;
+  }
+}
+
+export function createAlertEngine(deps: AlertEngineDeps) {
+  const now = deps.now ?? Date.now;
+  let running = false;
+
+  function stopUrlFor(userId: string, category: UnsubscribeCategory): string {
+    const token = deps.unsubscribe.issue(userId, category);
+    return `${deps.publicBaseUrl}/alerts/unsubscribe?token=${encodeURIComponent(token)}`;
+  }
+
+  async function processAccount(
+    connection: RingConnection,
+    user: User,
+    at: number,
+  ): Promise<number> {
+    if (!deps.email) return 0;
+    const accountId = connection.accountId;
+    const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
+    const billing = await deps.stores.billing.get(accountId);
+    const activeCoverage = (billing?.coverage ?? []).filter((c) => c.expiresAt > at);
+    const hasActivePlan = activeCoverage.length > 0;
+    const prefs = await deps.stores.alerts.getPrefs(user.id);
+
+    const openUrl = `${deps.publicBaseUrl}/clips`;
+    const emailsUrl = `${deps.publicBaseUrl}/settings/emails`;
+    let sent = 0;
+
+    // 1. Immediate "Saving stopped" alert (Google Drive disconnected or storage full).
+    if (hasActivePlan && prefs.savingStopped) {
+      let stoppedReason: { reason: 'drive_disconnected' | 'storage_full'; dedupeKey: string } | undefined;
+      if (deps.drive) {
+        const driveRecord = await deps.stores.drive.get(accountId);
+        if (driveRecord?.status === 'needs_reconnect') {
+          stoppedReason = {
+            reason: 'drive_disconnected',
+            dedupeKey: `drive_disconnected:${driveRecord.connectedAt}`,
+          };
+        }
+      }
+      if (!stoppedReason) {
+        // Clips wait up to a day for space. Once Drive has room they stop waiting,
+        // so a problem the customer already fixed never triggers another email.
+        if (await deps.stores.clips.waitingForSpace(accountId, at - 3 * DAY_MS)) {
+          const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone }).format(at);
+          stoppedReason = {
+            reason: 'storage_full',
+            dedupeKey: `storage_full:${dayKey}`,
+          };
+        }
+      }
+
+      if (
+        stoppedReason &&
+        !(await deps.stores.alerts.hasDelivered(accountId, 'saving_stopped', stoppedReason.dedupeKey))
+      ) {
+        const rendered = renderSavingStoppedEmail({
+          reason: stoppedReason.reason,
+          openUrl: `${deps.publicBaseUrl}/ring/linked`,
+          emailsUrl,
+          stopUrl: stopUrlFor(user.id, 'saving_stopped'),
+          companyName: deps.companyName,
+          postalAddress: deps.postalAddress,
+          pc: deps.pc,
+        });
+        await deps.email.send({
+          to: user.email,
+          subject: rendered.subject,
+          html: rendered.html,
+          text: rendered.text,
+          headers: rendered.headers,
+        });
+        await deps.stores.alerts.recordDelivery({
+          accountId,
+          kind: 'saving_stopped',
+          dedupeKey: stoppedReason.dedupeKey,
+          sentAt: at,
+          data: { reason: stoppedReason.reason },
+        });
+        sent += 1;
+      }
+    }
+
+    // 2. Camera offline (15-min double-check + grouped coalescing) & Back online recovery.
+    if (hasActivePlan && prefs.cameraOffline) {
+      const allCameras = (await deps.stores.cameras.list([accountId])).filter((c) => !c.removedAt);
+      const inPlanCameras = allCameras.filter((c) => isCameraInPlan(c, activeCoverage, at));
+      const byId = new Map(inPlanCameras.map((c) => [c.deviceId, c]));
+      const gaps = await deps.stores.archive.gaps(accountId, at - 30 * DAY_MS, at + 1);
+
+      // 2a. Open gaps confirmed offline for >= 15 minutes.
+      const openEligible: OfflineGap[] = [];
+      for (const gap of gaps) {
+        if (gap.endedAt !== undefined) continue;
+        if (!byId.has(gap.deviceId)) continue;
+        if (at - gap.startedAt < OFFLINE_CONFIRM_MS) continue;
+        const gapKey = `${gap.deviceId}:${gap.startedAt}`;
+        if (await deps.stores.alerts.hasDelivered(accountId, 'offline_gap', gapKey)) continue;
+        openEligible.push(gap);
+      }
+
+      if (openEligible.length > 0) {
+        const lastAlert = await deps.stores.alerts.latestDelivery(accountId, 'offline_alert');
+        const withinCalmCap = lastAlert !== undefined && at - lastAlert.sentAt < OFFLINE_CALM_COOLDOWN_MS;
+        if (!withinCalmCap) {
+          openEligible.sort((a, b) => a.startedAt - b.startedAt);
+          const anchor = openEligible[0]!.startedAt;
+          // Cameras dropping within 15 minutes of each other share one email.
+          const grouped = openEligible.filter(
+            (g) => Math.abs(g.startedAt - anchor) <= OFFLINE_GROUP_WINDOW_MS,
+          );
+          const offlineIds = new Set(grouped.map((g) => g.deviceId));
+          const offlineNames = grouped.map((g) => byId.get(g.deviceId)!.name);
+          const activeOthers = inPlanCameras
+            .filter((c) => !offlineIds.has(c.deviceId) && c.online !== false)
+            .map((c) => c.name);
+          const sinceText = dateAndTime(anchor, timeZone).time;
+          const rendered = renderOfflineGapEmail({
+            cameras: offlineNames,
+            sinceText,
+            activeOthers,
+            openUrl,
+            emailsUrl,
+            stopUrl: stopUrlFor(user.id, 'camera_offline'),
+            companyName: deps.companyName,
+            postalAddress: deps.postalAddress,
+            pc: deps.pc,
+          });
+          await deps.email.send({
+            to: user.email,
+            subject: rendered.subject,
+            html: rendered.html,
+            text: rendered.text,
+            headers: rendered.headers,
+          });
+          await deps.stores.alerts.recordDelivery({
+            accountId,
+            kind: 'offline_alert',
+            dedupeKey: `${anchor}:${grouped.map((g) => g.deviceId).sort().join(',')}`,
+            sentAt: at,
+            data: { cameras: offlineNames },
+          });
+          for (const g of grouped) {
+            await deps.stores.alerts.recordDelivery({
+              accountId,
+              kind: 'offline_gap',
+              dedupeKey: `${g.deviceId}:${g.startedAt}`,
+              sentAt: at,
+              data: { deviceId: g.deviceId, startedAt: g.startedAt },
+            });
+          }
+          sent += 1;
+        }
+      }
+
+      // 2b. Closed gaps that previously triggered an offline alert -> send ONE recovery email.
+      const recovered: OfflineGap[] = [];
+      for (const gap of gaps) {
+        if (gap.endedAt === undefined) continue;
+        if (!byId.has(gap.deviceId)) continue;
+        const gapKey = `${gap.deviceId}:${gap.startedAt}`;
+        const wasAlerted = await deps.stores.alerts.hasDelivered(accountId, 'offline_gap', gapKey);
+        if (!wasAlerted) continue;
+        const alreadyRecovered = await deps.stores.alerts.hasDelivered(
+          accountId,
+          'back_online',
+          gapKey,
+        );
+        if (alreadyRecovered) continue;
+        recovered.push(gap);
+      }
+
+      if (recovered.length > 0) {
+        const rendered = renderBackOnlineEmail({
+          cameras: recovered.map((g) => ({
+            camera: byId.get(g.deviceId)!.name,
+            times: formatGapWindow(g, timeZone),
+            duration: formatDuration((g.endedAt ?? at) - g.startedAt),
+          })),
+          openUrl,
+          emailsUrl,
+          stopUrl: stopUrlFor(user.id, 'camera_offline'),
+          companyName: deps.companyName,
+          postalAddress: deps.postalAddress,
+        });
+        await deps.email.send({
+          to: user.email,
+          subject: rendered.subject,
+          html: rendered.html,
+          text: rendered.text,
+          headers: rendered.headers,
+        });
+        for (const g of recovered) {
+          await deps.stores.alerts.recordDelivery({
+            accountId,
+            kind: 'back_online',
+            dedupeKey: `${g.deviceId}:${g.startedAt}`,
+            sentAt: at,
+            data: { endedAt: g.endedAt },
+          });
+        }
+        sent += 1;
+      }
+    }
+
+    // 3. Monthly Backup Health Digest (once per completed calendar month in customer's time zone).
+    if (prefs.monthlyDigest) {
+      const ym = localYearMonth(at, timeZone);
+      const prev = previousMonth(ym.year, ym.month);
+      const ranges = timeRanges({ from: prev.fromDate, to: prev.toDate }, timeZone);
+      const monthStart = ranges?.[0]?.from;
+      const monthEnd = ranges?.[ranges.length - 1]?.before;
+
+      if (
+        monthStart !== undefined &&
+        monthEnd !== undefined &&
+        connection.linkedAt < monthEnd &&
+        !(await deps.stores.alerts.hasDelivered(accountId, 'monthly_digest', prev.key))
+      ) {
+        const allAccountClips = await deps.stores.clips.listByAccount(accountId);
+        const monthClips = allAccountClips.filter(
+          (c) => c.eventTime >= monthStart && c.eventTime < monthEnd,
+        );
+        const savedMonth = monthClips.filter((c) => c.status === 'saved');
+        const failedMonth = monthClips.filter((c) => c.status === 'not_saved');
+        const counts = await deps.stores.archive.counts([accountId], at - RING_KEEPS_MS);
+        const cameras = (await deps.stores.cameras.list([accountId])).filter((c) => !c.removedAt);
+        const byId = new Map(cameras.map((c) => [c.deviceId, c]));
+
+        // Per-camera counts for the month.
+        const perCam = new Map<string, number>();
+        for (const clip of savedMonth) {
+          const name = byId.get(clip.deviceId)?.name ?? clip.deviceName ?? 'Camera';
+          perCam.set(name, (perCam.get(name) ?? 0) + 1);
+        }
+        const cameraCounts = [...perCam.entries()]
+          .map(([camera, clips]) => ({ camera, clips }))
+          .sort((a, b) => b.clips - a.clips || a.camera.localeCompare(b.camera));
+
+        // Earliest saved clip date -> first-month 180-day milestone note.
+        let earliestSaved: number | undefined;
+        for (const c of allAccountClips) {
+          if (c.status === 'saved') {
+            earliestSaved =
+              earliestSaved === undefined ? c.eventTime : Math.min(earliestSaved, c.eventTime);
+          }
+        }
+        const first180Date =
+          counts.older === 0 && earliestSaved !== undefined
+            ? dateAndTime(earliestSaved + RING_KEEPS_MS, timeZone).date
+            : undefined;
+
+        // Notable offline gaps (>= 15 min) during that month.
+        const monthGaps = await deps.stores.archive.gaps(accountId, monthStart, monthEnd);
+        const gapNotes = monthGaps
+          .filter((g) => (g.endedAt ?? monthEnd) - g.startedAt >= OFFLINE_CONFIRM_MS)
+          .slice(0, 3)
+          .map((g) => {
+            const name = byId.get(g.deviceId)?.name ?? 'Camera';
+            const dur = formatDuration((g.endedAt ?? monthEnd) - g.startedAt);
+            const onDate = dateAndTime(g.startedAt, timeZone).date;
+            return `${name} was offline for ${dur} on ${onDate}.`;
+          });
+
+        if (savedMonth.length > 0 || failedMonth.length > 0 || counts.kept > 0) {
+          const activeCameras = cameras.filter((c) => isCameraInPlan(c, activeCoverage, at)).length;
+          const rendered = renderMonthlyDigestEmail({
+            monthLabel: prev.label,
+            monthCount: savedMonth.length,
+            totalSaved: counts.kept,
+            past180Days: counts.older,
+            first180Date,
+            activeCameras: activeCameras || cameraCounts.length,
+            failedCount: failedMonth.length,
+            failedNote: explainFailure(failedMonth, timeZone),
+            cameraCounts,
+            notes: gapNotes,
+            openUrl,
+            failedUrl: `${deps.publicBaseUrl}/clips?show=not_saved`,
+            emailsUrl,
+            stopUrl: stopUrlFor(user.id, 'monthly_digest'),
+            companyName: deps.companyName,
+            postalAddress: deps.postalAddress,
+            pc: deps.pc,
+          });
+          await deps.email.send({
+            to: user.email,
+            subject: rendered.subject,
+            html: rendered.html,
+            text: rendered.text,
+            headers: rendered.headers,
+          });
+          await deps.stores.alerts.recordDelivery({
+            accountId,
+            kind: 'monthly_digest',
+            dedupeKey: prev.key,
+            sentAt: at,
+            data: { monthCount: savedMonth.length, totalSaved: counts.kept },
+          });
+          sent += 1;
+        }
+      }
+    }
+
+    return sent;
+  }
+
+  return {
+    async runDue(): Promise<AlertRunResult> {
+      if (!deps.email || running) return { sent: 0 };
+      running = true;
+      let totalSent = 0;
+      try {
+        const at = now();
+        const connections = await deps.stores.connections.list();
+        for (const connection of connections) {
+          if (connection.status !== 'active') continue;
+          const user = await deps.stores.users.findById(connection.userId);
+          if (!user) continue;
+          try {
+            totalSent += await processAccount(connection, user, at);
+          } catch (error) {
+            deps.logger.error('alert processing failed', {
+              accountId: connection.accountId,
+              error: error instanceof Error ? error.name : 'unknown',
+            });
+          }
+        }
+      } finally {
+        running = false;
+      }
+      return { sent: totalSent };
+    },
+  };
+}
+
+export type AlertEngine = ReturnType<typeof createAlertEngine>;

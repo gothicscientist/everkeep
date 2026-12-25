@@ -6,6 +6,7 @@ import {
   loadConfig,
   loadDatabasePath,
   loadDriveConfig,
+  loadEmailConfig,
   loadRingConfig,
 } from './config.js';
 import { createTokenCipher } from './crypto.js';
@@ -35,6 +36,7 @@ if (ring) {
     ring,
     billing: loadBillingConfig(process.env),
     drive: loadDriveConfig(process.env),
+    email: loadEmailConfig(process.env),
     companion: loadCompanionEnabled(process.env),
     stores: database,
     logger: consoleLogger,
@@ -53,6 +55,7 @@ if (ring) {
   maintain().catch(() => consoleLogger.error('scheduled work failed'));
   const timers = [
     every(6 * 60 * 60_000, maintain, 'scheduled work failed'),
+    every(5 * 60_000, services.alerts.runDue, 'alert pass failed'),
     every(5_000, work, 'backup pass failed'),
   ];
 

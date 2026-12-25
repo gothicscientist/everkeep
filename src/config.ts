@@ -3,6 +3,8 @@ export interface Config {
   port: number;
   /** Public origin of this server, without a trailing slash. */
   publicBaseUrl: string;
+  /** Proxies in front of this server. 0 means clients connect directly. */
+  trustedProxies: number;
 }
 
 export type Env = Record<string, string | undefined>;
@@ -29,7 +31,13 @@ export function loadConfig(env: Env): Config {
     throw new Error('PUBLIC_BASE_URL must use https in production');
   }
 
-  return { nodeEnv, port, publicBaseUrl: url.origin };
+  // Counted, never "trust all": a client could then invent its own address.
+  const trustedProxies = Number(env.TRUSTED_PROXY_COUNT || 0);
+  if (!Number.isInteger(trustedProxies) || trustedProxies < 0 || trustedProxies > 5) {
+    throw new Error('TRUSTED_PROXY_COUNT must be a whole number from 0 to 5');
+  }
+
+  return { nodeEnv, port, publicBaseUrl: url.origin, trustedProxies };
 }
 
 /**
@@ -130,5 +138,65 @@ export function loadDriveConfig(env: Env): DriveConfig | undefined {
     tokenUrl: simulator ? `${simulator}/token` : 'https://oauth2.googleapis.com/token',
     revokeUrl: simulator ? `${simulator}/revoke` : 'https://oauth2.googleapis.com/revoke',
     apiBaseUrl: simulator ?? 'https://www.googleapis.com',
+  };
+}
+
+export interface EmailConfig {
+  fromEmail: string;
+  fromName: string;
+  companyName: string;
+  postalAddress: string;
+  /** Real AWS SES v2 credentials, absent when using a local simulator. */
+  ses?: {
+    region: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+    sessionToken?: string;
+    endpoint: string;
+    configurationSet?: string;
+  };
+  /** Local test simulator URL. Never permitted in production. */
+  simulatorUrl?: string;
+}
+
+/** Undefined until SES_FROM_EMAIL is set: outbound email sending stays disabled. */
+export function loadEmailConfig(env: Env): EmailConfig | undefined {
+  if (!env.SES_FROM_EMAIL) return undefined;
+
+  const simulatorUrl = env.EMAIL_SIMULATOR_URL;
+  if (env.NODE_ENV === 'production' && simulatorUrl) {
+    throw new Error('EMAIL_SIMULATOR_URL cannot be set in production');
+  }
+
+  const fromEmail = env.SES_FROM_EMAIL.trim();
+  const fromName = (env.SES_FROM_NAME ?? 'Everkeep').trim();
+  const companyName = (env.COMPANY_LEGAL_NAME ?? 'Everkeep').trim();
+  const postalAddress = (env.COMPANY_POSTAL_ADDRESS ?? '').trim();
+  // US law (CAN-SPAM) wants a postal address in the monthly summary.
+  if (env.NODE_ENV === 'production' && !postalAddress) {
+    throw new Error('COMPANY_POSTAL_ADDRESS is required in production when email is on');
+  }
+
+  if (simulatorUrl) {
+    return { fromEmail, fromName, companyName, postalAddress, simulatorUrl };
+  }
+
+  const region = required(env, 'AWS_REGION').trim();
+  if (!/^[a-z]{2}-[a-z]+-\d+$/.test(region)) {
+    throw new Error('AWS_REGION must be an AWS region such as us-east-1');
+  }
+  return {
+    fromEmail,
+    fromName,
+    companyName,
+    postalAddress,
+    ses: {
+      region,
+      accessKeyId: required(env, 'AWS_ACCESS_KEY_ID'),
+      secretAccessKey: required(env, 'AWS_SECRET_ACCESS_KEY'),
+      sessionToken: env.AWS_SESSION_TOKEN || undefined,
+      endpoint: `https://email.${region}.amazonaws.com`,
+      configurationSet: env.SES_CONFIGURATION_SET || undefined,
+    },
   };
 }

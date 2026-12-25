@@ -1,0 +1,238 @@
+import { describe, expect, it } from 'vitest';
+import { loadEmailConfig } from '../src/config.js';
+import { createEmailTransport, EmailSendError, signAwsV4 } from '../src/email/ses.js';
+import {
+  renderBackOnlineEmail,
+  renderMonthlyDigestEmail,
+  renderOfflineGapEmail,
+  renderSavingStoppedEmail,
+  renderSignInEmail,
+} from '../src/email/templates.js';
+
+describe('email config and SES v2 transport', () => {
+  it('returns undefined until SES_FROM_EMAIL is set and blocks simulator in production', () => {
+    expect(loadEmailConfig({})).toBeUndefined();
+    expect(() =>
+      loadEmailConfig({
+        NODE_ENV: 'production',
+        SES_FROM_EMAIL: 'alerts@everkeep.example',
+        EMAIL_SIMULATOR_URL: 'http://localhost:4000',
+      }),
+    ).toThrow('EMAIL_SIMULATOR_URL cannot be set in production');
+
+    expect(() =>
+      loadEmailConfig({
+        NODE_ENV: 'production',
+        SES_FROM_EMAIL: 'alerts@everkeep.example',
+        AWS_REGION: 'us-east-1',
+        AWS_ACCESS_KEY_ID: 'AKIAEXAMPLE',
+        AWS_SECRET_ACCESS_KEY: 'secret',
+      }),
+    ).toThrow('COMPANY_POSTAL_ADDRESS');
+
+    expect(() =>
+      loadEmailConfig({
+        SES_FROM_EMAIL: 'alerts@everkeep.example',
+        AWS_REGION: 'bad region',
+        AWS_ACCESS_KEY_ID: 'AKIAEXAMPLE',
+        AWS_SECRET_ACCESS_KEY: 'secret',
+      }),
+    ).toThrow('AWS_REGION');
+  });
+
+  it('signs AWS SES v2 requests with deterministic Signature Version 4 headers', async () => {
+    const fixedDate = new Date('2026-12-25T12:00:00.000Z');
+    const sig1 = signAwsV4({
+      method: 'POST',
+      url: 'https://email.us-east-1.amazonaws.com/v2/email/outbound-emails',
+      region: 'us-east-1',
+      service: 'ses',
+      accessKeyId: 'AKIAIOSFODNN7EXAMPLE',
+      secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+      sessionToken: 'session-tok',
+      contentType: 'application/json',
+      body: '{"test":true}',
+      now: fixedDate,
+    });
+    const sig2 = signAwsV4({
+      method: 'POST',
+      url: 'https://email.us-east-1.amazonaws.com/v2/email/outbound-emails',
+      region: 'us-east-1',
+      service: 'ses',
+      accessKeyId: 'AKIAIOSFODNN7EXAMPLE',
+      secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+      sessionToken: 'session-tok',
+      contentType: 'application/json',
+      body: '{"test":true}',
+      now: fixedDate,
+    });
+
+    expect(sig1).toEqual(sig2);
+    expect(sig1['X-Amz-Date']).toBe('20261225T120000Z');
+    expect(sig1['X-Amz-Security-Token']).toBe('session-tok');
+    expect(sig1.Authorization).toContain(
+      'AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20261225/us-east-1/ses/aws4_request',
+    );
+    expect(sig1.Authorization).toContain(
+      'SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token',
+    );
+  });
+
+  it('delivers SES v2 SendEmail payloads with RFC 8058 unsubscribe headers', async () => {
+    const captured: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] =
+      [];
+    const fakeFetch: typeof fetch = async (input, init) => {
+      captured.push({
+        url: String(input),
+        headers: (init?.headers ?? {}) as Record<string, string>,
+        body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+      });
+      return new Response(JSON.stringify({ MessageId: 'ses-msg-42' }), { status: 200 });
+    };
+
+    const config = loadEmailConfig({
+      SES_FROM_EMAIL: 'alerts@everkeep.example',
+      SES_FROM_NAME: 'Everkeep',
+      AWS_REGION: 'us-east-1',
+      AWS_ACCESS_KEY_ID: 'AKIAEXAMPLE',
+      AWS_SECRET_ACCESS_KEY: 'secret-key',
+      SES_CONFIGURATION_SET: 'everkeep-prod',
+    })!;
+    const transport = createEmailTransport(
+      config,
+      fakeFetch,
+      () => new Date('2026-12-25T12:00:00.000Z'),
+    );
+
+    const res = await transport.send({
+      to: 'owner@example.com',
+      subject: 'Hello',
+      html: '<p>Hi</p>',
+      text: 'Hi',
+      headers: {
+        'List-Unsubscribe': '<https://everkeep.test/alerts/unsubscribe?token=abc>',
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      },
+    });
+
+    expect(res.messageId).toBe('ses-msg-42');
+    expect(captured).toHaveLength(1);
+    expect(captured[0]!.url).toBe('https://email.us-east-1.amazonaws.com/v2/email/outbound-emails');
+    expect(captured[0]!.headers.Authorization).toMatch(/^AWS4-HMAC-SHA256 /);
+    expect(captured[0]!.body).toMatchObject({
+      FromEmailAddress: '"Everkeep" <alerts@everkeep.example>',
+      Destination: { ToAddresses: ['owner@example.com'] },
+      ConfigurationSetName: 'everkeep-prod',
+      Content: {
+        Simple: {
+          Subject: { Data: 'Hello', Charset: 'UTF-8' },
+          Headers: [
+            {
+              Name: 'List-Unsubscribe',
+              Value: '<https://everkeep.test/alerts/unsubscribe?token=abc>',
+            },
+            { Name: 'List-Unsubscribe-Post', Value: 'List-Unsubscribe=One-Click' },
+          ],
+        },
+      },
+    });
+  });
+
+  it('throws EmailSendError on SES failure and works with local simulator', async () => {
+    const failFetch: typeof fetch = async () => new Response('throttled', { status: 429 });
+    const sesCfg = loadEmailConfig({
+      SES_FROM_EMAIL: 'alerts@everkeep.example',
+      AWS_REGION: 'us-east-1',
+      AWS_ACCESS_KEY_ID: 'AKIAEXAMPLE',
+      AWS_SECRET_ACCESS_KEY: 'secret-key',
+    })!;
+    await expect(
+      createEmailTransport(sesCfg, failFetch).send({
+        to: 'a@b.com',
+        subject: 's',
+        html: 'h',
+        text: 't',
+      }),
+    ).rejects.toBeInstanceOf(EmailSendError);
+
+    const simFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ messageId: 'sim-1' }), { status: 200 });
+    const simCfg = loadEmailConfig({
+      SES_FROM_EMAIL: 'alerts@everkeep.example',
+      EMAIL_SIMULATOR_URL: 'http://127.0.0.1:4999',
+    })!;
+    const out = await createEmailTransport(simCfg, simFetch).send({
+      to: 'a@b.com',
+      subject: 's',
+      html: 'h',
+      text: 't',
+    });
+    expect(out.messageId).toBe('sim-1');
+  });
+
+  it('escapes HTML safely and keeps Drive-only emails free of PC/NAS/companion text', () => {
+    const xss = '<script>alert("x")</script>';
+    const emails = [
+      renderSignInEmail({
+        code: '123456',
+        magicUrl: 'https://everkeep.test/auth/magic?token=abc',
+        expiresMinutes: 10,
+        companyName: xss,
+        postalAddress: '123 Pine St',
+      }),
+      renderSavingStoppedEmail({
+        reason: 'drive_disconnected',
+        openUrl: 'https://everkeep.test/ring/linked',
+        emailsUrl: 'https://everkeep.test/settings/emails',
+        stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
+        companyName: 'Everkeep LLC',
+        postalAddress: '123 Pine St',
+        pc: false,
+      }),
+      renderOfflineGapEmail({
+        cameras: [xss],
+        sinceText: '1:40 PM',
+        activeOthers: ['Front Door'],
+        openUrl: 'https://everkeep.test/clips',
+        emailsUrl: 'https://everkeep.test/settings/emails',
+        stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
+        companyName: 'Everkeep LLC',
+        postalAddress: '123 Pine St',
+        pc: false,
+      }),
+      renderBackOnlineEmail({
+        cameras: [{ camera: xss, times: '1:40 to 2:20 PM', duration: '40 min' }],
+        openUrl: 'https://everkeep.test/clips',
+        emailsUrl: 'https://everkeep.test/settings/emails',
+        stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
+        companyName: 'Everkeep LLC',
+        postalAddress: '123 Pine St',
+      }),
+      renderMonthlyDigestEmail({
+        monthLabel: 'October',
+        monthCount: 12,
+        totalSaved: 12,
+        past180Days: 0,
+        first180Date: 'Apr 10, 2027',
+        activeCameras: 2,
+        failedCount: 1,
+        failedNote: xss,
+        cameraCounts: [{ camera: xss, clips: 12 }],
+        notes: [xss],
+        openUrl: 'https://everkeep.test/clips',
+        failedUrl: 'https://everkeep.test/clips?show=not_saved',
+        emailsUrl: 'https://everkeep.test/settings/emails',
+        stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
+        companyName: 'Everkeep LLC',
+        postalAddress: '123 Pine St',
+        pc: false,
+      }),
+    ];
+
+    for (const mail of emails) {
+      expect(mail.html).not.toContain('<script>');
+      expect(mail.html).not.toMatch(/\b(PC|NAS|companion)\b/i);
+      expect(mail.text).not.toMatch(/\b(PC|NAS|companion)\b/i);
+    }
+  });
+});
