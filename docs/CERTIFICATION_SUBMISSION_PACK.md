@@ -5,7 +5,7 @@
 - **Hard External Deadline:** Submit for certification **by Feb 15, 2027 latest** (ship earlier to unlock Beta Rollout before the **March 1, 2027** launch)
 - **Active Submission Mode:** **Google Drive only** (`COMPANION_ENABLED=false` per `DEC-005`) until Ring Developer Support confirms the PC/NAS companion program in writing (Question #1 in `docs/CONNECTORS_AND_INFRA.md`).
 - **Bracketed Placeholders:** Fill `[Company legal name]`, `[Postal address]`, `[Year]` and `[domain]` once Founder completes items 7–9 in `docs/CONNECTORS_AND_INFRA.md`. The public pages take the same values from the server's settings.
-- **Code baseline:** Sections 1.2 and 4 (listing pictures, reviewer notes) were checked against `main` at `0510e97`. Sections 2 and 3 were checked line by line at `1088382`, which has the same app code. Known gaps are in section 6. Compare everything with the deployed app before submitting (section 5).
+- **Code baseline:** Sections 1.2 and 4 (listing pictures, reviewer notes) were checked against `main` at `0510e97`. Sections 2 and 3 were checked line by line at `b176a83`. The only app change since `0510e97` is how Clips and Activity describe an offline camera while Ring is not answering (#50); no picture or reviewer note shows that state. Known gaps are in section 6. Compare everything with the deployed app before submitting (section 5).
 
 ---
 
@@ -321,7 +321,7 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
 
 Complete every row before clicking **Start review process** in the Ring Developer Portal:
 
-- [ ] **Code Deployed:** `main` with the section 6 fixes is deployed (at least `1088382`).
+- [ ] **Code Deployed:** `main` with the section 6 fixes is deployed (at least `b176a83`).
 - [ ] **Screenshots Match The Product:** Compare every frame with the deployed app, side by side:
   - [ ] **Main image and frame 1:** folder and file names match what the app writes to Google Drive (`Everkeep/<Camera>/<date>/<time> Motion.mp4`), and the date is not in the future on submission day. **Not checked yet:** needs one real save from the deployed app.
   - [ ] **Frame 2:** matches the deployed Clips page (last captured from `0510e97`). **DO NOT SUBMIT yet:** retake it with watermarked stills from our own test cameras, and check that no picture says SAMPLE. Clip count and dates are possible for a new customer.
@@ -333,7 +333,7 @@ Complete every row before clicking **Start review process** in the Ring Develope
 - [ ] **Email Sign-In Works For Real:** Amazon SES is out of its sandbox, and a test account received a code and signed in. If not, remove the "Coming back later" paragraph from Reviewer Field 1.
 - [ ] **Planned Controls Confirmed:** Every "PLANNED" answer in section 3 is true in production, or removed.
 - [ ] **Public Pages:** Live on the real domain with the real company details, and re-read against the shipped features.
-- [ ] **Preflight Checklist Run:** A first read-through of Ring's checklist (version 2.16.2) against `1088382` found no failed blocker in the code; what it did find is in section 6. Run it again in full on the final build: `https://developer.amazon.com/docs/ring/certify.html#preflight-checklist`.
+- [ ] **Preflight Checklist Run:** A first read-through of Ring's checklist (version 2.16.2) against `b176a83` found no failed blocker in the code; what it did find is in section 6. Run it again in full on the final build: `https://developer.amazon.com/docs/ring/certify.html#preflight-checklist`.
 - [ ] **Founder External Setup (`docs/CONNECTORS_AND_INFRA.md`):** Domain + TLS active, `support@`/`privacy@`/`abuse@` forwarding live, Google OAuth consent screen **In production** (`drive.file` only), AWS VM static IP live, Billing plan `Automatic backup` (`$2.99`, 0-day, Native Ring Billing) submitted, and Identity Verification (**IVV**) green.
 - [ ] **Placeholder Sweep:** Zero remaining `[Company legal name]`, `[Postal address]`, `[Year]` or `[domain]` brackets in the portal text. (The server never shows brackets on the public pages.)
 - [ ] **Drive-Only Flag Verified:** `COMPANION_ENABLED` is unset / `false` in production unless Ring Support confirmed Question #1 in writing.
@@ -342,7 +342,7 @@ Complete every row before clicking **Start review process** in the Ring Develope
 
 ---
 
-## 6. Build Gaps Found At `1088382`
+## 6. Build Gaps Found At `b176a83`
 
 Fix 1 to 4 before submitting. Items 5 and 6 are Ring recommendations that are only partly met.
 
