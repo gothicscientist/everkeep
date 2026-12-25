@@ -1,13 +1,14 @@
 # Everkeep technical architecture (spike)
 
-**Status:** proposal for review. No application code exists yet. Feature work waits for Design Board v1 approval.
+**Status:** proposal for review, updated to match [Design Board v1](https://github.com/gothicscientist/everkeep/pull/3). Design-independent foundation code is being built in separate pull requests; screens and pricing wait for the board's approval.
 **Checked:** 2026-12-25 against the `ring-appstore-knowledge` MCP, Ring's [certification page](https://developer.amazon.com/docs/ring/certify.html) (preflight checklist), and Ring's two public sample repos. Nothing here has been run against a Ring account or the Ring Emulator.
 
 ## 1. Recommendation in short
 
 - One **TypeScript server** (API, account linking, webhooks, scheduled jobs, web dashboard) on a single AWS virtual machine with a **fixed outbound IP address**, with DynamoDB, SQS, KMS and SES.
-- A small **sync agent** for Windows PCs and NAS boxes (Docker) that downloads clips **straight from Ring to the customer's own disk** and encrypts them there.
-- Everkeep's servers **do not store video**. This keeps cost, privacy obligations and breach impact low.
+- Two backup destinations, both owned by the customer: **Google Drive**, and a **folder on a Windows PC or NAS** through a small companion program.
+- Local files are **normal MP4s by default**, so they open without Everkeep. Extra encryption is a later option.
+- Everkeep's servers keep **no video library**. Drive uploads pass through server memory and are not saved.
 - **Everything needed for the May 1 MRR snapshot must be in the certified version** (see 3.1).
 
 ## 2. Verified Ring capabilities and limits
@@ -59,6 +60,7 @@
 
 | Topic | Fact |
 |---|---|
+| Privacy zones | Ring applies privacy zones to video **before partners receive it**, so we do not mask clips. We must not expose zone coordinates. Source: preflight UX-20. |
 | Live | WHEP (WebRTC) `POST /v1/devices/{id}/media/streaming/whep/sessions`, or RTSPS. Sessions cap at **30 s on battery, 60 s on wired** devices. Live is not a backup source for us. |
 | Watermark | Every clip, snapshot and live stream carries a server-side overlay: Ring logo top-left; **device ID, app name and timestamp** top-right. It cannot be removed. |
 | E2EE / TAKE | Customers using Ring video encryption modes cannot be served: video is unreadable or the device is not returned. Also check `GET /v1/devices/{id}/configurations` for `e2e_encryption.enabled` and explain it in the UI instead of failing. |
@@ -102,9 +104,10 @@
 5. **Encrypted-video (E2EE/TAKE) customers are excluded.** Say so on the listing and in onboarding.
 6. **Audio is off by default.** Turning it on needs a Compliance decision.
 7. **Price is per device, monthly, locked.** No bundles, annual plans, tiers or in-app cancel.
-8. **The PC or NAS must be on** to receive backups. It can catch up later, within 180 days and whatever Ring still retains.
+8. **A PC or NAS must be on** to receive its copy. It can catch up later, within 180 days and whatever Ring still retains. Google Drive does not need a PC.
 9. **"Delete my account" cannot unlink Ring.** The screen must send the customer to Ring My Apps.
 10. **Required screens:** link confirmation, device list with status, subscription states, activity log, notification settings, tutorial, empty and error states, account deletion.
+11. **Outside files from a phone** need a place to go. With a PC-only destination they wait for the PC, or need Google Drive. This needs a product decision.
 
 ## 4. Recommended stack
 
@@ -118,14 +121,16 @@ flowchart LR
     K[KMS and SES]
   end
   B[Web dashboard]
-  A[Sync agent on PC or NAS]
-  F[(Encrypted clips on customer disk)]
+  G[(Customer's Google Drive)]
+  A[Companion on PC or NAS]
+  F[(MP4 files on customer disk)]
   R -- link + signed webhooks --> S
-  S -- tokens, API calls --> R
+  S -- tokens, API calls, clips --> R
   S <--> Q
   S <--> D
   S --> K
   B <--> S
+  S -- upload, not stored --> G
   A -- poll jobs, get download link --> S
   A -- download clip --> R
   A --> F
@@ -133,12 +138,13 @@ flowchart LR
 
 | Layer | Choice | Why |
 |---|---|---|
-| Server | Node.js 22 + TypeScript + Express, one codebase, Docker on one EC2 `t4g.small` with an Elastic IP and Caddy for TLS | Ring's Watchtower sample is Express and MIT-0, so linking, signature and refresh code can be adapted. Fixed IP for Ring support. |
+| Server | Node.js 22 or later + TypeScript + Express, one codebase, Docker on one EC2 `t4g.small` with an Elastic IP and Caddy for TLS | Ring's Watchtower sample is Express and MIT-0. Fixed IP for Ring support. |
 | Database | DynamoDB, encrypted, point-in-time recovery on | Managed, cheap at this size, Watchtower already shows the conditional writes for token rotation and dedupe. |
 | Queue | SQS with a dead-letter queue | Webhooks answer fast and no job is lost on restart. |
-| Secrets and tokens | SSM Parameter Store for app secrets; Ring tokens encrypted with a KMS key before storage; machine IAM role, no stored AWS keys | Preflight TOK-01, AUTH-10. |
+| Secrets and tokens | SSM Parameter Store for app secrets; Ring and Google tokens encrypted with a KMS key before storage; machine IAM role, no stored AWS keys | Preflight TOK-01, AUTH-10. |
 | Dashboard | Vite + React + TypeScript, served by the same server | Same origin, so no cross-origin (CORS) risk. |
-| Sync agent | Go, single program. Windows installer and a Docker image for NAS. Encryption with the `age` format | Small, easy to ship, runs on common NAS boxes with Docker. macOS later. |
+| Google Drive backup | Narrow `drive.file` permission, resumable uploads | Ships first. Works from a phone and is the fallback if Ring rejects a companion program. |
+| Companion (PC/NAS) | TypeScript, packaged for Windows and as a Docker image for NAS. Writes normal MP4s | Shares file-naming and evidence-packet code with the server. Packaging and code signing not yet tried. macOS later. |
 | Email | Amazon SES (sign-in codes, lifecycle mail) | Keeps Ring-derived data with one processor. |
 | Marketing site | Static host chosen by Growth (see `GROWTH_PLAN.md`), no Ring data | Separate from the app. |
 | CI/CD | GitHub Actions: lint, types, tests, dependency audit; deploy with short-lived OIDC credentials | No long-lived keys in GitHub. |
@@ -149,8 +155,8 @@ flowchart LR
 |---|---|
 | Lambda + API Gateway exactly like Watchtower | No fixed outbound IP without extra networking (NAT gateway) and its monthly cost. Revisit after launch. |
 | Small VPS with its own Postgres | Cheaper, but we would own database encryption, backups and recovery. |
-| Store video in our cloud | Storage and transfer cost, larger deletion and breach duties. Customers can point the agent at a folder their own cloud tool syncs. |
-| Browser-only download | Works only while a tab is open. Keep as a fallback if Ring rejects a companion program. |
+| Store video in our cloud | Storage and transfer cost, larger deletion and breach duties. |
+| Go for the companion | Smaller program, but packet and naming code would be written twice. |
 
 **Known trade-off:** one machine is a single point of failure. Ring retries webhooks for over an hour and dead-letters for 72 h, DynamoDB and SQS are managed, and automatic instance recovery plus an uptime alarm are enough for launch.
 
@@ -164,7 +170,9 @@ flowchart LR
 | Windows code signing | about 10 | Microsoft Q&A answer, not checked on the price page |
 | Domain | about 1 to 2 | Growth plan estimate |
 
-About **30 to 36 USD a month**, or roughly **150 to 200 USD for January to May**. This fits inside the 350 USD infrastructure and tooling reserve in the Growth plan, which also has to cover that plan's analytics and email tools. A macOS build would add Apple's yearly developer fee.
+Base cost is about **30 to 36 USD a month**. A macOS build would add Apple's yearly developer fee.
+
+**Google Drive traffic is extra** (modeled in Design Board v1): 20 clips a day at 7.5 MB is about 4.5 GB per camera per month, or about **0.40 USD per camera** at an assumed 0.09 USD per GB after AWS's 100 GB free allowance. Busy cameras could cost several times more. Measure real clip sizes on staging.
 
 ## 5. Key flows
 
@@ -182,18 +190,21 @@ About **30 to 36 USD a month**, or roughly **150 to 200 USD for January to May**
 1. Verify signature over raw bytes. Invalid: 401.
 2. Record `request_id`, put the event on SQS, return 200. If queuing fails, release the ID and return 500 so Ring retries. Unknown event types get 200.
 3. Worker waits for the recording, reads event history for exact bounds, creates a backup job.
-4. The paired agent polls for jobs. The server asks Ring for the download and hands the agent the pre-signed URL. The agent downloads, encrypts, writes, and reports a checksum.
+4. **Google Drive job:** the server downloads the clip and uploads it to the customer's Drive, holding it only in memory, then records size and SHA-256.
+5. **PC/NAS job:** the paired companion polls for jobs. The server asks Ring for the download and hands over the pre-signed URL. The companion downloads, writes a normal MP4 in a dated folder, and reports a SHA-256.
 
-The URL handoff keeps video off our servers. It is **our design and needs checking**: URL lifetime, whether it works from a different IP, and Ring's view. Fallback: stream through the server in memory, never writing to disk.
+The URL handoff keeps local backups off our servers. It is **our design and needs checking**: URL lifetime, whether it works from a different IP, and Ring's view. Fallback: stream through the server in memory, never writing to disk.
 
-**Agent pairing:** the agent shows a short code, the signed-in customer approves it in the dashboard, and the agent receives a revocable Everkeep token stored in the OS keychain. The agent never receives Ring tokens.
+**Companion pairing:** it shows a short code, the signed-in customer approves it in the dashboard, and it receives a revocable Everkeep token stored in the operating system's keychain. It never receives Ring or Google tokens.
 
-**Encryption keys:** generated on the customer's machine. We never hold them. Losing the key means losing the files, so onboarding must make the customer save a recovery copy.
+**Encryption:** tokens and incident details are encrypted on our side. Local MP4s are not encrypted by Everkeep (the PC's own disk encryption still applies), because a lost key would mean lost evidence. Optional encryption can come later.
+
+**Google sign-in:** the Google consent screen must be set to "In production". In "Testing", Google expires refresh tokens after 7 days.
 
 **Removal and deletion**
-- `app_integration_removed`: stop jobs, delete tokens and all server data, revoke agent tokens.
+- `app_integration_removed`: stop jobs, delete tokens and all server data, revoke companion and Google tokens.
 - In-app "delete my account": same deletion, confirmation, audit record without personal data, then instructions to remove the app in Ring My Apps.
-- Files on the customer's own disk stay under their control. The agent offers "also delete local backups". **Compliance to confirm** that the "all copies" rule does not require more.
+- Files in the customer's Drive or on their disk stay under their control. Deletion offers to remove them in the same step. Compliance input on the "all copies" rule is advisory.
 
 **Reconcile (daily):** device list and subscriptions, to repair missed or silent changes.
 
@@ -202,11 +213,12 @@ The URL handoff keeps video off our servers. It is **our design and needs checki
 | Table or item | Holds |
 |---|---|
 | `users` | internal ID, Ring account ID (stable key), email, consent versions |
+| `drive_connections` | encrypted Google tokens, folder ID, health |
 | `ring_tokens` | encrypted tokens, state unclaimed/claimed, expiry, refresh lock |
 | `devices` | Ring device ID, name, components, status, encryption flag |
 | `events` | event ID, device, type, start, end |
 | `backup_jobs` | event, state, attempts, checksum, size |
-| `agents` | pairing, last seen, revocation |
+| `companions` | pairing, last seen, revocation |
 | `entitlements` | per device: source (Ring), status, expiry |
 | `webhook_receipts` | `request_id`, short expiry |
 | `audit_log` | deletions, sign-ins, access to the customer's data (also feeds the activity page) |
@@ -238,20 +250,21 @@ Growth plan asks, confirmed feasible: passwordless server-verified linking, real
 
 The preflight checklist (from the certification page) treats these as **blockers**: linking identity and nonce errors, unencrypted tokens, secrets in code or logs, unverified webhook signatures, endpoints that trust client-supplied IDs, and prohibited categories. Critical items include proactive refresh, privacy policy and in-app deletion. It scores `READY` only at 90% or more with no blockers or critical issues. We run it before every submission.
 
-Build order after Design Board approval:
+Build order. There are no internal target dates: ship as soon as each step works.
 
-1. CI, infrastructure, secrets, static IP.
-2. Linking, tokens, refresh job, webhooks, with unit tests.
-3. Devices, subscriptions, deletion.
-4. Backup jobs and sync agent.
-5. Dashboard screens, then preflight, then submission.
+1. Now: CI, linking, tokens, webhooks, subscriptions, Drive connector and test harness.
+2. Now as accounts arrive: infrastructure, secrets, static IP, Emulator and staging runs.
+3. After Design Board approval: incident file, evidence packet, dashboard screens.
+4. Companion program, once Ring answers.
+5. Preflight, then submission.
 
-**Proposed target dates (not estimates):** Design Board v1 by January 8; link, webhook and clip working on staging by January 22; preflight ready by January 29; certification submitted by **February 1**, leaving room for a failed review before beta and March 1.
+Ring's own dates (as cited in Design Board v1): submission recommended by February 15, certified and live by March 1, 2027.
 
 ## 10. Not verified yet (resolve before building on it)
 
 1. Ring allows a companion PC/NAS program as part of a certified app. Program rules bar apps from downloading executable code at run time; a separately installed program is not addressed.
 2. The written pivot approval covers automated download and backup (not seen by Core Engineer).
+9. Google's app verification steps for our domain.
 3. Pre-signed URL lifetime and use from another IP.
 4. Whether the Emulator serves clip downloads for virtual devices.
 5. Whether our cloud IP gets blocked, and how to register it.

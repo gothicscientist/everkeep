@@ -1,10 +1,10 @@
 # Accounts, connectors and setup needed from the Founder
 
-**Checked:** 2026-12-25. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the reasons. Dates are our proposed targets, not Ring deadlines.
+**Checked:** 2026-12-25. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the reasons. There are no internal target dates: do each item as early as possible. The order below is by what it unblocks. Requests reach the Founder through the Chief of Staff.
 
 > **Never paste passwords, keys or secrets into chat, GitHub or documents.** Ring shows its three credentials only once: save them in your password manager straight away. Core Engineer will collect them through OpenBot's secure key box, or you can enter them into AWS yourself.
 
-## Now (target: January 5)
+## Now
 
 | # | What | What you do | Why it cannot wait |
 |---|---|---|---|
@@ -20,6 +20,7 @@
 | 10 | **AWS account** | Create it in the business name, turn on two-factor sign-in, set a budget alert at 40 USD a month, and give Core Engineer a limited deploy role (not the root login). | Hosting and the fixed IP address. |
 | 11 | **GitHub** | Keep `gothicscientist/everkeep` private. Require pull requests on `main` (private repos may need a paid GitHub plan). | Protects the release branch. |
 | 12 | **Where you live** | Tell us the country. | Decides how the Windows program can be code-signed. |
+| 13 | **Google Cloud project** | Create it, turn on the Drive API, set the consent screen to **In production** (in "Testing", sign-ins expire after 7 days), ask only for the `drive.file` permission, and create a web OAuth client. Google's basic app verification will likely need your domain and privacy policy. | Google Drive backup ships first. |
 
 ### Questions for Ring developer support
 
@@ -28,12 +29,13 @@
 3. Can we register a fixed server IP in advance to avoid HTTP 406 blocks?
 4. With a hard paywall and no trial, how do reviewers reach paid features?
 5. Does the Ring Emulator support recording download for virtual cameras?
+6. When will partner apps be able to read TAKE-encrypted video?
 
-## Before certification (target: January 15 to February 1)
+## Before certification
 
 | What | Details |
 |---|---|
-| **Ring billing setup** | Tax interview (W-9), Stripe Connect, one monthly per-device price, no trial. **Lock the price first:** the plan cannot be edited after submission. The Growth plan targets January 15. |
+| **Ring billing setup** | Tax interview (W-9), Stripe Connect, one monthly per-device price, no trial. **Lock the price first:** the plan cannot be edited after submission. |
 | **Portal URLs** | Token Exchange, Account Link, Webhook and App Homepage, for staging and production. Core Engineer supplies them; then run "Validate account linking". |
 | **Public pages** | Privacy policy, terms of service, data deletion instructions, support page, website. Compliance Lead drafts, you approve. |
 | **Listing assets** | Name, 1024x1024 icon, short (125) and long (500) descriptions, 1 to 5 screenshots, optional video up to 30 s. |
@@ -42,7 +44,7 @@
 | **Code signing** | Windows: Microsoft Artifact Signing (about 10 USD a month; individuals only in the US or Canada) or a certificate from another authority. Start identity checks early. |
 | **Static IP** | Send it to Ring support once the server exists. |
 
-## Launch (February to March 1)
+## Launch (Ring: live by March 1, 2027)
 
 | What | Details |
 |---|---|
@@ -63,6 +65,7 @@ Marketing accounts (analytics, waitlist email, ads, social) are listed in the Gr
 | GitHub (MCP) | Working | Pull requests |
 | AWS deploy access | **Needed** (item 10) | Infrastructure and deploys |
 | Ring app credentials | **Needed** (items 4 and 5) | Linking, webhooks, API calls |
+| Google OAuth client | **Needed** (item 13) | Drive backup |
 | DNS access for the domain | **Needed** (item 8) | TLS certificate and email records |
 
 ## Decisions that block setup
@@ -71,5 +74,5 @@ Marketing accounts (analytics, waitlist email, ads, social) are listed in the Gr
 |---|---|---|
 | Final name and domain | Founder, Compliance | Before creating the public app |
 | Price per device | Product Lead, Founder | Before billing setup |
-| Companion PC/NAS program in version 1 | Founder, Product Lead (after Ring answers) | Design Board v1 |
+| Companion PC/NAS program ships only if Ring allows it | Founder, Product Lead (after Ring answers) | Design Board v1 |
 | Audio in backups (off by default) | Product Lead, Compliance | Design Board v1 |
