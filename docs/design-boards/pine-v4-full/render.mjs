@@ -17,5 +17,8 @@ const JOBS = {
   'app-icon': FRAME, 'cover-image': FRAME, 'store-size-check': [1600, 850, 2],
   'video-1-own': VIDEO, 'video-2-saves': VIDEO, 'video-3-files': VIDEO, 'video-4-outlives': VIDEO, 'video-5-case': VIDEO, 'video-6-price': VIDEO, 'video-7-close': VIDEO,
   'video-storyboard': [2400, 1170, 1],
+  'drive-only-clips-desktop': DESK, 'drive-only-settings-desktop': DESK, 'drive-only-activity-desktop': DESK,
+  'drive-only-sheet-everyday': [2206, 990, 1.5], 'drive-only-sheet-account': [2206, 990, 1.5],
+  'drive-only-video-2-saves': VIDEO, 'drive-only-listing-2-saves-itself': FRAME,
 };
 exit((await render(import.meta.dirname, JOBS, argv.slice(2))) ? 1 : 0);

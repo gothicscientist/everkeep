@@ -8,6 +8,8 @@
 
 These are design mockups, not pictures of a working app. Clips, dates, counts, fingerprints and the email address are sample data. Each problem screen is its own example, not one bad day.
 
+**Sections 1 to 8 show PC and Google Drive together.** That needs Ring's written yes. Until then, build and submit the Google Drive only version in [section 9](#9-google-drive-only).
+
 **The idea:** a calm app that says what happened, what is safe, and the one thing to do next. The aurora glows only while saving works.
 
 ## 1. Settings and activity
@@ -33,7 +35,7 @@ Full size: [settings](pine-v4-full/png/settings-phone.png), [alerts](pine-v4-ful
 |---|---|---|
 | [No clips yet](pine-v4-full/png/state-no-clips-yet.png) | Linking worked. A doorbell press tests it | None |
 | [PC is off](pine-v4-full/png/state-pc-off.png) | Drive is still saving. The PC catches up by itself | PC only: "New clips wait in Ring until this PC is on." Off for weeks: "Ring holds waiting clips for up to 180 days." NAS: say "NAS" |
-| [Drive signed out](pine-v4-full/png/state-drive-disconnected.png) | The PC is still saving. One tap fixes it | Drive full: "Google Drive is full. Free up space or pick another account." Drive only: "New clips are not being saved." |
+| [Drive signed out](pine-v4-full/png/state-drive-disconnected.png) | The PC is still saving. One tap fixes it | Drive full: "Google Drive is full. Free up space or pick another account." Drive only: see [section 9](#9-google-drive-only) |
 | [Encryption turned on](pine-v4-full/png/state-encrypted-camera.png) | Saving stopped, older clips are safe, and how to stop the charge | None. Keeping encryption always comes first |
 | [A quiet camera](pine-v4-full/png/state-quiet-camera.png) | Two Ring settings to check | None |
 | [Link expired](pine-v4-full/png/state-link-failed.png) | Nothing is being saved yet. Start again in the Ring app | None |
@@ -44,9 +46,10 @@ Full size: [settings](pine-v4-full/png/settings-phone.png), [alerts](pine-v4-ful
 
 ![Plan, plan ended, delete account, account deleted](pine-v4-full/png/sheet-plan-and-account.png)
 
+- **Both plan screens name the plan, Automatic backup.** "Plan ended" gives the real end date when Ring has told us one. If not, it says only "Your plan ended." Never guess a date.
 - **"Paid through", never "Renews".** Ring tells us when access ends, not whether it will renew.
 - **"Saving is paused" is our wording.** Ring reports a plan only as active or inactive, with no reason. It can be a cancellation, a failed payment or a cancelled Ring plan.
-- **Deleting an account does not stop Ring's billing.** The screen before says so first, and the screen after repeats it.
+- **Deleting an account does not stop Ring's billing.** Both deletion screens say the same sentence: "Deleting Everkeep doesn't cancel billing. Cancel in Ring My Apps."
 
 Full size: [plan](pine-v4-full/png/plan-paid-through.png), [plan ended](pine-v4-full/png/plan-ended.png), [delete account](pine-v4-full/png/delete-account.png), [account deleted](pine-v4-full/png/delete-done.png).
 
@@ -56,7 +59,7 @@ Full size: [plan](pine-v4-full/png/plan-paid-through.png), [plan ended](pine-v4-
 
 ![Coverage card on phones, and adding a clip](pine-v4-full/png/sheet-value.png)
 
-One small card, with camera names, the price of each, and one button. It says what is not covered and nothing more: no countdown, no fear.
+One small card, with camera names, "$2.99 each per month", and one button. It says what is not covered and nothing more: no countdown, no fear.
 
 **When it may appear.** Ring gives us only the cameras a customer has shared with Everkeep. We cannot see, count or name the others.
 
@@ -99,7 +102,7 @@ One page goes into every case download, next to the plain video files: [PDF](pin
 
 For people who keep encryption on, or have a clip from a neighbour. They drop in a video file, [confirm camera, date and time](pine-v4-full/png/incident-add-phone.png), and it joins the timeline.
 
-- The gold tag **Added by you** stays on the clip, the timeline and the summary. It is never mixed with clips Everkeep saved.
+- The words **Added by you** sit beside the clip on the timeline and on its card, in the app and in video shot 5. The PDF timeline says **Added by the owner** beside the bar, and the clip keeps its own table. The gold edge only supports the words.
 - Guess the date from the file, but always ask the owner to confirm it.
 - Keep the file in the customer's own Drive or PC. We do not store it.
 - MP4 only at first. If it is another type, say "Use an MP4 file."
@@ -145,7 +148,7 @@ Ring asks for this 10 to 12 business days before publishing. We plan to send it 
 
 ### 30 seconds for the listing
 
-Ring's limit is 30 seconds, MP4, at least 720p and 5 MB. That is about 1.2 Mbit per second, so use still screens and few cuts. It works without sound. Captions: [everkeep-video-30s.srt](pine-v4-full/everkeep-video-30s.srt).
+Ring's limit is 30 seconds, MP4, at least 720p, 5 MB maximum. That is about 1.2 Mbit per second, so use still screens and few cuts. It works without sound. Captions: [everkeep-video-30s.srt](pine-v4-full/everkeep-video-30s.srt).
 
 | Time | On screen | Picture |
 |---|---|---|
@@ -157,20 +160,45 @@ Ring's limit is 30 seconds, MP4, at least 720p and 5 MB. That is about 1.2 Mbit 
 | 0:25 to 0:28 | $2.99 per camera, per month. | Price, "Cancel any time. Keep your files." |
 | 0:28 to 0:30 | Everkeep | Name and badge |
 
-## 9. If Ring says no to PC and NAS
+## 9. Google Drive only
 
-Everything still works with Google Drive alone. These words change:
+**This is the version to build and submit until Ring confirms the PC and NAS program in writing.** No screen, caption or description in this section mentions a PC or NAS, and the build stops with an error if one does.
 
-| Where | Drive-only wording |
+![Clips, settings, activity, help and tour with Google Drive only](pine-v4-full/png/drive-only-sheet-everyday.png)
+
+![Connect Drive, Drive signed out, plan ended, delete account and account deleted](pine-v4-full/png/drive-only-sheet-account.png)
+
+On a computer: [Clips](pine-v4-full/png/drive-only-clips-desktop.png), [settings](pine-v4-full/png/drive-only-settings-desktop.png), [activity](pine-v4-full/png/drive-only-activity-desktop.png).
+
+| Where | Google Drive only |
 |---|---|
-| Short description | Keep camera clips past 180 days as plain MP4 files in your own Google Drive. |
-| Video, shot 2 on screen | One check: "Google Drive" |
-| Video, shot 2 voice | "Everkeep saves new clips by itself, straight to your own Google Drive." |
-| Video, shot 3 picture | Open the folder in Google Drive |
-| Listing video, 0:09 to 0:14 | Connect Google Drive. |
-| Settings, activity, problem screens | Remove PC rows and the PC-off screen |
-| Added clips and case page | Kept in Google Drive. No other change |
-| Icon and main image | No change |
+| **Short and long description** | Full text in [Board 002, section 3](002-visual-design-board-pine-v4.md#3-ring-appstore-listing) |
+| **Listing frame 2** | ["Saves itself."](pine-v4-full/png/drive-only-listing-2-saves-itself.png) with one check, Google Drive |
+| **First run, step 2** | "Connect Google Drive". One choice, already picked |
+| **Clips and saved marks** | One pill, "Google Drive". The open clip says "Saved in Google Drive". A green check only after Drive confirms |
+| **Settings** | One Google Drive card. No PC card |
+| **Activity** | "In Google Drive", or "Saving clip" while it is still copying. No PC rows |
+| **Coverage card** | Same card, same price wording |
+| **Help** | "Reconnect Google Drive" replaces "My PC was off" |
+| **How it works** | Step 2: "To your own Google Drive" |
+| **Drive signed out** | "New clips aren't being saved." Buttons: Reconnect, Email us. There is no second place to save to, so nothing offers one |
+| **The glow when Drive is signed out** | Off on every screen, Clips included, until saving works again |
+| **PC is off** | This screen does not exist |
+| **Plan ended** | One row, "Google Drive, 12,806 clips" |
+| **Delete account** | Kept: "Every clip in your Google Drive" |
+| **Account deleted** | One row, "Google Drive, Everkeep folder". The billing sentence stays |
+| **Added clips, case page and PDF** | The added file is kept in Google Drive. The pictures do not change |
+| **Icon and main image** | No change |
+
+What changes in the video:
+
+| Where | Google Drive only |
+|---|---|
+| **Shot 2, on screen** | [One check, and the phone shows only Google Drive](pine-v4-full/png/drive-only-video-2-saves.png) |
+| **Shot 2, voice** | "Everkeep saves new clips by itself, straight to your own Google Drive." |
+| **Shot 3, picture** | Open the folder in Google Drive |
+| **Listing video, 0:09 to 0:14** | "Connect Google Drive." It turns green |
+| **Captions** | [48 seconds](pine-v4-full/everkeep-video-drive-only.srt), [30 seconds](pine-v4-full/everkeep-video-30s-drive-only.srt) |
 
 ## 10. Before these go live
 
@@ -180,6 +208,7 @@ Everything still works with Google Drive alone. These words change:
 | **Coverage card** | Test the shared-but-not-paid case in Ring's paid flow |
 | **Adding encrypted clips** | Test saving a clip from a real encrypted camera |
 | **Filming** | A real Ring doorbell, at a home we own or may film. No faces, house numbers, plates or other logos |
+| **Ring device pictures** | Where the doorbell is not filmed for real, use only Ring's own product pictures or approved renders, from the Ring Press Center. Show it accurately and unmodified, with no other company's product in the same picture. The doorstep in this storyboard is a stand-in |
 | **Screens in the video** | Record the working app with our own cameras. Ring puts its logo, time and device details in the corners of real clips, which these mockups do not show |
 | **Badge** | One per picture, unmodified, not animated, in the opening and closing shots only. Check Ring's rules again on the day |
 | **Ring My Apps button** | Test whether it can open that page directly. If not, show the steps |
@@ -192,6 +221,7 @@ Everything still works with Google Drive alone. These words change:
 - When saving stops, switch the aurora off. Do not dim the pine.
 - Use Ring's `expires_at` for "Paid through". Treat `subscription_deactivated` as "saving paused, reason unknown".
 - Do not promise to add clips recorded while a plan was inactive.
+- **"Reconnect today to save them" is exact.** The worker retries a waiting clip for one day, then records it as not saved. Show the "up to 180 days" line in section 2 only if the app really keeps trying that long.
 - Work out each SHA-256 while the file is being saved, and store it then. A fingerprint made only at download time would prove less.
 - Account deletion keeps one audit record without personal data, as [ARCHITECTURE.md](../ARCHITECTURE.md) requires.
 - Redraw everything (about 20 seconds, needs Chrome): `cd docs/design-boards/pine-v4-full && node build.mjs && node render.mjs`. It reports cut-off text. Add a name to redraw one picture: `node render.mjs video-4`.

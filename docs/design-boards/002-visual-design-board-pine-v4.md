@@ -82,6 +82,26 @@ Detailed description (500 characters allowed):
 >
 > Good to know: Everkeep starts with new clips and saves them without sound. It can't save cameras that use end-to-end or TAKE encryption.
 
+### Google Drive only: use this until Ring confirms the PC and NAS program
+
+The PC and NAS program stays switched off until Ring confirms it in writing, so this is the text to submit today. It replaces both descriptions above.
+
+Short description:
+
+> Keep camera clips past 180 days as plain MP4 files in your own Google Drive.
+
+Detailed description:
+
+> Everkeep copies new motion and doorbell clips to your own Google Drive. Plain MP4 files. Yours, even if you cancel.
+>
+> Something happened? Download the whole case in one tap.
+>
+> $2.99 per camera, per month. No free trial. Cancel any time.
+>
+> Good to know: Everkeep starts with new clips and saves them without sound. It can't save cameras that use end-to-end or TAKE encryption.
+
+Listing frame 2 becomes [this one](pine-v4-full/png/drive-only-listing-2-saves-itself.png). Frames 1, 3, 4 and 5 do not change. Every app screen that changes is in [Board 003, section 9](003-app-states-identity-and-video.md#9-google-drive-only).
+
 ## 4. Clips
 
 ![Clips on desktop](pine-v4/png/clips-desktop.png)
@@ -143,7 +163,7 @@ Full size: [linked](pine-v4/png/first-run-1-linked.png), [encrypted camera](pine
 
 | Item | What has to happen |
 |---|---|
-| **PC and NAS** | Ring has not confirmed the companion program is allowed. If the answer is no, "PC" and "NAS" come off frame 2, the listing text and the app |
+| **PC and NAS** | Ring has not confirmed the companion program is allowed. Until it does, use the Google Drive only text in section 3 and the screens in [Board 003, section 9](003-app-states-identity-and-video.md#9-google-drive-only) |
 | **Listing pictures** | Rebuild them from the working app. Ring requires accurate images, so the pine, counter and live status must ship before they appear in the store |
 | **"Ring" in pictures** | Frames 1 and 3 use the name to describe whose clips they are. If Ring's reviewer objects, they become "Own your footage." and "180-day limit" |
 | **Glow** | The Founder picks A, B, C or D |

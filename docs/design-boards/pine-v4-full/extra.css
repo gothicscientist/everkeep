@@ -33,6 +33,7 @@
 
 /* Adding a clip by hand */
 .lane i.mine { box-shadow: 0 0 0 3px #ffd66f, 0 6px 16px rgb(0 0 0 / .35); }
+.lane .tag { position: absolute; left: auto; right: calc(18.33% + 48px); top: 20px; }
 .lane .hole { position: absolute; left: 0; right: 0; top: 8px; height: 50px; border-radius: 12px; border: 2.5px dashed #7dffc4; background: rgb(125 255 196 / .14); display: grid; align-items: center; padding-left: 28px; color: #c9ffe6; font: 700 17px/20px var(--display); }
 .tag { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; background: #ffe9b0; color: #6b3a0c; font-weight: 700; font-size: 13px; white-space: nowrap; }
 .clip .tag { position: absolute; left: 8px; top: 8px; }
@@ -53,6 +54,7 @@
 .strip > div > b { position: absolute; left: -92px; top: 0; font-size: 12px; line-height: 17px; }
 .strip i { position: absolute; top: 2px; width: 10px; height: 13px; border-radius: 3px; background: #14694a; margin-left: -5px; }
 .strip i.mine { background: #fff; box-shadow: inset 0 0 0 2.5px #a95a10; }
+.strip em { position: absolute; top: 0; font-size: 11px; line-height: 17px; font-weight: 700; font-style: normal; color: #7a4110; white-space: nowrap; }
 .strip i.no { top: 0; height: 17px; margin: 0; border-radius: 0; background: repeating-linear-gradient(135deg, #b43c14 0 4px, #f3c1aa 4px 8px); }
 .strip span { position: absolute; bottom: 0; transform: translateX(-50%); font-size: 11px; line-height: 14px; color: #54685b; white-space: nowrap; }
 
