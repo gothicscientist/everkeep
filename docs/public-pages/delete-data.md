@@ -30,4 +30,4 @@ Email `privacy@[domain]` from the email address linked to your Ring account with
 
 - **Saved MP4 files:** clips already written to your Google Drive (`Everkeep` folder) are **not** deleted when you delete your Everkeep account, so you never lose your archive by mistake. Delete that folder anytime if you want the video files gone too.
 - **Google Drive permission:** Everkeep revokes its stored Google token on deletion. You can also confirm removal under your Google Account → **Security → Third-party apps with account access**.
-- **Encrypted backups and logs:** encrypted database backups and server logs are deleted automatically within 14 days. The log line for your deletion shows when it happened, not whose account it was.
+- **Encrypted backups and logs:** encrypted database backups and server logs are deleted automatically within 14 days. The log line for your deletion shows when it happened, not whose account it was. If we restore a backup in that time, we repeat your deletion.

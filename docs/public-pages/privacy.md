@@ -56,7 +56,7 @@ We do not embed third-party ad trackers inside the Everkeep app. We may disclose
 
 - **No server-side video archive:** clips stream through memory directly to your own Google Drive and are not written to an Everkeep video library.
 - **Encryption:** connections use TLS; Ring and Google sign-in tokens are encrypted with a key protected by AWS KMS; the database disk and database backups are encrypted.
-- **Retention:** we keep your account index while your account is active. Webhook receipt IDs expire automatically. Encrypted database backups are deleted within 14 days, so deleted accounts age out of backups as well. Server logs are deleted after 14 days. Our record of a deletion does not say whose account it was.
+- **Retention:** we keep your account index while your account is active. Webhook receipt IDs expire automatically. Encrypted database backups are deleted within 14 days, so deleted accounts age out of backups as well. Server logs are deleted after 14 days. Our record of a deletion does not say whose account it was. For up to 14 days we also keep a coded mark of the deletion, so that restoring a backup cannot bring the account back.
 
 ## 7. Your choices, consent withdrawal, and deletion
 

@@ -101,7 +101,7 @@ export function publicPages(pc: boolean): PublicPage[] {
           ['ul', [
             '**No server-side video archive:** clips stream through memory directly to ' + where + ' and are not written to an Everkeep video library.',
             '**Encryption:** connections use TLS; Ring and Google sign-in tokens are encrypted with a key protected by AWS KMS; the database disk and database backups are encrypted.',
-            '**Retention:** we keep your account index while your account is active. Webhook receipt IDs expire automatically. Encrypted database backups are deleted within 14 days, so deleted accounts age out of backups as well. Server logs are deleted after 14 days. Our record of a deletion does not say whose account it was.',
+            '**Retention:** we keep your account index while your account is active. Webhook receipt IDs expire automatically. Encrypted database backups are deleted within 14 days, so deleted accounts age out of backups as well. Server logs are deleted after 14 days. Our record of a deletion does not say whose account it was. For up to 14 days we also keep a coded mark of the deletion, so that restoring a backup cannot bring the account back.',
           ]],
         ],
       },
@@ -225,7 +225,7 @@ export function publicPages(pc: boolean): PublicPage[] {
           ['ul', [
             '**Saved MP4 files:** clips already written to ' + (pc ? 'your Google Drive (`Everkeep` folder) or your PC/NAS folder' : 'your Google Drive (`Everkeep` folder)') + ' are **not** deleted when you delete your Everkeep account, so you never lose your archive by mistake. Delete that folder anytime if you want the video files gone too.',
             '**Google Drive permission:** Everkeep revokes its stored Google token on deletion. You can also confirm removal under your Google Account → **Security → Third-party apps with account access**.',
-            '**Encrypted backups and logs:** encrypted database backups and server logs are deleted automatically within 14 days. The log line for your deletion shows when it happened, not whose account it was.',
+            '**Encrypted backups and logs:** encrypted database backups and server logs are deleted automatically within 14 days. The log line for your deletion shows when it happened, not whose account it was. If we restore a backup in that time, we repeat your deletion.',
           ]],
         ],
       },
