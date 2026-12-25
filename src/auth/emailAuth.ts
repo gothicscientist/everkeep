@@ -20,6 +20,7 @@ export const MAX_EMAIL_PER_HOUR = 5;
 export const MAX_VERIFY_ATTEMPTS = 5;
 const IP_WINDOW_MS = 15 * 60_000;
 const MAX_IP_PER_WINDOW = 20;
+const MAX_VERIFY_IP_PER_WINDOW = 30;
 const MAX_IP_TRACKED = 5_000;
 
 export interface EmailAuthDeps {
@@ -45,6 +46,7 @@ export function normalizeEmail(raw: unknown): string | undefined {
 export function createEmailAuth(deps: EmailAuthDeps) {
   const now = deps.now ?? Date.now;
   const ipHits = new Map<string, number[]>();
+  const verifyIpHits = new Map<string, number[]>();
   /** Emails being handled now, so parallel requests cannot slip past the cooldown. */
   const issuing = new Set<string>();
 
@@ -60,23 +62,27 @@ export function createEmailAuth(deps: EmailAuthDeps) {
     return ba.length === bb.length && ba.length > 0 && timingSafeEqual(ba, bb);
   };
 
-  function allowIp(ip: string, at: number): boolean {
-    if (ipHits.size > MAX_IP_TRACKED) {
-      for (const [key, times] of ipHits) {
+  function allowBucket(bucket: Map<string, number[]>, ip: string, at: number, limit: number): boolean {
+    if (bucket.size > MAX_IP_TRACKED) {
+      for (const [key, times] of bucket) {
         const fresh = times.filter((t) => at - t < IP_WINDOW_MS);
-        if (fresh.length === 0) ipHits.delete(key);
-        else ipHits.set(key, fresh);
+        if (fresh.length === 0) bucket.delete(key);
+        else bucket.set(key, fresh);
       }
     }
-    const recent = (ipHits.get(ip) ?? []).filter((t) => at - t < IP_WINDOW_MS);
-    if (recent.length >= MAX_IP_PER_WINDOW) {
-      ipHits.set(ip, recent);
+    const recent = (bucket.get(ip) ?? []).filter((t) => at - t < IP_WINDOW_MS);
+    if (recent.length >= limit) {
+      bucket.set(ip, recent);
       return false;
     }
     recent.push(at);
-    ipHits.set(ip, recent);
+    bucket.set(ip, recent);
     return true;
   }
+
+  const allowIp = (ip: string, at: number) => allowBucket(ipHits, ip, at, MAX_IP_PER_WINDOW);
+  const allowVerifyIp = (ip: string, at: number) =>
+    allowBucket(verifyIpHits, ip, at, MAX_VERIFY_IP_PER_WINDOW);
 
   async function issue(email: string, at: number): Promise<{ accepted: true; sent: boolean }> {
     const user = await deps.stores.users.findByEmail(email);
@@ -171,12 +177,15 @@ export function createEmailAuth(deps: EmailAuthDeps) {
     async verifyCode(
       rawEmail: unknown,
       rawCode: unknown,
+      clientIp = 'unknown',
     ): Promise<{ ok: true; userId: string } | { ok: false }> {
+      const at = now();
+      if (!allowVerifyIp(clientIp, at)) return { ok: false };
+
       const email = normalizeEmail(rawEmail);
       const code = typeof rawCode === 'string' ? rawCode.replace(/[\s-]+/g, '') : '';
       if (!email || !/^\d{6}$/.test(code)) return { ok: false };
 
-      const at = now();
       const challenge = await deps.stores.authChallenges.latestActiveByEmail(email, at);
       if (!challenge || challenge.attempts >= MAX_VERIFY_ATTEMPTS) return { ok: false };
 
@@ -202,12 +211,17 @@ export function createEmailAuth(deps: EmailAuthDeps) {
     },
 
     /** Verifies and atomically consumes a one-time magic link token. */
-    async verifyMagicToken(rawToken: unknown): Promise<{ ok: true; userId: string } | { ok: false }> {
+    async verifyMagicToken(
+      rawToken: unknown,
+      clientIp = 'unknown',
+    ): Promise<{ ok: true; userId: string } | { ok: false }> {
+      const at = now();
+      if (!allowVerifyIp(clientIp, at)) return { ok: false };
+
       const token = typeof rawToken === 'string' ? rawToken.trim() : '';
       if (token.length < 20 || token.length > 200 || !/^[A-Za-z0-9_-]+$/.test(token)) {
         return { ok: false };
       }
-      const at = now();
       const challenge = await deps.stores.authChallenges.findActiveByMagicHash(hashMagic(token), at);
       if (!challenge || challenge.attempts >= MAX_VERIFY_ATTEMPTS) return { ok: false };
 

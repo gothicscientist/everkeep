@@ -31,6 +31,8 @@ import { isTimeZone, send, SIGN_IN, timeZoneSelect } from './account.js';
 const PAIRING_LIFETIME_MS = 10 * 60_000;
 /** Pairing starts without a sign-in, so the number waiting is capped. */
 const MAX_WAITING_PAIRINGS = 500;
+const MAX_PAIR_STARTS_PER_IP = 20;
+const MAX_TRACKED_KEYS = 5_000;
 const MAX_COMPUTERS = 5;
 /** Wrong codes one customer may type per pairing lifetime. */
 const MAX_WRONG_CODES = 10;
@@ -80,10 +82,34 @@ export function companionRouter(deps: CompanionDeps) {
   const json = express.json({ limit: '16kb' });
   const back = '<p><a href="/ring/linked">Back to your cameras</a></p>';
   const wrongCodes = new Map<string, { count: number; since: number }>();
+  const pairStartHits = new Map<string, number[]>();
+
+  function allowPairStart(ip: string, at: number): boolean {
+    if (pairStartHits.size > MAX_TRACKED_KEYS) {
+      for (const [key, times] of pairStartHits) {
+        const fresh = times.filter((t) => at - t < PAIRING_LIFETIME_MS);
+        if (fresh.length === 0) pairStartHits.delete(key);
+        else pairStartHits.set(key, fresh);
+      }
+    }
+    const recent = (pairStartHits.get(ip) ?? []).filter((t) => at - t < PAIRING_LIFETIME_MS);
+    if (recent.length >= MAX_PAIR_STARTS_PER_IP) {
+      pairStartHits.set(ip, recent);
+      return false;
+    }
+    recent.push(at);
+    pairStartHits.set(ip, recent);
+    return true;
+  }
 
   // ---- pairing
 
   router.post('/api/companion/pair/start', json, async (req, res) => {
+    const at = now();
+    if (!allowPairStart(req.ip ?? 'unknown', at)) {
+      res.status(429).json({ error: 'too_many_requests' });
+      return;
+    }
     const secret = randomBytes(32).toString('base64url');
     const code = newCode();
     const added = await stores.companions.addPairing(
@@ -91,9 +117,9 @@ export function companionRouter(deps: CompanionDeps) {
         secretHash: hash(secret),
         code,
         name: computerName(req.body?.name),
-        expiresAt: now() + PAIRING_LIFETIME_MS,
+        expiresAt: at + PAIRING_LIFETIME_MS,
       },
-      now(),
+      at,
       MAX_WAITING_PAIRINGS,
     );
     if (!added) {
@@ -157,9 +183,15 @@ export function companionRouter(deps: CompanionDeps) {
   }
 
   function countWrongCode(userId: string): void {
+    const at = now();
+    if (wrongCodes.size > MAX_TRACKED_KEYS) {
+      for (const [key, item] of wrongCodes) {
+        if (at - item.since >= PAIRING_LIFETIME_MS) wrongCodes.delete(key);
+      }
+    }
     const entry = wrongCodes.get(userId);
-    if (!entry || now() - entry.since >= PAIRING_LIFETIME_MS) {
-      wrongCodes.set(userId, { count: 1, since: now() });
+    if (!entry || at - entry.since >= PAIRING_LIFETIME_MS) {
+      wrongCodes.set(userId, { count: 1, since: at });
     } else entry.count += 1;
   }
 

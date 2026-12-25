@@ -27,6 +27,7 @@ export function createDriveDestination(options: DriveDestinationOptions) {
   const { store, cipher, oauth, api, logger } = options;
   const now = options.now ?? Date.now;
   const context = (accountId: string) => `drive:${accountId}`;
+  const inFlight = new Map<string, Promise<string>>();
 
   const seal = (
     accountId: string,
@@ -53,7 +54,7 @@ export function createDriveDestination(options: DriveDestinationOptions) {
     }
   }
 
-  async function accessToken(accountId: string): Promise<string> {
+  async function doRefresh(accountId: string): Promise<string> {
     const connection = await store.get(accountId);
     if (!connection || connection.status !== 'active') throw new NoDestinationError();
     let tokens = open(connection);
@@ -70,9 +71,33 @@ export function createDriveDestination(options: DriveDestinationOptions) {
       throw error;
     }
     const refreshed = seal(accountId, tokens, connection.connectedAt);
-    // Disconnected or connected anew meanwhile: this answer no longer counts.
-    if (!(await store.replace(refreshed, connection))) throw new NoDestinationError();
+    // Disconnected or connected anew meanwhile: use the newer active token if still connected.
+    if (!(await store.replace(refreshed, connection))) {
+      const latest = await store.get(accountId);
+      if (!latest || latest.status !== 'active') throw new NoDestinationError();
+      const latestTokens = open(latest);
+      if (latestTokens.accessExpiresAt <= now()) throw new NoDestinationError();
+      return latestTokens.accessToken;
+    }
     return tokens.accessToken;
+  }
+
+  /** Only one Google token refresh per account runs at a time, avoiding concurrent store races. */
+  function refreshToken(accountId: string): Promise<string> {
+    let running = inFlight.get(accountId);
+    if (!running) {
+      running = doRefresh(accountId).finally(() => inFlight.delete(accountId));
+      inFlight.set(accountId, running);
+    }
+    return running;
+  }
+
+  async function accessToken(accountId: string): Promise<string> {
+    const connection = await store.get(accountId);
+    if (!connection || connection.status !== 'active') throw new NoDestinationError();
+    const tokens = open(connection);
+    if (tokens.accessExpiresAt - now() > REFRESH_EARLY_MS) return tokens.accessToken;
+    return refreshToken(accountId);
   }
 
   /** Reuses the folder we made before; makes it if the customer removed it. */

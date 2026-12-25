@@ -102,7 +102,7 @@ ${NEW_HERE}`,
       return;
     }
     const email = normalizeEmail(req.body?.email) ?? '';
-    const result = await auth.verifyCode(email, req.body?.code);
+    const result = await auth.verifyCode(email, req.body?.code, req.ip ?? 'unknown');
     if (!result.ok) {
       res.set('Referrer-Policy', 'same-origin');
       send(
@@ -153,7 +153,7 @@ ${NEW_HERE}`,
       send(res, 403, 'Request refused', '<p><a href="/auth/sign-in">Try signing in again</a></p>');
       return;
     }
-    const result = await auth.verifyMagicToken(req.body?.token);
+    const result = await auth.verifyMagicToken(req.body?.token, req.ip ?? 'unknown');
     if (!result.ok) {
       send(
         res,
