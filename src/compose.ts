@@ -63,6 +63,8 @@ export interface ComposeDeps {
   /** Why the server cannot take customers right now, if it cannot. */
   notReady?: () => string | undefined;
   now?: () => number;
+  /** How long a page waits for Ring's first answer after a restart. */
+  firstCheckWaitMs?: number;
 }
 
 export function compose(deps: ComposeDeps) {
@@ -196,7 +198,14 @@ export function compose(deps: ComposeDeps) {
     destination: drive?.destination ?? nowhere,
     logger,
   });
-  const coverage = createCoverage({ stores, client, connections, billing, logger });
+  const coverage = createCoverage({
+    stores,
+    client,
+    connections,
+    billing,
+    logger,
+    firstCheckWaitMs: deps.firstCheckWaitMs,
+  });
   const companion = deps.companion
     ? companionRouter({
         sessions,

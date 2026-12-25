@@ -278,6 +278,81 @@ describe('after a restart', () => {
     expect(await signedOut()).not.toMatch(stillOffline);
     expect(asked()).toBe(calls);
   });
+
+  /** A restart while Ring takes requests and says nothing, until `answer` is called. */
+  async function silentRing(firstCheckWaitMs = 40) {
+    const before = await customer([DOOR, { ...GARAGE, offline: true }]);
+    let answer = (_ok: boolean) => {};
+    const silence = new Promise<boolean>((done) => {
+      answer = done;
+    });
+    let asked = 0;
+    const fetch: typeof before.fake.fetch = async (input, init) => {
+      asked += 1;
+      if (!(await silence)) throw new DOMException('timed out', 'TimeoutError');
+      return before.fake.fetch(input, init);
+    };
+    const { app } = setup({ ...before, fake: { ...before.fake, fetch }, firstCheckWaitMs });
+    const read = async (path: string) =>
+      (await request(app).get(path).set('Cookie', before.cookie).expect(200)).text;
+    return { read, answer: (ok: boolean) => answer(ok), asked: () => asked };
+  }
+
+  it('opens pages after a short wait when Ring is silent, and asks it once', async () => {
+    const { read, answer, asked } = await silentRing();
+    const [clips, activity, settings] = await Promise.all(
+      ['/clips', '/activity', '/settings'].map(read),
+    );
+    expect(clips).toContain('Garage');
+    expect(clips).not.toContain('Garage is offline since');
+    expect(activity).not.toMatch(/>since \d/);
+    expect(settings).toContain('Ring did not answer the last time we asked');
+    expect(settings).toContain('<strong>Garage</strong>');
+    expect(settings).not.toMatch(/Online|Offline now/);
+    // Opened again while the check goes on: still unsure, and no second question.
+    expect(await read('/settings')).toContain('Ring did not answer the last time we asked');
+    expect(asked()).toBe(1);
+
+    answer(true);
+    await vi.waitFor(async () => expect(await read('/clips')).toContain('Garage is offline since'));
+    const after = asked();
+    expect(await read('/settings')).toMatch(/Garage<\/strong>.*?Offline now/s);
+    expect(asked()).toBe(after);
+  });
+
+  it('waits once for a silent Ring, not on every page', async () => {
+    const { read, answer } = await silentRing(400);
+    const timed = async () => {
+      const started = performance.now();
+      await read('/clips');
+      return performance.now() - started;
+    };
+    expect(await timed()).toBeGreaterThan(350);
+    expect(await timed()).toBeLessThan(300);
+    answer(false);
+  });
+
+  it('keeps a newer answer when the first check fails after it', async () => {
+    const before = await customer([DOOR, { ...GARAGE, offline: true }]);
+    let fail = () => {};
+    let asked = 0;
+    const fetch: typeof before.fake.fetch = (input, init) => {
+      asked += 1;
+      if (asked > 1) return before.fake.fetch(input, init);
+      return new Promise((_, reject) => {
+        fail = () => reject(new DOMException('timed out', 'TimeoutError'));
+      });
+    };
+    const { app } = setup({ ...before, fake: { ...before.fake, fetch }, firstCheckWaitMs: 40 });
+    const read = async (path: string) =>
+      (await request(app).get(path).set('Cookie', before.cookie).expect(200)).text;
+    expect(await read('/clips')).not.toContain('Garage is offline since');
+    // The customer asks for a check, and this time Ring answers.
+    expect(await read('/settings?checked=1')).toMatch(/Garage<\/strong>.*?Offline now/s);
+    fail();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(await read('/clips')).toContain('Garage is offline since');
+  });
 });
 
 describe('Ring settings that stop clips', () => {

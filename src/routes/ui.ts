@@ -222,11 +222,20 @@ ${NEW_HERE}
     const checked = req.query.checked === '1';
     let answered = true;
     const known = await stores.cameras.list(accountIds);
-    const unchecked = accountIds.some((id) => !deps.coverage.wasChecked(id));
-    if (!status.planActive || checked || unchecked || known.every((c) => c.removedAt)) {
-      // "Check my plan" leads here, often right after paying: ask Ring now.
-      // And only Ring can say that it shares no cameras, or what is true after a restart.
-      answered = await askRing(accountIds);
+    // Only Ring can say what is true after a restart. A customer who asks for a check gets a full one.
+    const first = checked ? [] : accountIds.filter((id) => !deps.coverage.wasChecked(id));
+    // "Check my plan" leads here, often right after paying: ask Ring now.
+    // And only Ring can say that it shares no cameras.
+    const again =
+      !status.planActive || checked || known.every((c) => c.removedAt)
+        ? accountIds.filter((id) => !first.includes(id))
+        : [];
+    if (first.length + again.length > 0) {
+      const [, answeredAgain] = await Promise.all([
+        deps.coverage.checkFirst(first),
+        askRing(again),
+      ]);
+      answered = answeredAgain && first.every((id) => deps.coverage.isCurrent(id));
       status = await readLiveStatus(deps, accountIds, now());
     }
     const connections = await stores.connections.listByUser(user.id);

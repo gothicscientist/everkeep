@@ -27,6 +27,7 @@ export interface SetupOptions {
   emailTransport?: EmailTransport;
   trustedProxies?: number;
   now?: () => number;
+  firstCheckWaitMs?: number;
   notReady?: () => string | undefined;
   company?: CompanyDetails;
   /** Pass the database, key and fakes of an earlier setup to play a restart. */
