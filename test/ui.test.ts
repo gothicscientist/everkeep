@@ -584,6 +584,56 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     await tab.matchesReload();
   });
 
+  it('tells an offline camera as the past while Ring does not answer or is signed out', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    const devices = [{ id: 'd1', name: 'Front <Door>', offline: true }, { id: 'd2', name: 'Garage' }];
+    context.fake.setDevices(alice.accountId, devices);
+    await context.maintain();
+    const tab = await openClips(context);
+    const notice = () => tab.document.querySelector('[data-live-notice]')!;
+    const activity = () => read(context, '/activity');
+    expect(notice().textContent).toContain('Front <Door> is offline');
+    expect(tab.words()).toContain('Cameras are offline');
+    expect(tab.list()).toMatch(/Offline since/);
+    expect(await activity()).toMatch(/>since \d/);
+
+    // The scheduled check fails. The open page follows by itself.
+    context.fake.failNext('GET /v1/devices', 400);
+    await context.maintain();
+    await tab.check();
+    expect(notice().textContent).toContain('Front <Door> was offline when Ring last told us');
+    expect(notice().textContent).toContain('this may have changed');
+    expect(notice().textContent).not.toMatch(/is offline|records nothing/);
+    expect(tab.words()).toContain('Cameras may be offline');
+    expect(tab.words()).not.toContain('Cameras are offline');
+    expect(tab.glows()).toBe(false);
+    expect(tab.list()).toMatch(/Offline from .+, end not known/);
+    expect(tab.list()).not.toContain('since');
+    expect(await activity()).toMatch(/>from \d.+, end not known/);
+    expect(await activity()).not.toMatch(/>since \d/);
+    await tab.matchesReload();
+
+    // Ring answers again, and the camera is still off.
+    await context.maintain();
+    await tab.check();
+    expect(notice().textContent).toContain('Front <Door> is offline');
+    expect(tab.words()).toContain('Cameras are offline');
+    expect(tab.list()).toMatch(/Offline since/);
+    expect(await activity()).toMatch(/>since \d/);
+
+    const connection = (await context.stores.connections.get(alice.accountId))!;
+    await context.stores.connections.replace(
+      { ...connection, status: 'needs_relink', version: connection.version + 1 },
+      connection.version,
+    );
+    await tab.check();
+    expect(notice().hasAttribute('hidden')).toBe(true);
+    expect(tab.words()).toContain('Ring is signed out');
+    expect(tab.list()).toMatch(/Offline from .+, end not known/);
+    expect(await activity()).toMatch(/>from \d.+, end not known/);
+  });
+
   it('speaks of two offline cameras in the plural', async () => {
     const context = await linked(false);
     context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1', 'd2'], expiresAt: NOW + 30 * DAY }]);

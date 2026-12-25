@@ -34,6 +34,8 @@ export interface ArchiveRouterDeps {
   drive?: DriveDestination;
   /** The PC and NAS program is switched on. */
   pc: boolean;
+  /** False when Ring did not answer the latest camera check of this account. */
+  isCurrent: (accountId: string) => boolean;
   now?: () => number;
 }
 
@@ -111,11 +113,14 @@ export function clipTick(status: ClipRecord['status']): string {
   return `<span class="tick${cls}" aria-hidden="true">${mark}</span>`;
 }
 
-/** Says "or earlier" when we only found out later. */
-export function gapTimes(gap: OfflineGap, timeZone: string): string {
+/**
+ * Says "or earlier" when we only found out later. Without `current`, Ring cannot tell
+ * whether a gap that has no end yet is over, so it is not said to go on.
+ */
+export function gapTimes(gap: OfflineGap, timeZone: string, current = true): string {
   const start = dateAndTime(gap.startedAt, timeZone);
   const from = `${start.time}${gap.startExact ? '' : ' or earlier'}`;
-  if (gap.endedAt === undefined) return `since ${from}`;
+  if (gap.endedAt === undefined) return current ? `since ${from}` : `from ${from}, end not known`;
   const end = dateAndTime(gap.endedAt, timeZone);
   const day = end.date === start.date ? '' : `${end.date}, `;
   return `from ${from} to ${day}${end.time}${gap.endExact ? '' : ' or earlier'}`;
@@ -283,6 +288,15 @@ ${active}
   const driveUrl = (fileId: string) =>
     `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`;
 
+  /** What Ring said before it stopped answering, told as the past. */
+  function unsureNotice(offline: CameraRecord[]): string {
+    if (offline.length === 0) return '';
+    const lines = offline.map(
+      ({ name }) => `<strong>${escapeHtml(name)} was offline when Ring last told us</strong>`,
+    );
+    return `<aside class="notice">${lines.join('')}<p>Ring did not answer the last time we asked, so this may have changed. <a href="/ring/linked">Check again</a></p></aside>`;
+  }
+
   /** Paid cameras that are offline right now. Only those cost the customer clips. */
   async function offlineNotice(
     offline: CameraRecord[],
@@ -329,12 +343,13 @@ ${active}
     timeZone: string,
     incidents: OpenIncident[],
     moreIncidents: boolean,
+    current: (accountId: string) => boolean,
   ): string {
     const deviceId = (item.clip ?? item.gap).deviceId;
     const camera = cameras.get(deviceId);
     const name = escapeHtml(camera?.name ?? item.clip?.deviceName ?? 'Camera');
     if (item.gap) {
-      const times = gapTimes(item.gap, timeZone).replace(/ (?=[AP]M)/g, '&nbsp;');
+      const times = gapTimes(item.gap, timeZone, current(item.gap.accountId)).replace(/ (?=[AP]M)/g, '&nbsp;');
       return `<li class="clip-row"><span class="thumb off"><span class="tick gap" aria-hidden="true">!</span></span><div class="clip-body"><p class="clip-top"><strong class="bad">Offline</strong> ${times}</p><p class="clip-where">${name}</p></div></li>`;
     }
     const { clip } = item;
@@ -444,7 +459,16 @@ ${active}
     const present = cameras.filter((camera) => !camera.removedAt);
     const paid = (camera: CameraRecord) => isPaid(camera, billing.get(camera.accountId), now());
     const savable = present.filter((camera) => camera.encrypted !== true && paid(camera));
-    const offline = savable.filter((camera) => camera.online === false);
+    // While Ring is signed out, nothing is known about its cameras: the top of the page says why.
+    const signedOut = new Set(
+      connections.filter(({ status }) => status === 'needs_relink').map((c) => c.accountId),
+    );
+    const current = (accountId: string) => deps.isCurrent(accountId) && !signedOut.has(accountId);
+    const offline = savable.filter(
+      (camera) => camera.online === false && !signedOut.has(camera.accountId),
+    );
+    const offlineNow = offline.filter((camera) => deps.isCurrent(camera.accountId));
+    const offlineBefore = offline.filter((camera) => !deps.isCurrent(camera.accountId));
 
     // One more than a page, to know whether there is another one.
     const found = await stores.archive.search({
@@ -485,7 +509,7 @@ ${active}
     const byId = new Map(cameras.map((camera) => [camera.deviceId, camera]));
     const list = [...days].map(
       ([date, group]) =>
-        `<section class="stack-sm">${heading(date)}<ul class="rows clip-list">${group.map((item) => line(item, byId, timeZone, incidents, allIncidents.length > incidents.length)).join('')}</ul></section>`,
+        `<section class="stack-sm">${heading(date)}<ul class="rows clip-list">${group.map((item) => line(item, byId, timeZone, incidents, allIncidents.length > incidents.length, current)).join('')}</ul></section>`,
     );
     const filtered = ['camera', 'type', 'show', 'from', 'to', 'view'].some((name) => params[name]);
     if (list.length === 0) {
@@ -531,6 +555,7 @@ ${active}
       nothingToSave: savable.length === 0,
       noCameras: present.length === 0,
       allOffline: offline.length > 0 && offline.length === savable.length,
+      offlineUnsure: offlineBefore.length > 0,
       last: lastClip &&
         lastSeen && {
           label: `${cameras.find(({ deviceId }) => deviceId === lastClip.deviceId)?.name ?? lastClip.deviceName ?? 'Camera'}, ${lastSeen.date}, ${lastSeen.time}`,
@@ -596,7 +621,8 @@ ${active}
     ${action}
   </div>
 </section>`;
-    const offlineHtml = await offlineNotice(offline, accountIds, timeZone);
+    const offlineHtml =
+      (await offlineNotice(offlineNow, accountIds, timeZone)) + unsureNotice(offlineBefore);
     const notice = `<div data-live-notice${offlineHtml ? '' : ' hidden'}>${offlineHtml}</div>`;
     // An open page swaps these parts, so its version is made from every word in them.
     const offer = `<div data-live-offer${nudgeHtml ? '' : ' hidden'}>${nudgeHtml}</div>`;
