@@ -241,6 +241,7 @@ export function compose(deps: ComposeDeps) {
       logger,
       publicBaseUrl: config.publicBaseUrl,
       drive: drive?.destination,
+      pc: companion !== undefined,
     }),
     deletionRouter({
       sessions,
