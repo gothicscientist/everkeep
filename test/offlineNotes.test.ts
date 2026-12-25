@@ -86,7 +86,29 @@ describe('offline lines in the monthly summary', () => {
       'Garage was offline for 2 hr on Nov 9, 2026.',
       'Front Door was offline for 1 hr on Nov 9, 2026.',
       'Garage was offline for 8 hr on Nov 10, 2026, continuing from the day before.',
+      'Front Door stayed offline into Nov 10, 2026.',
+    ]);
+  });
+
+  it('does not count the rest of a named outage as one more', () => {
+    const days = ['03', '04'].map((day) => gap(at(`2026-11-${day}T10:00`), at(`2026-11-${day}T11:00`)));
+    const night = gap(at('2026-11-09T22:00'), at('2026-11-10T08:00'), 'Garage');
+    expect(notes([...days, night]).slice(2)).toEqual([
+      'Garage was offline for 2 hr on Nov 9, 2026.',
+      'This outage continued into Nov 10, 2026.',
+    ]);
+    // Several hidden days: only the last one is named. Another outage is still counted.
+    const week = gap(at('2026-11-09T22:00'), at('2026-11-14T08:00'), 'Garage');
+    const other = gap(at('2026-11-20T10:00'), at('2026-11-20T11:00'));
+    expect(notes([...days, week, other]).slice(3)).toEqual([
+      'This outage continued into Nov 14, 2026.',
       'There was 1 more offline time.',
+    ]);
+    // Two outages on the third line: "this outage" would not say which.
+    const evening = gap(at('2026-11-09T18:00'), at('2026-11-09T19:00'), 'Garage');
+    expect(notes([...days, evening, night]).slice(2)).toEqual([
+      'Garage was offline 2 times on Nov 9, 2026, 3 hr in total.',
+      'Garage stayed offline into Nov 10, 2026.',
     ]);
   });
 });
