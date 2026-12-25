@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { PendingLink, RingConnection, Stores, User } from './types.js';
+import type { BillingRecord, PendingLink, RingConnection, Stores, User } from './types.js';
+
+const RECEIPT_TTL_MS = 48 * 60 * 60_000;
 
 /** For tests and local development. Everything is lost on restart. */
 export function createMemoryStores(): Stores {
@@ -7,7 +9,34 @@ export function createMemoryStores(): Stores {
   const pending = new Map<string, PendingLink>();
   const connections = new Map<string, RingConnection>();
 
+  const billing = new Map<string, BillingRecord>();
+  const receipts = new Map<string, number>();
+
   return {
+    billing: {
+      async get(accountId) {
+        return structuredClone(billing.get(accountId));
+      },
+      async put(record) {
+        billing.set(record.accountId, structuredClone(record));
+      },
+      async delete(accountId) {
+        billing.delete(accountId);
+      },
+    },
+
+    receipts: {
+      async claim(requestId, now) {
+        for (const [id, at] of receipts) if (now - at > RECEIPT_TTL_MS) receipts.delete(id);
+        if (receipts.has(requestId)) return false;
+        receipts.set(requestId, now);
+        return true;
+      },
+      async release(requestId) {
+        receipts.delete(requestId);
+      },
+    },
+
     users: {
       async findById(id) {
         return users.get(id);

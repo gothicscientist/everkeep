@@ -12,6 +12,20 @@ export interface RingAuth {
   hardwareId: string;
 }
 
+export interface RingSubscription {
+  status: string;
+  /** Epoch milliseconds. */
+  expiresAt: number;
+  deviceIds: string[];
+  locationIds: string[];
+}
+
+function relatedIds(relation: unknown): string[] {
+  const data = (relation as { data?: unknown } | undefined)?.data;
+  if (!Array.isArray(data)) return [];
+  return data.flatMap((item: { id?: unknown }) => (typeof item?.id === 'string' ? [item.id] : []));
+}
+
 export interface RingClientOptions {
   clientId: string;
   clientSecret: string;
@@ -88,6 +102,30 @@ export function createRingClient(options: RingClientOptions) {
         throw new Error('Ring profile read returned an unexpected body');
       }
       return { accountId, email };
+    },
+
+    async getSubscriptions(auth: RingAuth): Promise<RingSubscription[]> {
+      const body = (await call({
+        operation: 'subscription read',
+        method: 'GET',
+        url: `${options.apiBaseUrl}/v1/accounts/me/subscriptions`,
+        ...auth,
+      })) as {
+        data?: {
+          attributes?: { status?: unknown; expires_at?: unknown };
+          relationships?: { devices?: unknown; locations?: unknown };
+        }[];
+      };
+
+      if (!Array.isArray(body.data)) {
+        throw new Error('Ring subscription read returned an unexpected body');
+      }
+      return body.data.map((item) => ({
+        status: String(item.attributes?.status),
+        expiresAt: Date.parse(String(item.attributes?.expires_at)) || 0,
+        deviceIds: relatedIds(item.relationships?.devices),
+        locationIds: relatedIds(item.relationships?.locations),
+      }));
     },
 
     /** First linking step: proves the nonce and names the Everkeep account. */

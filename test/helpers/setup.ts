@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { compose } from '../../src/compose.js';
-import { loadConfig, loadRingConfig } from '../../src/config.js';
+import type { StripeGateway } from '../../src/billing/stripeGateway.js';
+import { loadBillingConfig, loadConfig, loadRingConfig, type Env } from '../../src/config.js';
+import type { DeviceEventHandler } from '../../src/webhooks/processor.js';
 import { silentLogger } from '../../src/log.js';
 import { computeNonce } from '../../src/ring/nonce.js';
 import { createMemoryStores } from '../../src/store/memory.js';
@@ -10,7 +12,13 @@ import { createFakeRing, type FakeAccount } from './fakeRing.js';
 export const ORIGIN = 'https://everkeep.test';
 export const HMAC_KEY = 'test-hmac-key';
 
-export function setup() {
+export interface SetupOptions {
+  env?: Env;
+  stripeGateway?: StripeGateway;
+  onDeviceEvent?: DeviceEventHandler;
+}
+
+export function setup({ env = {}, ...overrides }: SetupOptions = {}) {
   const fake = createFakeRing();
   const stores = createMemoryStores();
   const config = loadConfig({ NODE_ENV: 'test', PUBLIC_BASE_URL: ORIGIN });
@@ -21,7 +29,15 @@ export function setup() {
     TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
     SESSION_SECRET: 'session-secret-for-tests-only-0123456789',
   })!;
-  const services = compose({ config, ring, stores, logger: silentLogger, fetch: fake.fetch });
+  const services = compose({
+    config,
+    ring,
+    billing: loadBillingConfig(env),
+    stores,
+    logger: silentLogger,
+    fetch: fake.fetch,
+    ...overrides,
+  });
   return { ...services, fake, stores, ring };
 }
 
