@@ -278,6 +278,14 @@ ${timeZoneSelect(timeZone)}
     return record?.accountId === companion.accountId && record.recording ? record : undefined;
   }
 
+  /** The customer removed the program from this computer. */
+  router.post('/api/companion/unpair', async (req, res) => {
+    const companion = await computer(req, res);
+    if (!companion) return;
+    await stores.companions.delete(companion.id);
+    res.status(204).end();
+  });
+
   router.get('/api/companion/jobs', async (req, res) => {
     const companion = await computer(req, res);
     if (!companion) return;

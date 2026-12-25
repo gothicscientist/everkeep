@@ -3,31 +3,60 @@
  * Command line for the PC and NAS program.
  *
  *   start --server https://... --folder <where to save> [--name "Home PC"] [--new-folder]
- *   status
+ *         [--background]   no window: writes to companion.log and never shows a code
+ *   pair  (as start) [--open]   connects this computer, then ends
+ *   status [--json]
+ *   stop     Windows only; elsewhere, end the program itself
+ *   unpair   takes this computer off the Everkeep page and forgets the connection
  *
+ * `--config <folder>` keeps settings somewhere other than `.everkeep` in the home folder.
  * In a container the same settings come from EVERKEEP_SERVER, EVERKEEP_FOLDER,
  * EVERKEEP_NAME and EVERKEEP_NEW_FOLDER=1.
  */
+import { spawn } from 'node:child_process';
 import { homedir, hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMounted } from './folder.js';
-import { askStatus, claimInstance } from './instance.js';
+import { askStatus, askStop, claimInstance, listenForStop } from './instance.js';
+import { fileLog } from './logFile.js';
 import { run, type Status } from './run.js';
 import { SettingsStore } from './settings.js';
+import { serverUrl, unpair } from './sync.js';
 
 const { env } = process;
-const home = env.EVERKEEP_COMPANION_DIR || join(homedir(), '.everkeep');
 
-async function start(values: {
+interface Values {
   server?: string;
   folder?: string;
   name?: string;
   'new-folder'?: boolean;
-}): Promise<void> {
+  background?: boolean;
+  open?: boolean;
+}
+
+/** Opens the page to type the code on, if it really is Everkeep's. */
+function openPage(url: string, server: string): void {
+  try {
+    if (process.platform !== 'win32' || serverUrl(url) !== serverUrl(server)) return;
+    const program = join(env.SystemRoot ?? 'C:\\Windows', 'System32\\rundll32.exe');
+    const child = spawn(program, ['url.dll,FileProtocolHandler', new URL(url).href], {
+      stdio: 'ignore',
+      detached: true,
+    });
+    child.on('error', () => {}); // the address is on the screen too
+    child.unref();
+  } catch {
+    // Not an address: the customer still sees what to do.
+  }
+}
+
+async function start(home: string, values: Values, pairOnly: boolean): Promise<void> {
   const server = values.server || env.EVERKEEP_SERVER;
   const chosen = values.folder || env.EVERKEEP_FOLDER;
-  if (!server || !chosen) throw new Error('start needs --server and --folder');
+  if (!server || !chosen) {
+    throw new Error(`${pairOnly ? 'pair' : 'start'} needs --server and --folder`);
+  }
   const folder = resolve(chosen);
 
   if (env.EVERKEEP_CONTAINER === '1') {
@@ -45,20 +74,57 @@ async function start(values: {
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     process.once(name, () => stop.abort());
   }
+  const deafen = listenForStop(home, () => stop.abort());
+  const write = values.background
+    ? fileLog(join(home, 'companion.log'))
+    : (line: string) => console.log(line);
   try {
-    await run({
+    const connected = await run({
       store: new SettingsStore(home),
       server,
       folder,
       name: values.name || env.EVERKEEP_NAME || hostname(),
       newFolder: values['new-folder'] || env.EVERKEEP_NEW_FOLDER === '1',
+      pairing: pairOnly ? 'only' : values.background ? 'never' : undefined,
       signal: stop.signal,
-      log: (message) => console.log(`${new Date().toISOString()} ${message}`),
+      // A person reads the lines while pairing.
+      log: (message) => write(pairOnly ? message : `${new Date().toISOString()} ${message}`),
       onStatus: (next) => (status = next),
+      onCode: (code) => values.open && openPage(code.approveUrl, server),
     });
+    if (pairOnly && !connected) process.exitCode = 1;
+  } catch (error) {
+    if (values.background) write(`${new Date().toISOString()} Stopped: ${String(error)}`);
+    throw error;
   } finally {
+    deafen();
     release();
   }
+}
+
+async function showStatus(home: string, json?: boolean): Promise<void> {
+  const status = await askStatus(home);
+  if (json) {
+    console.log(JSON.stringify(status ?? { phase: 'stopped', message: 'Everkeep is not running.' }));
+  } else {
+    console.log(status?.message ?? 'Everkeep is not running.');
+    if (status?.lastSavedAt) {
+      console.log(`Last clip saved: ${new Date(status.lastSavedAt).toLocaleString()}`);
+    }
+  }
+  if (status?.phase !== 'saving') process.exitCode = 1;
+}
+
+async function forget(home: string): Promise<void> {
+  const store = new SettingsStore(home);
+  const settings = await store.load();
+  const told = settings ? await unpair(settings.server, settings.token) : false;
+  await store.forget();
+  console.log(
+    told
+      ? 'This computer is off your Everkeep page.'
+      : 'If this computer is still on your Everkeep page, remove it there.',
+  );
 }
 
 async function main(): Promise<void> {
@@ -69,24 +135,30 @@ async function main(): Promise<void> {
       folder: { type: 'string' },
       name: { type: 'string' },
       'new-folder': { type: 'boolean' },
+      background: { type: 'boolean' },
+      open: { type: 'boolean' },
+      config: { type: 'string' },
       json: { type: 'boolean' },
     },
   });
-  const [command] = positionals;
-  if (command === 'start') return start(values);
-  if (command === 'status') {
-    const status = await askStatus(home);
-    if (values.json) {
-      console.log(
-        JSON.stringify(status ?? { phase: 'stopped', message: 'Everkeep is not running.' }),
+  const home = resolve(values.config || env.EVERKEEP_COMPANION_DIR || join(homedir(), '.everkeep'));
+  switch (positionals[0]) {
+    case 'start':
+      return start(home, values, false);
+    case 'pair':
+      return start(home, values, true);
+    case 'status':
+      return showStatus(home, values.json);
+    case 'stop':
+      if (!(await askStop(home))) throw new Error('Everkeep is still running.');
+      return;
+    case 'unpair':
+      return forget(home);
+    default:
+      throw new Error(
+        'Use: start or pair --server <address> --folder <folder>, or: status, stop, unpair',
       );
-    } else {
-      console.log(status?.message ?? 'Everkeep is not running.');
-    }
-    if (status?.phase !== 'saving') process.exitCode = 1;
-    return;
   }
-  throw new Error('Use: start --server <address> --folder <folder>, or: status');
 }
 
 main().catch((error: unknown) => {

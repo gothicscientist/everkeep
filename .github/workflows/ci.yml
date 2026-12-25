@@ -74,3 +74,19 @@ jobs:
       - name: Check the NAS companion container
         shell: bash
         run: sudo --preserve-env=CI bash companion/test/container.test.sh
+  companion-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Check the parts that only run on Windows
+        run: npx vitest run test/companion.test.ts test/companionHardening.test.ts
+      - name: Install, update and remove the Windows package
+        shell: powershell # the one customers have
+        run: companion\test\windows.test.ps1

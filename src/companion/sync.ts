@@ -140,6 +140,37 @@ export async function pair(options: {
   throw new CodeExpiredError();
 }
 
+/** Throws `NotPairedError` when the customer removed this computer. */
+export async function checkPairing(options: {
+  server: string;
+  token: string;
+  fetch?: typeof fetch;
+  signal?: AbortSignal;
+}): Promise<void> {
+  const response = await (options.fetch ?? fetch)(`${serverUrl(options.server)}/api/companion/jobs`, {
+    headers: { Authorization: `Bearer ${options.token}` },
+    signal: limit(CALL_TIMEOUT_MS, options.signal),
+  });
+  await response.body?.cancel();
+  if (response.status === 401) throw new NotPairedError();
+  if (!response.ok) throw new Error(`Everkeep did not answer (${response.status})`);
+}
+
+/** Takes this computer off the customer's Everkeep page. False when Everkeep did not answer. */
+export async function unpair(
+  server: string,
+  token: string,
+  fetcher: typeof fetch = fetch,
+): Promise<boolean> {
+  try {
+    const response = await post(`${serverUrl(server)}/api/companion/unpair`, {}, fetcher, { token });
+    await response.body?.cancel();
+    return response.ok || response.status === 401; // 401: it was off already
+  } catch {
+    return false;
+  }
+}
+
 async function hashFile(path: string): Promise<string | undefined> {
   const digest = createHash('sha256');
   try {

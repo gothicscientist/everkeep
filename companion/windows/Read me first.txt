@@ -1,0 +1,15 @@
+Everkeep for Windows
+====================
+
+1. Unpack the download: right-click it and choose "Extract All".
+2. Open "Set up Everkeep" in the new folder.
+3. Choose where to save your clips.
+4. Your Everkeep page opens. Type the code from the window there.
+
+Everkeep then starts by itself when you sign in to Windows. You do not need
+the unpacked folder any more.
+
+In the Start menu, under Everkeep:
+  Everkeep status     Is it saving?
+  Set up Everkeep     Choose another folder, or connect this computer again
+  Remove Everkeep     Your saved clips stay where they are
