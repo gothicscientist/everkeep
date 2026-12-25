@@ -1,0 +1,442 @@
+import { readFileSync } from 'node:fs';
+import { type HTMLElement, type HTMLInputElement, Window } from 'happy-dom';
+import PDFDocument from 'pdfkit';
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { layoutLane, type LaneItem, type LaneStatus } from '../src/incidents/lanes.js';
+import { markMissing, renderCaseSummaryPdf } from '../src/incidents/pdf.js';
+import { buildIncidentTimeline } from '../src/incidents/timeline.js';
+import type { ClipRecord } from '../src/store/types.js';
+import { link, ORIGIN, setup } from './helpers/setup.js';
+
+const alice = { accountId: 'ava1.ring.account.alice', email: 'alice@example.com' };
+const NOW = Date.parse('2026-12-25T20:00:00Z');
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const ZONE = 'America/New_York';
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+async function customer({ drive = true, companion = false } = {}) {
+  const context = setup({ companion });
+  vi.setSystemTime(NOW - 6 * 60 * MINUTE); // linked before the first clip of any test
+  const cookie = (await link(context, alice)).headers['set-cookie']![0]!.split(';')[0]!;
+  vi.setSystemTime(NOW);
+  context.fake.setDevices(alice.accountId, [{ id: 'd1', name: 'Front Door' }]);
+  await context.maintain();
+  const post = (path: string, body: object) =>
+    request(context.app)
+      .post(path)
+      .set('Cookie', cookie)
+      .set('Origin', ORIGIN)
+      .type('form')
+      .send(body)
+      .expect(303);
+  const get = (path: string) => request(context.app).get(path).set('Cookie', cookie);
+  if (drive) {
+    const res = await post('/api/drive/connect', { accountId: alice.accountId, timeZone: ZONE });
+    context.google.addCode('google-code');
+    await get('/api/drive/callback')
+      .query({
+        state: new URL(res.headers.location!).searchParams.get('state')!,
+        code: 'google-code',
+      })
+      .expect(303);
+  }
+  const incident = (await post('/api/incidents', { title: 'Porch' })).headers.location!;
+  const id = incident.split('/').pop()!;
+
+  /** Attaches one clip. `drive` clips point at a file that Google Drive does not have. */
+  const attach = async (
+    clipId: string,
+    where: 'drive' | 'pc' | 'nowhere' | 'waiting' | 'not_saved',
+    eventTime = NOW - 5 * MINUTE,
+  ) => {
+    const status = where === 'waiting' || where === 'not_saved' ? where : 'saved';
+    const clip: ClipRecord = {
+      id: clipId,
+      accountId: alice.accountId,
+      deviceId: 'd1',
+      deviceName: 'Front Door',
+      kind: 'motion',
+      eventTime,
+      createdAt: NOW,
+      status,
+      attempts: 0,
+      ...(status === 'not_saved' && { reason: 'encrypted' as const }),
+      ...(where === 'drive' && {
+        saved: {
+          start: eventTime,
+          end: eventTime + 30 * SECOND,
+          prerollOffset: 0,
+          fileIds: [`gone-${clipId}`],
+          files: [
+            {
+              id: `gone-${clipId}`,
+              name: `${clipId}.mp4`,
+              bytes: 10,
+              sha256: 'a'.repeat(64),
+              savedAt: NOW,
+            },
+          ],
+        },
+      }),
+    };
+    await context.stores.clips.add(clip);
+    if (where === 'pc') {
+      await context.stores.companions.putCopy({
+        clipId,
+        companionId: 'pc-1',
+        accountId: alice.accountId,
+        version: 'v1',
+        status: 'saved',
+        files: [{ bytes: 4096, sha256: 'b'.repeat(64) }],
+        at: NOW,
+      });
+    }
+    expect(await context.stores.incidents.addClip(id, clipId, alice.accountId, NOW)).toBeTruthy();
+  };
+  const upload = (name: string) =>
+    request(context.app)
+      .post(`/api${incident}/upload`)
+      .set('Cookie', cookie)
+      .set('Origin', ORIGIN)
+      .field('cameraName', 'Neighbor driveway')
+      .field('date', '2026-12-25')
+      .field('time', '14:56')
+      .attach('file', MP4, name)
+      .expect(303);
+  return { ...context, get, incident, id, attach, upload };
+}
+
+/** The smallest file that counts as an MP4: `ftyp`, `moov` with `mvhd`, and `mdat`. */
+const MP4 = (() => {
+  const box = (type: string, body: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(8 + body.length, 0);
+    head.write(type, 4, 'latin1');
+    return Buffer.concat([head, body]);
+  };
+  const mvhd = Buffer.alloc(24);
+  mvhd.writeUInt32BE(1000, 12);
+  mvhd.writeUInt32BE(28_000, 16);
+  return Buffer.concat([
+    box('ftyp', Buffer.from('isom\0\0\u0002\0mp41', 'latin1')),
+    box('moov', box('mvhd', mvhd)),
+    box('mdat', Buffer.from('owner video')),
+  ]);
+})();
+
+/** All words that the PDF draws, in order. */
+async function pdfWords(render: () => PromiseLike<unknown>): Promise<string> {
+  const text = vi.spyOn(PDFDocument.prototype, 'text');
+  await render();
+  return text.mock.calls.map(([words]) => words).join('\n');
+}
+
+describe('incident timeline lanes', () => {
+  const clip = (status: LaneStatus, from: number, to = from): LaneItem<string> => ({
+    status,
+    from,
+    to,
+    item: `${status} ${from}`,
+  });
+
+  it('never lets a block of one status cover another one', () => {
+    const statuses: LaneStatus[] = ['gap', 'not_saved', 'waiting', 'saved', 'owner'];
+    let seed = 7;
+    const random = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
+    for (let round = 0; round < 300; round++) {
+      const items = Array.from({ length: 1 + Math.floor(random() * 40) }, () => {
+        const from = random();
+        return clip(statuses[Math.floor(random() * 5)]!, from, from + random() * 0.2);
+      });
+      for (const size of [{ min: 8, step: 1 }, { min: 1.5, step: 0.25 }]) {
+        const { blocks, rows } = layoutLane(items, size);
+        expect(blocks.flatMap((b) => b.items).sort()).toEqual(items.map((i) => i.item).sort());
+        expect(rows).toBeLessThanOrEqual(5);
+        for (const [i, a] of blocks.entries()) {
+          expect(a.left).toBeGreaterThanOrEqual(0);
+          expect(a.left + a.width).toBeLessThanOrEqual(100);
+          expect(a.width).toBeGreaterThanOrEqual(size.min);
+          for (const b of blocks.slice(i + 1)) {
+            const apart = a.left + a.width <= b.left || b.left + b.width <= a.left;
+            expect(a.row !== b.row || apart).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
+  it('has a style for each place that the page can use', () => {
+    const css = readFileSync(new URL('../assets/ui/pine-v4.css', import.meta.url), 'utf8');
+    for (let i = 0; i <= 92; i++) expect(css).toContain(`.l-${i} { left: ${i}%; }`);
+    for (let i = 8; i <= 100; i++) expect(css).toContain(`.w-${i} { width: ${i}%; }`);
+    for (let i = 2; i <= 5; i++) expect(css).toContain(`.rows-${i} { --rows: ${i}; }`);
+    for (let i = 1; i <= 4; i++) expect(css).toContain(`.r-${i} { --r: ${i}; }`);
+  });
+
+  it('shows a clip that is not saved between many saved ones', async () => {
+    const context = await customer();
+    for (let i = 0; i < 28; i++) await context.attach(`s${i}`, 'drive', NOW - (300 - i * 10) * MINUTE);
+    await context.attach('lost', 'not_saved', NOW - 157 * MINUTE);
+    const page = (await context.get(context.incident).expect(200)).text;
+    const track = page.split('class="lane-track')[1]!.split('</div>')[0]!;
+    expect(track).toMatch(/^ rows-2"/);
+    expect(track).toMatch(/lane-seg l-0 w-\d+" [^>]*title="28 clips, 10:00 AM to 2:30 PM. Saved"[^>]*><b>28<\/b>/);
+    expect(track).toMatch(/lane-seg unsaved l-\d+ w-8 r-1"/);
+  });
+});
+
+describe('what an incident download can hold', () => {
+  it('counts the saved videos that the ZIP leaves out, and says it in the PDF', async () => {
+    const context = await customer({ companion: true });
+    await context.attach('gone', 'drive');
+    await context.attach('pc', 'pc');
+    await context.attach('lost', 'not_saved'); // never saved, so not left out
+    await context.upload('van.mp4');
+    let headers: Record<string, string> = {};
+    const words = await pdfWords(async () => {
+      headers = (await context.get(`${context.incident}/export.zip`).expect(200)).headers;
+    });
+    expect(headers['everkeep-videos-included']).toBe('1');
+    expect(headers['everkeep-videos-left-out']).toBe('2');
+    expect(words).toContain('The ZIP with this summary holds 1 of 3 saved videos.');
+    expect(words).toContain('File missing from Google Drive at export time');
+    expect(words).toContain('Saved on PC or NAS (not in Google Drive)');
+
+    const page = (await context.get(context.incident).expect(200)).text;
+    expect(page).toContain('btn gold" data-export-trigger');
+    expect(page).toContain('1 saved clip is only on your PC or NAS, so the ZIP leaves it out.');
+  });
+
+  it('reports nothing left out when every saved video is in the ZIP', async () => {
+    const context = await customer();
+    await context.attach('lost', 'not_saved');
+    await context.upload('van.mp4');
+    let headers: Record<string, string> = {};
+    const words = await pdfWords(async () => {
+      headers = (await context.get(`${context.incident}/export.zip`).expect(200)).headers;
+    });
+    expect(headers['everkeep-videos-included']).toBe('1');
+    expect(headers['everkeep-videos-left-out']).toBe('0');
+    expect(words).not.toContain('The ZIP with this summary');
+  });
+
+  it('does not offer a video bundle when the clips are only on a PC or NAS', async () => {
+    const context = await customer({ companion: true });
+    await context.attach('pc', 'pc');
+    const page = (await context.get(context.incident).expect(200)).text;
+    expect(page).toContain('This video is only on your PC or NAS');
+    expect(page).toContain('Summary PDF only. The ZIP has no videos.');
+    expect(page).not.toContain('btn gold" data-export-trigger');
+    expect(page).not.toContain('Plain MP4s');
+    expect((await context.get('/incidents')).text).toContain('Not in Google Drive');
+
+    // Without the PC and NAS program there is no word about a PC.
+    const other = await customer();
+    await other.attach('nowhere', 'nowhere');
+    const plain = (await other.get(other.incident).expect(200)).text;
+    expect(plain).toContain('This video is not in Google Drive');
+    expect(plain).not.toMatch(/\bPC\b|\bNAS\b/);
+    expect(plain).not.toContain('btn gold" data-export-trigger');
+  });
+
+  it('does not call an incident ready for export while Google Drive is disconnected', async () => {
+    const context = await customer();
+    await context.attach('kept', 'drive');
+    expect((await context.get('/incidents')).text).toContain('>Export ready<');
+    await context.stores.drive.remove(alice.accountId);
+    const index = (await context.get('/incidents')).text;
+    expect(index).not.toContain('Export ready');
+    expect(index).toContain('Google Drive disconnected');
+    const page = (await context.get(context.incident)).text;
+    expect(page).toContain('1 fingerprint<');
+    expect(page).not.toContain('verified');
+  });
+
+  it('states the size limit next to the file field', async () => {
+    const context = await customer();
+    const page = (await context.get(context.incident)).text;
+    expect(page).toContain('One MP4 file, up to 250 MB.');
+    expect(page).toContain(`data-max-bytes="${250 * 1024 * 1024}"`);
+  });
+});
+
+describe('case summary PDF words', () => {
+  it('marks each run of unknown characters once', () => {
+    const latin = (codePoint: number) => codePoint < 0x100;
+    expect(markMissing('Café\n10:30', latin)).toBe('Café\n10:30');
+    expect(markMissing('Van 🚐👨‍👩‍👧 at 駐車場!', latin)).toBe('Van [?] at [?]!');
+    expect(markMissing('ok\u200b\ufe0f', latin)).toBe('ok\u200b\ufe0f');
+  });
+
+  it('says which characters it could not show, and only then', async () => {
+    const context = await customer();
+    await context.upload('駐車場 🚐.mp4');
+    const incident = (await context.stores.incidents.get(context.id))!;
+    const words = async (note: string) =>
+      pdfWords(async () =>
+        renderCaseSummaryPdf(
+          await buildIncidentTimeline(context.stores, { ...incident, note }, ZONE, NOW),
+        ),
+      );
+    const marked = await words('Van 🚐 left at 10:30');
+    expect(marked).toContain('This PDF cannot show some characters');
+    expect(marked).toContain('Van [?] left at 10:30');
+    expect(marked).toContain('Characters that this PDF cannot show appear as [?].');
+    expect(marked).not.toContain('unedited');
+    expect(marked).toContain('[?] [?].mp4');
+    expect(marked).not.toMatch(/[🚐駐]/u);
+  });
+
+  it('keeps a plain note unedited and lists clips without a video apart', async () => {
+    const context = await customer();
+    await context.attach('kept', 'drive');
+    await context.attach('lost', 'not_saved');
+    await context.attach('wait', 'waiting');
+    const words = await pdfWords(() => context.get(`${context.incident}/summary.pdf`).expect(200));
+    expect(words).toContain('Written by the account owner, unedited.');
+    expect(words).not.toContain('cannot show');
+    expect(words).not.toMatch(/\bgrey\b/i);
+    const [saved, rest] = words
+      .split('Clips saved by Everkeep')[1]!
+      .split('Clips without a saved video');
+    expect(saved).toContain('kept.mp4');
+    expect(saved).not.toMatch(/Copying|Not saved/);
+    expect(rest).toContain('Copying');
+    expect(rest).toContain('Not saved');
+  });
+});
+
+describe('the download button and file field in the browser', () => {
+  /** An incident page with its real script. `answer` stands for what the server sends. */
+  async function open(answer?: (url: string) => Response) {
+    const context = await customer();
+    await context.attach('gone', 'drive');
+    await context.upload('van.mp4');
+    const window = new Window({ url: `${ORIGIN}${context.incident}` });
+    const { document } = window;
+    document.write((await context.get(context.incident).expect(200)).text);
+    const box = document.querySelector('.m-case') as HTMLElement;
+    const seen: string[] = [];
+    const setProperty = box.style.setProperty.bind(box.style);
+    box.style.setProperty = (name: string, value: string) => {
+      if (name === '--progress') seen.push(value);
+      setProperty(name, value);
+    };
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:bundle');
+    vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const fetch = async (url: string) => {
+      if (answer) return answer(url);
+      const res = await context.get(url).buffer(true).parse((stream, done) => {
+        const chunks: Buffer[] = [];
+        stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+        stream.on('end', () => done(null, Buffer.concat(chunks)));
+      });
+      return new Response(new Uint8Array(res.body as Buffer), {
+        status: res.status,
+        headers: res.headers as Record<string, string>,
+      });
+    };
+    const script = readFileSync(new URL('../assets/ui/app.js', import.meta.url), 'utf8');
+    new Function('window', 'document', 'fetch', 'DOMParser', 'HTMLElement', 'HTMLAnchorElement', script)(
+      { setInterval: vi.fn(), location: { href: window.location.href }, localStorage: window.localStorage },
+      document,
+      fetch,
+      window.DOMParser,
+      window.HTMLElement,
+      window.HTMLAnchorElement,
+    );
+    const status = document.querySelector('[data-export-status]')!;
+    const download = async () => {
+      document
+        .querySelector('[data-export-trigger]')!
+        .dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(box.getAttribute('data-state')).not.toBe('packing'));
+    };
+    return { window, document, box, status, seen, download };
+  }
+
+  const bundle = (parts: number[], headers: Record<string, string>) => () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const size of parts) controller.enqueue(new Uint8Array(size));
+          controller.close();
+        },
+      }),
+      { headers: { 'content-length': String(parts.reduce((a, b) => a + b, 0)), ...headers } },
+    );
+
+  it('says how many videos the real download left out, and does not call it a clear record', async () => {
+    const page = await open();
+    await page.download();
+    expect(page.box.getAttribute('data-state')).toBe('partial');
+    expect(page.status.textContent).toMatch(
+      /^Downloaded with 1 of 2 videos \(.+\)\. 1 video was left out\. The PDF says why\.$/,
+    );
+  });
+
+  it('says so when only the PDF came', async () => {
+    const page = await open(
+      bundle([10], { 'everkeep-videos-included': '0', 'everkeep-videos-left-out': '3' }),
+    );
+    await page.download();
+    expect(page.box.getAttribute('data-state')).toBe('partial');
+    expect(page.status.textContent).toBe(
+      'Only the summary PDF was downloaded (10 B). 3 videos were left out. The PDF says why.',
+    );
+  });
+
+  it('shows the true share of bytes and a clear record when nothing is missing', async () => {
+    const page = await open(
+      bundle([2, 48, 50], { 'everkeep-videos-included': '2', 'everkeep-videos-left-out': '0' }),
+    );
+    await page.download();
+    expect(page.seen).toEqual(['0', '0.020', '0.500', '1.000', '1']);
+    expect(page.box.getAttribute('data-state')).toBe('done');
+    expect(page.status.textContent).toBe('Clear record downloaded (100 B).');
+  });
+
+  it('asks for a new sign-in when the session ended', async () => {
+    const page = await open(() => new Response('', { status: 401 }));
+    await page.download();
+    expect(page.box.getAttribute('data-state')).toBe('error');
+    expect(page.status.textContent).toBe(
+      'You are signed out. Sign in again, then download the bundle.',
+    );
+    expect(page.status.querySelector('a')!.getAttribute('href')).toBe('/auth/sign-in');
+  });
+
+  it('holds back a file that is too large or not an MP4 before the upload', async () => {
+    const { window, document } = await open();
+    const picker = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const note = document.getElementById('upload-limit')!;
+    const choose = (file: { name: string; type: string; size: number }) => {
+      Object.defineProperty(picker, 'files', { value: [file], configurable: true });
+      picker.dispatchEvent(new window.Event('change'));
+      return note.textContent;
+    };
+    const megabyte = 1024 * 1024;
+    expect(choose({ name: 'van.mp4', type: 'video/mp4', size: 300 * megabyte })).toBe(
+      'This file is 300.00 MB. Choose an MP4 up to 250 MB.',
+    );
+    expect(picker.validity.customError).toBe(true);
+    expect(choose({ name: 'van.mov', type: 'video/quicktime', size: 5 })).toBe(
+      'This is not an MP4 file. Choose an MP4.',
+    );
+    expect(choose({ name: 'van.mp4', type: 'video/mp4', size: 250 * megabyte })).toBe(
+      'One MP4 file, up to 250 MB.',
+    );
+    expect(picker.validity.customError).toBe(false);
+    expect(note.classList.contains('bad')).toBe(false);
+  });
+});

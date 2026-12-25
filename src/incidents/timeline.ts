@@ -76,6 +76,29 @@ export interface IncidentTimeline {
     | { kind: 'manual'; at: number; item: TimelineManualClip }
     | { kind: 'gap'; at: number; item: TimelineGap }
   )[];
+  /** Set for the PDF inside a ZIP: how many saved videos the ZIP holds, and how many it lacks. */
+  zipVideos?: { included: number; leftOut: number };
+}
+
+/**
+ * What the download can hold right now: `ready` has videos in Google Drive, `drive_off` has them
+ * there but Everkeep cannot reach them, and `elsewhere` has saved clips but none in Google Drive.
+ */
+export type ExportState = 'empty' | 'none_saved' | 'drive_off' | 'elsewhere' | 'ready';
+
+export function exportState(timeline: IncidentTimeline, driveReady: boolean): ExportState {
+  const { ringClips, manualClips } = timeline;
+  if (ringClips.length + manualClips.length === 0) return 'empty';
+  const files = [...ringClips.flatMap((c) => c.files), ...manualClips.map((c) => c.file)];
+  if (files.some((file) => file.driveFileId)) return driveReady ? 'ready' : 'drive_off';
+  return ringClips.some((c) => c.clip.status === 'saved') ? 'elsewhere' : 'none_saved';
+}
+
+/** Saved clips without a copy in Google Drive. The ZIP cannot hold them. */
+export function notInDrive(timeline: IncidentTimeline): TimelineRingClip[] {
+  return timeline.ringClips.filter(
+    (c) => c.clip.status === 'saved' && !c.files.some((file) => file.driveFileId),
+  );
 }
 
 function durationOf(clip: ClipRecord): number | undefined {
