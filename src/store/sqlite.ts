@@ -158,6 +158,10 @@ const MIGRATIONS = [
     PRIMARY KEY (mark, at));
   `,
   `ALTER TABLE alert_prefs ADD COLUMN offline_every TEXT NOT NULL DEFAULT 'day'`,
+  // The first-visit tour opens by itself once per customer, not once per browser.
+  `
+  ALTER TABLE users ADD COLUMN tour_seen INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 /** Condition for writes that must not outlive the Ring account. Takes its id. */
@@ -503,6 +507,7 @@ export function openSqliteStores(
       email: String(row.email),
       createdAt: Number(row.created_at),
       ...(row.time_zone === null ? {} : { timeZone: String(row.time_zone) }),
+      tourSeen: Number(row.tour_seen) === 1,
     };
   }
 
@@ -660,6 +665,9 @@ export function openSqliteStores(
       },
       async setTimeZone(id, timeZone) {
         run('UPDATE users SET time_zone = ? WHERE id = ?', timeZone, id);
+      },
+      async setTourSeen(id) {
+        run('UPDATE users SET tour_seen = 1 WHERE id = ?', id);
       },
     },
 

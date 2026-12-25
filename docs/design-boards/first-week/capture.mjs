@@ -60,6 +60,8 @@ async function linked({ plan = true } = {}) {
   ctx.fake.setDevices(customer.accountId, CAMERAS);
   if (plan) ctx.fake.setSubscriptions(customer.accountId, [{ devices: CAMERAS.map(({ id }) => id), expiresAt: planEnds }]);
   const cookie = (await link(ctx, customer)).headers['set-cookie'][0].split(';')[0];
+  // The first-visit tour would cover the pages. It has its own board: ../first-tour.
+  await ctx.stores.users.setTourSeen((await ctx.stores.users.findByEmail(customer.email)).id);
   await ctx.maintain();
   const post = (path, body = {}) => request(ctx.app).post(path).set('Cookie', cookie).set('Origin', ORIGIN).type('form').send(body);
   const send = async (type, attributes) => {

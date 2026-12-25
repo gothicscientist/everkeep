@@ -7,6 +7,7 @@ import { NoDestinationError } from '../backup/destination.js';
 import { GoogleAuthError, type GoogleOAuth } from '../drive/oauth.js';
 import { BASE_CSP } from '../app.js';
 import { escapeHtml, page, type PageOptions } from '../html.js';
+import { tour } from '../ui/tour.js';
 import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
 import type { RingConnection, Stores } from '../store/types.js';
@@ -210,6 +211,8 @@ ${timeZoneSelect(savedZone)}
     planActive: boolean;
     until?: number;
     savable?: boolean;
+    /** With a plan, new clips would be saved, and nothing on the page warns that they are not. */
+    working?: boolean;
     signedOut: boolean;
   }> {
     let cameras: Camera[] | undefined;
@@ -258,6 +261,16 @@ ${timeZoneSelect(savedZone)}
     const canAdd = planMode === 'active' && cameras.some(isWorthAdding);
     const paidButUnsavable =
       planMode === 'active' && cameras.some((camera) => camera.inPlan && camera.encrypted);
+    // Before a plan, every camera that could be in it counts.
+    const working =
+      !paidButUnsavable &&
+      cameras.some(
+        (camera) =>
+          (planActive ? camera.inPlan : camera.isCamera) &&
+          camera.encrypted === false &&
+          camera.online !== false &&
+          !camera.motionOff,
+      );
     const old = !signedOut && asOf !== undefined ? dateAndTime(asOf, timeZone) : undefined;
     const planLine = signedOut
       ? '<p>Your plan can be checked after Ring is linked again.</p>'
@@ -294,7 +307,7 @@ ${timeZoneSelect(savedZone)}
         : '',
       '<p class="sub"><a href="/help">Is a camera missing here?</a></p>',
     ].join('');
-    return { html, plan, planActive, until, savable: covered > 0, signedOut };
+    return { html, plan, planActive, until, savable: covered > 0, working, signedOut };
   }
 
   /** The first thing to do: nothing is saved before it is done. */
@@ -326,6 +339,8 @@ ${planSteps(ended !== undefined, '/ring/linked')}</div>`;
     let ready = connections.length > 0;
     let noCamera = false;
     let signedOut = false;
+    // The page says that something is wrong. The tour must not say "Saved" over that.
+    let trouble = connections.length === 0;
     let showedPlanPanel = false;
     let answer: PlanAnswer = 'active';
     let paidUntil: number | undefined;
@@ -344,6 +359,12 @@ ${planSteps(ended !== undefined, '/ring/linked')}</div>`;
       toConnect ||= drive.isNew && !deps.companionSection;
       // Then the title counts no steps: Google Drive alone would save nothing.
       noCamera ||= noSavableCamera;
+      trouble ||=
+        cameras.signedOut ||
+        cameras.plan === 'no_answer' ||
+        !cameras.working ||
+        (needsPlan && cameras.until !== undefined) || // the plan ended
+        (drive.todo && !drive.isNew); // full, or signed out
       ready &&= cameras.planActive && !drive.todo && !noSavableCamera && !cameras.signedOut;
       if (cameras.plan !== 'active') answer = cameras.plan;
       paidUntil = cameras.until;
@@ -399,9 +420,21 @@ ${panels.join('')}
 <div class="panel">
 <p>Everkeep saves motion and doorbell clips recorded after linking, without sound.</p>
 ${ready && !signedOut ? '<div class="act"><a class="btn" href="/clips"><span>Go to Clips</span></a></div>\n' : ''}<p class="sub">Signed in as ${escapeHtml(user.email)}. <a href="/account/delete">Delete my account</a></p>
-</div>`,
+</div>
+${user.tourSeen || trouble ? '' : tour({ auto: true, pc: deps.companionSection !== undefined, end: left > 0 ? 'Finish setup' : 'Done' })}`,
       { nav: 'settings' },
     );
+  });
+
+  /** The tour just opened by itself. From now on it opens only from Help. */
+  router.post('/api/tour/seen', form, async (req, res) => {
+    const user = await signedIn(req);
+    if (!user || req.get('origin') !== deps.publicBaseUrl) {
+      res.status(403).end();
+      return;
+    }
+    await deps.stores.users.setTourSeen(user.id);
+    res.status(204).end();
   });
 
   /** The customer changed a camera's encryption in the Ring app: ask Ring right now. */

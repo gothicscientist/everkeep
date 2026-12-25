@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadDatabasePath } from '../src/config.js';
@@ -222,6 +223,24 @@ describe('after a restart', () => {
 
     await request(after.app).get('/ring/linked').set('Cookie', cookie).expect(200);
     await expect(after.connections.authFor(alice.accountId)).resolves.toBeDefined();
+  });
+
+  it('upgrades a database from the version before the tour, and keeps what is in it', async () => {
+    const path = databaseFile();
+    const { stores, user } = await linkedStores(undefined, opened(path));
+    await stores.alerts.setPrefs(user.id, { offlineEvery: 'week' }, 1);
+    stores.close();
+    // Undo what came after that version. It had 8 steps, the last one for `offline_every`,
+    // so a new step may only be added at the end. A later step is undone here too.
+    const db = new DatabaseSync(path);
+    db.exec('ALTER TABLE users DROP COLUMN tour_seen; PRAGMA user_version = 8;');
+    db.close();
+
+    const upgraded = opened(path);
+    expect(await upgraded.users.findById(user.id)).toEqual({ ...user, tourSeen: false });
+    expect((await upgraded.alerts.getPrefs(user.id)).offlineEvery).toBe('week');
+    await upgraded.users.setTourSeen(user.id);
+    expect((await upgraded.users.findById(user.id))?.tourSeen).toBe(true);
   });
 
   it('refuses a different encryption key', () => {

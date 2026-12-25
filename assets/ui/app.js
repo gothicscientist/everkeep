@@ -300,4 +300,52 @@
       if (!document.hidden) void poll();
     });
   }
+
+  // 6. The first-visit tour. It opens by itself once, and from Help at any time.
+  // Skip, the last button and the Escape key all close it.
+  const tour = document.querySelector('[data-tour]');
+  if (tour?.showModal) {
+    const steps = [...tour.querySelectorAll('[data-tour-step]')];
+    const dots = tour.querySelectorAll('.tour-dots i');
+    const next = tour.querySelector('[data-tour-next]');
+    let at = 0;
+    const go = (index) => {
+      at = index;
+      const last = at === steps.length - 1;
+      steps.forEach((step, i) => {
+        step.hidden = i !== at;
+        dots[i].classList.toggle('on', i === at);
+      });
+      tour.querySelector('[data-tour-skip]').hidden = last;
+      next.firstElementChild.textContent = last ? next.dataset.end : 'Next';
+      steps[at].querySelector('h2').focus(); // read out by a screen reader
+    };
+    const open = () => {
+      tour.showModal();
+      go(0);
+    };
+    next.addEventListener('click', () => {
+      if (at < steps.length - 1) {
+        go(at + 1);
+        return;
+      }
+      tour.close();
+      // "Finish setup": on to the first step that is still open.
+      const todo = document.querySelector('.panel.todo h2');
+      if (todo) {
+        todo.tabIndex = -1;
+        todo.focus();
+      }
+    });
+    tour.querySelector('[data-tour-skip]').addEventListener('click', () => tour.close());
+    for (const button of document.querySelectorAll('[data-tour-open]')) {
+      button.hidden = false;
+      button.addEventListener('click', open);
+    }
+    if (tour.matches('[data-tour-auto]')) {
+      open();
+      // If this fails, the tour opens once more on the next visit.
+      fetch('/api/tour/seen', { method: 'POST', credentials: 'same-origin', keepalive: true }).catch(() => {});
+    }
+  }
 })();
