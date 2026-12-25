@@ -43,7 +43,72 @@ export interface RingConnection {
 export interface UserStore {
   generation(id: string): string | undefined;
   findById(id: string): Promise<User | undefined>;
+  findByEmail(email: string): Promise<User | undefined>;
   setTimeZone(id: string, timeZone: string): Promise<void>;
+}
+
+/** A one-time email sign-in challenge (hashed 6-digit code + hashed magic link). */
+export interface AuthChallenge {
+  id: string;
+  userId: string;
+  email: string;
+  codeHash: string;
+  magicHash: string;
+  createdAt: number;
+  expiresAt: number;
+  attempts: number;
+  usedAt?: number;
+}
+
+export interface AuthChallengeStore {
+  /**
+   * Stores a new challenge for an existing linked customer, invalidating any
+   * prior unused challenges for that customer. Returns false if the user is gone
+   * or has no linked Ring account.
+   */
+  create(challenge: AuthChallenge, now: number): Promise<boolean>;
+  /** How many challenges were created for this email since `since`, and the newest time. */
+  recentStats(email: string, since: number): Promise<{ count: number; latestAt?: number }>;
+  /** Newest unused, unexpired challenge for this email. */
+  latestActiveByEmail(email: string, now: number): Promise<AuthChallenge | undefined>;
+  /** Unused, unexpired challenge matching this magic token hash. */
+  findActiveByMagicHash(magicHash: string, now: number): Promise<AuthChallenge | undefined>;
+  /** Atomically marks the challenge used. False if already used, expired, or locked. */
+  consume(id: string, now: number, maxAttempts: number): Promise<boolean>;
+  /** Atomically increments failed guesses and locks the challenge once `maxAttempts` is reached. */
+  recordFailure(id: string, now: number, maxAttempts: number): Promise<number>;
+}
+
+export interface AlertPreferences {
+  savingStopped: boolean;
+  cameraOffline: boolean;
+  monthlyDigest: boolean;
+}
+
+export type AlertKind =
+  | 'saving_stopped'
+  | 'offline_alert'
+  | 'offline_gap'
+  | 'back_online'
+  | 'monthly_digest';
+
+export interface AlertDelivery {
+  accountId: string;
+  kind: AlertKind;
+  dedupeKey: string;
+  sentAt: number;
+  data?: Record<string, unknown>;
+}
+
+export interface AlertStore {
+  getPrefs(userId: string): Promise<AlertPreferences>;
+  /** Updates preferences for an existing user. False if the user is gone. */
+  setPrefs(userId: string, patch: Partial<AlertPreferences>, at: number): Promise<boolean>;
+  hasDelivered(accountId: string, kind: AlertKind, dedupeKey: string): Promise<boolean>;
+  latestDelivery(accountId: string, kind: AlertKind): Promise<AlertDelivery | undefined>;
+  listDeliveries(accountId: string, kind: AlertKind): Promise<AlertDelivery[]>;
+  /** Atomically records a delivery once per (accountId, kind, dedupeKey) while still linked. */
+  recordDelivery(delivery: AlertDelivery): Promise<boolean>;
 }
 
 export interface PendingLinkStore {
@@ -199,6 +264,8 @@ export interface ClipStore {
   listDue(now: number): Promise<ClipRecord[]>;
   /** Newest first. */
   listByAccount(accountId: string): Promise<ClipRecord[]>;
+  /** Whether a clip from since then is waiting right now because Google Drive is full. */
+  waitingForSpace(accountId: string, since: number): Promise<boolean>;
   /** Records already matched to this Ring event. */
   listByEvent(accountId: string, eventId: string): Promise<ClipRecord[]>;
 }
@@ -421,6 +488,8 @@ export interface CompanionStore {
 }
 
 export interface Stores {
+  authChallenges: AuthChallengeStore;
+  alerts: AlertStore;
   incidents: IncidentStore;
   companions: CompanionStore;
   clips: ClipStore;

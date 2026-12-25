@@ -8,6 +8,7 @@ import {
   loadDriveConfig,
   loadRingConfig,
 } from '../../src/config.js';
+import type { EmailTransport } from '../../src/email/ses.js';
 import type { DeviceEventHandler } from '../../src/webhooks/processor.js';
 import { silentLogger } from '../../src/log.js';
 import { computeNonce } from '../../src/ring/nonce.js';
@@ -22,6 +23,9 @@ export interface SetupOptions {
   env?: Env;
   onDeviceEvent?: DeviceEventHandler;
   companion?: boolean;
+  emailTransport?: EmailTransport;
+  trustedProxies?: number;
+  now?: () => number;
   /** Pass the database, key and fakes of an earlier setup to play a restart. */
   stores?: SqliteStores;
   encryptionKey?: string;
@@ -35,6 +39,7 @@ export function setup({
   encryptionKey = randomBytes(32).toString('base64'),
   fake = createFakeRing(),
   google = createFakeGoogle(),
+  trustedProxies = 0,
   ...overrides
 }: SetupOptions = {}) {
   const fakeFetch: typeof fetch = (input, init) => {
@@ -43,7 +48,11 @@ export function setup({
       ? google.fetch(input, init)
       : fake.fetch(input, init);
   };
-  const config = loadConfig({ NODE_ENV: 'test', PUBLIC_BASE_URL: ORIGIN });
+  const config = loadConfig({
+    NODE_ENV: 'test',
+    PUBLIC_BASE_URL: ORIGIN,
+    TRUSTED_PROXY_COUNT: String(trustedProxies),
+  });
   const ring = loadRingConfig({
     RING_CLIENT_ID: 'client',
     RING_CLIENT_SECRET: 'client-secret',
