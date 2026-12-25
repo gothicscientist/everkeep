@@ -3,7 +3,7 @@
  * Uses STORE (method 0): MP4 clips are already compressed and small PDFs open
  * instantaneously in Windows Explorer, macOS Finder, and iOS Files.
  */
-import { crc32 } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 
 export interface ZipEntry {
   /** Single path segment or forward-slash relative path inside the archive. */
@@ -11,6 +11,10 @@ export interface ZipEntry {
   data: Buffer;
   /** Modification time in epoch milliseconds (defaults to now). */
   mtime?: number;
+  /** Unix permissions (defaults to 0o755 for folders, 0o644 for files). */
+  mode?: number;
+  /** Compress with DEFLATE when smaller than storing raw bytes. */
+  compress?: boolean;
 }
 
 /** Strips path separators and traversal sequences so entries stay flat and safe. */
@@ -60,6 +64,12 @@ export interface ZipFileInfo {
   bytes: number;
   crc32: number;
   mtime?: number;
+  /** Unix permissions (defaults to 0o755 for folders, 0o644 for files). */
+  mode?: number;
+  /** Compression method: 0 (STORE) or 8 (DEFLATE). */
+  method?: 0 | 8;
+  /** Size stored in the archive when compressed (defaults to `bytes`). */
+  compressedBytes?: number;
 }
 
 /** A file whose content is read only when its turn in the ZIP comes. */
@@ -100,17 +110,21 @@ export function layOut(files: ZipFileInfo[]): ZipLayout {
   for (const file of files) {
     const nameBytes = Buffer.from(file.name, 'utf8');
     const { time, date } = dosDateTime(file.mtime ?? Date.now());
-    if (file.bytes > MAX_ZIP_FILE_BYTES) throw new Error('A file in a ZIP must be smaller than 4 GiB');
+    const method = file.method ?? 0;
+    const compressed = file.compressedBytes ?? file.bytes;
+    if (file.bytes > MAX_ZIP_FILE_BYTES || compressed > MAX_ZIP_FILE_BYTES) {
+      throw new Error('A file in a ZIP must be smaller than 4 GiB');
+    }
 
     const local = Buffer.alloc(30 + nameBytes.length);
     local.writeUInt32LE(0x04034b50, 0); // local file header signature
     local.writeUInt16LE(20, 4); // version needed to extract (2.0)
     local.writeUInt16LE(0x0800, 6); // UTF-8 filename flag
-    local.writeUInt16LE(0, 8); // compression method: STORE
+    local.writeUInt16LE(method, 8); // compression method: STORE (0) or DEFLATE (8)
     local.writeUInt16LE(time, 10);
     local.writeUInt16LE(date, 12);
     local.writeUInt32LE(file.crc32, 14);
-    local.writeUInt32LE(file.bytes, 18);
+    local.writeUInt32LE(compressed, 18);
     local.writeUInt32LE(file.bytes, 22);
     local.writeUInt16LE(nameBytes.length, 26);
     local.writeUInt16LE(0, 28); // extra field length
@@ -123,19 +137,22 @@ export function layOut(files: ZipFileInfo[]): ZipLayout {
     central.writeUInt16LE((3 << 8) | version, 4); // made by Unix, so that the rights below count
     central.writeUInt16LE(version, 6); // version needed
     central.writeUInt16LE(0x0800, 8); // UTF-8 flag
-    central.writeUInt16LE(0, 10); // STORE
+    central.writeUInt16LE(method, 10); // STORE or DEFLATE
     central.writeUInt16LE(time, 12);
     central.writeUInt16LE(date, 14);
     central.writeUInt32LE(file.crc32, 16);
-    central.writeUInt32LE(file.bytes, 20);
+    central.writeUInt32LE(compressed, 20);
     central.writeUInt32LE(file.bytes, 24);
     central.writeUInt16LE(nameBytes.length, 28);
     central.writeUInt16LE(far ? 12 : 0, 30); // extra
     central.writeUInt16LE(0, 32); // comment
     central.writeUInt16LE(0, 34); // disk number
     central.writeUInt16LE(0, 36); // internal attrs
-    // Without rights, Linux unpacks a folder that nobody but root can open.
-    const attributes = file.name.endsWith('/') ? (0o040755 << 16) | 0x10 : 0o100644 << 16;
+    // Without rights, Linux/macOS unpack folders nobody can open or scripts that will not run.
+    const mode = (file.mode ?? (file.name.endsWith('/') ? 0o755 : 0o644)) & 0o777;
+    const attributes = file.name.endsWith('/')
+      ? ((0o040000 | mode) << 16) | 0x10
+      : (0o100000 | mode) << 16;
     central.writeUInt32LE(attributes >>> 0, 38); // external attrs
     central.writeUInt32LE(far ? UINT32 : offset, 42); // relative offset of local header
     nameBytes.copy(central, 46);
@@ -148,7 +165,7 @@ export function layOut(files: ZipFileInfo[]): ZipLayout {
 
     headers.push(local);
     list.push(central);
-    offset += local.length + file.bytes;
+    offset += local.length + compressed;
   }
 
   const listBytes = list.reduce((sum, part) => sum + part.length, 0);
@@ -212,18 +229,28 @@ export function streamZip(files: ZipSource[]): {
   return { totalBytes, pieces: pieces() };
 }
 
-/** A whole ZIP in memory, for small content. */
+/** A whole ZIP in memory, for small content or packaged downloads. */
 export function createZip(entries: ZipEntry[]): Buffer {
-  const { headers, end, totalBytes } = layOut(
-    entries.map(({ name, data, mtime }) => ({
-      name,
-      bytes: data.length,
-      crc32: crc32(data),
-      mtime,
-    })),
-  );
+  const prepared = entries.map(({ name, data, mtime, mode, compress }) => {
+    const deflated = compress && data.length > 0 ? deflateRawSync(data) : undefined;
+    const useDeflate = deflated !== undefined && deflated.length < data.length;
+    const payload = useDeflate ? deflated : data;
+    return {
+      info: {
+        name,
+        bytes: data.length,
+        compressedBytes: payload.length,
+        method: (useDeflate ? 8 : 0) as 0 | 8,
+        crc32: crc32(data),
+        mtime,
+        mode,
+      },
+      payload,
+    };
+  });
+  const { headers, end, totalBytes } = layOut(prepared.map((item) => item.info));
   return Buffer.concat(
-    [...entries.flatMap(({ data }, index) => [headers[index]!, data]), end],
+    [...prepared.flatMap(({ payload }, index) => [headers[index]!, payload]), end],
     totalBytes,
   );
 }

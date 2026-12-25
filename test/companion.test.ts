@@ -17,7 +17,13 @@ import { promisify } from 'node:util';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkFolder, claimFolder, FolderError, isMounted, MARKER } from '../src/companion/folder.js';
-import { askStatus, askStop, claimInstance, listenForStop } from '../src/companion/instance.js';
+import {
+  askStatus,
+  askStop,
+  claimInstance,
+  instanceAddress,
+  listenForStop,
+} from '../src/companion/instance.js';
 import { fileLog } from '../src/companion/logFile.js';
 import { run, type RunOptions, type Status } from '../src/companion/run.js';
 import { type Protector, SettingsStore, windowsProtector } from '../src/companion/settings.js';
@@ -742,6 +748,23 @@ describe('the program running unattended', () => {
     await vi.waitFor(async () => expect(await askStatus(home)).toBeUndefined());
   });
 
+  it.runIf(process.platform === 'darwin')(
+    'recovers from a stale Unix socket left behind by a crash on macOS',
+    async () => {
+      const home = tempFolder();
+      const sock = instanceAddress(home);
+      expect(sock.startsWith(resolve(home))).toBe(true);
+      // Simulate a dead socket file left on disk after SIGKILL.
+      writeFileSync(sock, '');
+      const status: Status = { phase: 'saving', message: 'Saving', folder: '/tmp/clips', saved: 1 };
+      const release = await claimInstance(home, () => status);
+      expect(release).toBeDefined();
+      expect(await askStatus(home)).toEqual(status);
+      release!();
+      await vi.waitFor(async () => expect(await askStatus(home)).toBeUndefined());
+    },
+  );
+
   it.runIf(process.platform === 'win32')('ends when setup asks it to', async () => {
     const home = tempFolder();
     const status: Status = { phase: 'saving', message: 'Saving', folder: 'D:\\Clips', saved: 2 };
@@ -797,7 +820,42 @@ describe('the program running unattended', () => {
       // eslint-disable-next-line no-control-regex
       expect(readFileSync(join(windows, name), 'latin1'), name).toMatch(/^[\x00-\x7f]*$/);
     }
+
+    // macOS package pins Node checksums for both Apple Silicon and Intel, uses LF endings,
+    // and keeps LaunchAgent setup strictly per-user (no sudo).
+    const macos = join(root, 'companion', 'macos');
+    const macBuild = readFileSync(join(macos, 'build-package.mjs'), 'utf8');
+    expect(macBuild).toMatch(/arm64:\s*'[0-9a-f]{64}'/);
+    expect(macBuild).toMatch(/x64:\s*'[0-9a-f]{64}'/);
+    const installAgent = readFileSync(join(macos, 'install-agent.sh'), 'utf8');
+    expect(installAgent).toContain('LaunchAgents');
+    expect(installAgent).toContain('RunAtLoad');
+    expect(installAgent).toContain('KeepAlive');
+    expect(installAgent).not.toMatch(/^\s*sudo\b/m);
+    for (const name of readdirSync(macos)) {
+      expect(readFileSync(join(macos, name), 'utf8'), name).not.toContain('\r\n');
+    }
   });
+
+  it.runIf(process.platform !== 'win32')(
+    'parses the macOS scripts with zero bash syntax errors',
+    async () => {
+      const execFileAsync = promisify(execFile);
+      const root = resolve(import.meta.dirname, '..');
+      const macos = join(root, 'companion', 'macos');
+      const scripts = [
+        ...readdirSync(macos)
+          .filter((name) => name.endsWith('.sh') || name.endsWith('.command'))
+          .map((name) => join(macos, name)),
+        join(root, 'companion', 'test', 'macos.test.sh'),
+      ];
+      expect(scripts.length).toBeGreaterThanOrEqual(7);
+      for (const script of scripts) {
+        await execFileAsync('bash', ['-n', script], { timeout: 15_000 });
+      }
+    },
+    30_000,
+  );
 
   it.runIf(process.platform === 'win32')(
     'parses the Windows scripts with zero PowerShell syntax errors',
