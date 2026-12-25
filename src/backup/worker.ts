@@ -234,20 +234,27 @@ export function createBackup(options: BackupOptions) {
   }
 
   async function attempt(record: ClipRecord, devices: () => Promise<RingDevice[]>) {
-    // These two need no call to Ring.
-    const drive = await destination.ready(record.accountId);
-    const paired = (await stores.companions.listByAccount(record.accountId)).length > 0;
-    if (!drive && !paired) return retryForADay(record, MINUTE, 'no_destination');
-    const device = (await devices()).find((item) => item.id === record.deviceId);
-    if (!device) return giveUp(record, 'not_authorized');
-    const ref = { deviceId: device.id, locationId: device.locationId };
-    if (!(await billing.isEntitled(record.accountId, ref))) {
-      // A missed renewal webhook must not leave a paid camera unsaved.
-      await billing.reconcile(record.accountId);
-      if (!(await billing.isEntitled(record.accountId, ref))) {
-        return giveUp(record, 'not_subscribed');
+    const { accountId, deviceId } = record;
+    const drive = await destination.ready(accountId);
+    const paired = (await stores.companions.listByAccount(accountId)).length > 0;
+    const inPlan = (camera?: { locationId?: string }) =>
+      billing.isEntitled(accountId, { deviceId, locationId: camera?.locationId });
+
+    if (!drive && !paired) {
+      // This is tried every minute, so do not ask Ring about a camera we know is paid.
+      const cameras = await stores.cameras.list([accountId]);
+      if (await inPlan(cameras.find((camera) => camera.deviceId === deviceId))) {
+        return retryForADay(record, MINUTE, 'no_destination');
       }
     }
+    const device = (await devices()).find((item) => item.id === deviceId);
+    if (!device) return giveUp(record, 'not_authorized');
+    if (!(await inPlan(device))) {
+      // A missed renewal webhook must not leave a paid camera unsaved.
+      await billing.reconcile(accountId);
+      if (!(await inPlan(device))) return giveUp(record, 'not_subscribed');
+    }
+    if (!drive && !paired) return retryForADay(record, MINUTE, 'no_destination');
     return save(record, device, drive);
   }
 
@@ -343,6 +350,7 @@ export function createBackup(options: BackupOptions) {
       if (event.subType === 'glass_break' || !event.source) return;
       const kind = event.type === 'button_press' ? 'ding' : 'motion';
       const components = event.componentIds?.length ? event.componentIds : [undefined];
+      const eventTime = event.timestamp ?? now();
       for (const componentId of components) {
         const id = recordId(event.accountId, event.requestId, componentId ?? '');
         if (await stores.clips.get(id)) continue;
@@ -353,7 +361,7 @@ export function createBackup(options: BackupOptions) {
           componentId,
           kind,
           subType: event.subType,
-          eventTime: event.timestamp ?? now(),
+          eventTime,
           createdAt: now(),
           status: 'waiting',
           nextAttemptAt: now(),

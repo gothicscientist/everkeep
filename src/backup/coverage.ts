@@ -1,0 +1,182 @@
+/**
+ * What Everkeep knows about each camera: is it paid for, can its video be read,
+ * and when was it offline. Ring's webhooks say most of it. A regular check
+ * catches the rest, such as a camera deleted in Ring, which sends no webhook.
+ */
+import type { Billing } from '../billing/ring.js';
+import type { Logger } from '../log.js';
+import type { RingClient } from '../ring/client.js';
+import type { RingConnections } from '../ring/connections.js';
+import type { Stores } from '../store/types.js';
+import type { RingEvent } from '../webhooks/ringEvent.js';
+
+const WEEK_MS = 7 * 24 * 60 * 60_000;
+
+export interface Camera {
+  id: string;
+  name: string;
+  /** False when Ring did not tell us, so it could be a sensor. */
+  isCamera: boolean;
+  inPlan: boolean;
+  /** Undefined when Ring did not tell us. */
+  encrypted?: boolean;
+  online?: boolean;
+  /** Events of the past 7 days not saved because the camera is not in the plan. */
+  missed: number;
+}
+
+export interface CoverageOptions {
+  stores: Stores;
+  client: RingClient;
+  connections: RingConnections;
+  billing: Billing;
+  logger: Logger;
+  now?: () => number;
+}
+
+export function createCoverage(options: CoverageOptions) {
+  const { stores, client, connections, billing, logger } = options;
+  const now = options.now ?? Date.now;
+
+  const readEncryption = (accountId: string, deviceId: string) =>
+    connections.withAuth(accountId, (auth) => client.isVideoEncrypted(auth, deviceId));
+
+  async function find(accountId: string, deviceId: string) {
+    const cameras = await stores.cameras.list([accountId]);
+    return cameras.find((camera) => camera.deviceId === deviceId && !camera.removedAt);
+  }
+
+  /** Asks Ring for the cameras and notes what changed. */
+  async function sync(accountId: string): Promise<void> {
+    // Taken before asking: an event that arrives meanwhile is newer than the answer.
+    const checkedAt = now();
+    const devices = await connections.withAuth(accountId, (auth) => client.listDevices(auth));
+    // One that Ring says nothing about stays in: showing a sensor beats hiding a camera.
+    const cameras = devices.filter((device) => device.camera !== false);
+    const known = new Map(
+      (await stores.cameras.list([accountId])).map((camera) => [camera.deviceId, camera]),
+    );
+    for (const { id, name, locationId, online, ...device } of cameras) {
+      // What a device is does not change, so an answer without it does not undo it.
+      const { isCamera, components } = device.camera
+        ? { isCamera: true, components: device.components }
+        : { isCamera: false, ...known.get(id) };
+      const encrypted =
+        device.encrypted ?? (await readEncryption(accountId, id).catch(() => undefined));
+      await stores.cameras.put({
+        accountId,
+        deviceId: id,
+        name,
+        locationId,
+        isCamera,
+        encrypted,
+        components,
+        checkedAt,
+      });
+      if (online !== undefined) {
+        await stores.cameras.observe({
+          accountId,
+          deviceId: id,
+          at: checkedAt,
+          state: online ? 'online' : 'offline',
+          source: 'check',
+        });
+      }
+    }
+
+    const listed = new Set(cameras.map((camera) => camera.id));
+    for (const camera of await stores.cameras.list([accountId])) {
+      // One that was added while we asked is newer than the answer.
+      if (listed.has(camera.deviceId) || camera.removedAt || camera.checkedAt > checkedAt) continue;
+      await stores.cameras.put({ ...camera, checkedAt, removedAt: checkedAt });
+      await stores.cameras.observe({
+        accountId,
+        deviceId: camera.deviceId,
+        at: checkedAt,
+        state: 'removed',
+        source: 'check',
+      });
+    }
+  }
+
+  const inPlan = (accountId: string, camera: { deviceId: string; locationId?: string }) =>
+    billing.isEntitled(accountId, { deviceId: camera.deviceId, locationId: camera.locationId });
+
+  return {
+    sync,
+
+    /** `asOf` is set when Ring did not answer and this is what it said before. */
+    async list(accountId: string): Promise<{ cameras: Camera[]; asOf?: number }> {
+      let failure: unknown;
+      try {
+        // The customer has often just paid: do not rely on the webhook having arrived.
+        await billing.reconcile(accountId);
+        await sync(accountId);
+      } catch (error) {
+        failure = error;
+      }
+      const known = (await stores.cameras.list([accountId])).filter((camera) => !camera.removedAt);
+      if (failure) {
+        if (known.length === 0) throw failure;
+        logger.error('camera check failed', {
+          accountId,
+          error: failure instanceof Error ? failure.name : 'unknown',
+        });
+      }
+      const missed = await stores.archive.missed(accountId, now() - WEEK_MS);
+      const cameras = await Promise.all(
+        known.map(async (camera) => ({
+          id: camera.deviceId,
+          name: camera.name,
+          isCamera: camera.isCamera,
+          inPlan: await inPlan(accountId, camera),
+          encrypted: camera.encrypted,
+          online: camera.online,
+          missed: missed.get(camera.deviceId) ?? 0,
+        })),
+      );
+      return failure
+        ? { cameras, asOf: Math.min(...known.map((camera) => camera.checkedAt)) }
+        : { cameras };
+    },
+
+    /** Asks Ring about one camera's encryption right now. Undefined if it is not theirs. */
+    async recheck(accountId: string, deviceId: string) {
+      const camera = await find(accountId, deviceId);
+      if (!camera) return undefined;
+      const checkedAt = now();
+      const encrypted = await readEncryption(accountId, deviceId);
+      await stores.cameras.put({ ...camera, encrypted, checkedAt });
+      return {
+        name: camera.name,
+        isCamera: camera.isCamera,
+        encrypted,
+        inPlan: await inPlan(accountId, camera),
+      };
+    },
+
+    /** Webhooks: online, offline, added, removed. Safe to repeat, in any order. */
+    async onCameraChange(event: RingEvent): Promise<void> {
+      const { accountId, type, source: deviceId } = event;
+      if (type !== 'device_online' && type !== 'device_offline') {
+        // Ring sends one per permission, so only its device list says what is true now.
+        await sync(accountId);
+        return;
+      }
+      if (!deviceId) return;
+      if (!(await find(accountId, deviceId))) {
+        await sync(accountId);
+        if (!(await find(accountId, deviceId))) return; // a sensor
+      }
+      await stores.cameras.observe({
+        accountId,
+        deviceId,
+        at: Math.min(event.timestamp ?? now(), now()),
+        state: type === 'device_online' ? 'online' : 'offline',
+        source: 'event',
+      });
+    },
+  };
+}
+
+export type Coverage = ReturnType<typeof createCoverage>;

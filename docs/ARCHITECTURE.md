@@ -219,6 +219,13 @@ The URL handoff keeps local backups off our servers. It is **our design and need
 
 **Reconcile (daily):** device list and subscriptions, to repair missed or silent changes.
 
+**Cameras, offline gaps and the archive** (built)
+- `cameras` holds each camera's name, modules and encryption setting. A camera that Ring no longer lists is marked as removed, so its clips keep a name. Sensors are left out: a camera is a device with video codecs or camera modules.
+- `camera_status` is a history of what we learned: Ring's `device_online` and `device_offline` events at the time they happened, and the daily check when it says something new. The view `offline_gaps` works the gaps out from it, so late, repeated and swapped events need no repair. A time that comes from a check is shown as "or earlier".
+- Ring's status can lag behind its own events. A check less than 5 minutes after an event does not contradict it. The 5 minutes are our guess, not from Ring's docs.
+- `/clips` lists clips and gaps together, newest first, with filters for camera, event, place and time in the customer's time zone. "Past 180 days" means saved clips older than the longest time Ring keeps videos. Clips of cameras outside the plan show only under "Not saved".
+- The camera page counts covered cameras and says how many events an uncovered one missed in 7 days. The encryption steps appear only when a camera is encrypted, with a button that asks Ring again right away.
+
 ## 6. Data model
 
 | Table or item | Holds |

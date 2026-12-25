@@ -13,6 +13,8 @@ export interface ProcessorDeps {
   logger: Logger;
   /** Motion and doorbell presses of linked accounts. Backup plugs in here. */
   onDeviceEvent?: DeviceEventHandler;
+  /** A camera went online or offline, or was added or removed. */
+  onCameraChange: DeviceEventHandler;
 }
 
 export function createRingEventProcessor(deps: ProcessorDeps) {
@@ -39,6 +41,12 @@ export function createRingEventProcessor(deps: ProcessorDeps) {
       case 'motion_detected':
       case 'button_press':
         await deps.onDeviceEvent?.(event);
+        return;
+      case 'device_online':
+      case 'device_offline':
+      case 'device_added':
+      case 'device_removed':
+        await deps.onCameraChange(event);
         return;
       default:
         deps.logger.info('event ignored', { type });
