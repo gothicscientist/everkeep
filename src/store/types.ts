@@ -397,6 +397,11 @@ export interface ArchiveStore {
     accountIds: string[],
     cutoff: number,
   ): Promise<{ kept: number; older: number; copying: number }>;
+  /**
+   * Clips saved and not saved in these times. Like `search`, it leaves out cameras
+   * outside the plan.
+   */
+  tally(accountIds: string[], ranges: TimeRange[]): Promise<{ saved: number; missed: number }>;
   /** Events since then that were not saved because the camera is not in the plan. */
   missed(accountId: string, since: number): Promise<Map<string, number>>;
   /** Offline gaps overlapping `[from, before)` for one Ring account, oldest first. */

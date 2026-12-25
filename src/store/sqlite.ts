@@ -1189,6 +1189,20 @@ export function openSqliteStores(
         };
       },
 
+      async tally(accountIds, ranges) {
+        const times = ranges.map(() => '(event_time >= ? AND event_time < ?)').join(' OR ') || '0';
+        const row = db
+          .prepare(
+            `SELECT count(*) FILTER (WHERE status = 'saved') AS saved,
+               count(*) FILTER (WHERE status = 'not_saved') AS missed
+             FROM clips
+             WHERE account_id IN (${marks(accountIds)}) AND (${times})
+               AND coalesce(json_extract(data, '$.reason'), '') <> 'not_subscribed'`,
+          )
+          .get(...accountIds, ...ranges.flatMap(({ from, before }) => [from, before]))!;
+        return { saved: Number(row.saved), missed: Number(row.missed) };
+      },
+
       async missed(accountId, since) {
         const rows = db
           .prepare(
