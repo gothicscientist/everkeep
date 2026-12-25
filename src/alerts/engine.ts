@@ -349,13 +349,18 @@ export function createAlertEngine(deps: AlertEngineDeps) {
 
       // 2a. Open gaps confirmed offline for >= 15 minutes.
       const openEligible: OfflineGap[] = [];
+      /** Named in an earlier email, and offline ever since. */
+      const stillOffline: OfflineGap[] = [];
       for (const gap of gaps) {
         if (gap.endedAt !== undefined) continue;
         if (!byId.has(gap.deviceId)) continue;
         if (at - gap.startedAt < OFFLINE_CONFIRM_MS) continue;
         const gapKey = `${gap.deviceId}:${gap.startedAt}`;
-        if (await deps.stores.alerts.hasDelivered(accountId, 'offline_gap', gapKey)) continue;
-        openEligible.push(gap);
+        if (await deps.stores.alerts.hasDelivered(accountId, 'offline_gap', gapKey)) {
+          stillOffline.push(gap);
+        } else {
+          openEligible.push(gap);
+        }
       }
 
       if (openEligible.length > 0) {
@@ -365,14 +370,16 @@ export function createAlertEngine(deps: AlertEngineDeps) {
           !(await sentLately([accountId], ['first_clip_saved'], at))
         ) {
           openEligible.sort((a, b) => a.startedAt - b.startedAt);
+          stillOffline.sort((a, b) => a.startedAt - b.startedAt);
           const anchor = openEligible[0]!.startedAt;
           // Cameras dropping within 15 minutes of each other share one email. A weekly
-          // email names every camera, because the next one is a week away.
+          // email names every camera, because the next one is a week away. That includes
+          // those from an earlier email, so that its number of cameras is the real one.
           const dropped = openEligible.filter(
             (g) => Math.abs(g.startedAt - anchor) <= OFFLINE_GROUP_WINDOW_MS,
           );
           const grouped = weekly ? openEligible : dropped;
-          const offlineIds = new Set(grouped.map((g) => g.deviceId));
+          const offlineIds = new Set([...grouped, ...stillOffline].map((g) => g.deviceId));
           const offlineNames = grouped.map((g) => byId.get(g.deviceId)!.name);
           const activeOthers = inPlanCameras
             .filter((c) => !offlineIds.has(c.deviceId) && c.online !== false)
@@ -387,6 +394,9 @@ export function createAlertEngine(deps: AlertEngineDeps) {
             sinceText: since(anchor),
             sinceEach:
               grouped.length > dropped.length ? grouped.map((g) => since(g.startedAt)) : undefined,
+            stillOffline: weekly
+              ? stillOffline.map((g) => byId.get(g.deviceId)!.name)
+              : undefined,
             activeOthers,
             openUrl,
             emailsUrl,
