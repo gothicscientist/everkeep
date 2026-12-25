@@ -512,14 +512,18 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     clock = Date.parse('2026-12-27T20:59:00Z');
     expect(await run()).toEqual([]);
     clock += 60_000;
-    expect(await run()).toEqual(['2 cameras are offline']);
-    const { text } = mail.sent.at(-1)!;
+    expect(await run()).toEqual(['3 cameras are offline']);
+    const { text, html } = mail.sent.at(-1)!;
     expect(text).toContain(
-      "Garage since Dec 20, 2026, 4:00 PM; Backyard since Dec 22, 2026, 4:00 PM. New clips can't be saved until they reconnect.",
+      "Garage since Dec 20, 2026, 4:00 PM; Backyard since Dec 22, 2026, 4:00 PM. Front Door is still offline. New clips can't be saved until they reconnect.",
     );
     expect(text).toContain('1. Check your Wi-Fi.\n');
     expect(text).not.toContain('dropped together');
-    expect(text).not.toContain('Front Door');
+    expect(text).not.toContain('still saving');
+    expect(html).toContain('Front Door is still offline.');
+    // Naming it again is not a new alert, so nothing repeats.
+    clock += HOUR;
+    expect(await run()).toEqual([]);
 
     // Once a day again: nothing holds the next one back for a week.
     await turn('a', 'online');
@@ -529,7 +533,10 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     await turn('a', 'offline');
     clock += 23 * HOUR;
     expect(await run()).toEqual(['Front Door is offline']);
-    expect(mail.sent.at(-1)!.text).toContain('Since Dec 27, 2026, 5:00 PM.');
+    const daily = mail.sent.at(-1)!.text;
+    expect(daily).toContain('Since Dec 27, 2026, 6:00 PM.');
+    expect(daily).not.toContain('still offline');
+    expect(daily).not.toContain('still saving');
   });
 
   it('builds accurate first-month and mature monthly digests without duplicates', async () => {

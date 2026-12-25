@@ -387,6 +387,8 @@ export function renderOfflineGapEmail(input: {
   sinceText: string;
   /** For cameras that did not drop together: the time of each one. */
   sinceEach?: string[];
+  /** Offline since before an earlier email that named them. */
+  stillOffline?: string[];
   activeOthers: string[];
   openUrl: string;
   emailsUrl: string;
@@ -395,20 +397,26 @@ export function renderOfflineGapEmail(input: {
   postalAddress: string;
   pc: boolean;
 }): RenderedEmail {
-  const several = input.cameras.length > 1;
+  const still = input.stillOffline ?? [];
+  const count = input.cameras.length + still.length;
+  const several = count > 1;
   const title = several
-    ? `${input.cameras.length} cameras are offline`
+    ? `${count} cameras are offline`
     : `${input.cameras[0] ?? 'Camera'} is offline`;
   const { sinceEach } = input;
-  const since = sinceEach
+  const newlyOffline = sinceEach
     ? `${sinceEach.map((time, index) => `${input.cameras[index]} since ${time}`).join('; ')}.`
     : several
       ? `${joinList(input.cameras)}, since ${input.sinceText}.`
       : `Since ${input.sinceText}.`;
+  const since =
+    still.length > 0
+      ? `${newlyOffline} ${joinList(still)} ${still.length === 1 ? 'is' : 'are'} still offline.`
+      : newlyOffline;
   const effect = `New clips can't be saved until ${several ? 'they reconnect' : 'it reconnects'}.`;
   const steps = several
     ? [
-        sinceEach ? 'Check your Wi-Fi.' : 'Check your Wi-Fi. They dropped together.',
+        sinceEach || still.length > 0 ? 'Check your Wi-Fi.' : 'Check your Wi-Fi. They dropped together.',
         'Check their power.',
         'Open the Ring app, then Device Health.',
       ]

@@ -221,6 +221,7 @@ describe('email config and SES v2 transport', () => {
       renderOfflineGapEmail({
         cameras: [xss],
         sinceText: '1:40 PM',
+        stillOffline: [xss],
         activeOthers: ['Front Door'],
         openUrl: 'https://everkeep.test/clips',
         emailsUrl: 'https://everkeep.test/settings/emails',
@@ -295,5 +296,46 @@ describe('email config and SES v2 transport', () => {
     expect(first.headers?.['List-Unsubscribe']).toBe(`<${footer.stopUrl}>`);
     expect(first.text).toContain(footer.emailsUrl);
     expect(first.html).toContain('123 Pine St');
+  });
+});
+
+describe('offline email with cameras from an earlier email', () => {
+  const render = (cameras: string[], stillOffline?: string[], sinceEach?: string[]) =>
+    renderOfflineGapEmail({
+      cameras,
+      sinceText: '1:40 PM',
+      sinceEach,
+      stillOffline,
+      activeOthers: [],
+      openUrl: 'https://everkeep.test/clips',
+      emailsUrl: 'https://everkeep.test/settings/emails',
+      stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
+      companyName: 'Everkeep LLC',
+      postalAddress: '123 Pine St',
+      pc: false,
+    });
+
+  it('counts and names every camera, and says which time belongs to which', () => {
+    const one = render(['Garage'], ['Front Door']);
+    expect(one.subject).toBe('2 cameras are offline');
+    expect(one.text).toContain(
+      "Garage, since 1:40 PM. Front Door is still offline. New clips can't be saved until they reconnect.",
+    );
+    expect(one.text).not.toContain('dropped together');
+    const four = render(['Garage', 'Backyard'], ['Front Door', 'Driveway']);
+    expect(four.subject).toBe('4 cameras are offline');
+    expect(four.text).toContain(
+      'Garage and Backyard, since 1:40 PM. Front Door and Driveway are still offline.',
+    );
+    expect(four.text).not.toContain('dropped together');
+  });
+
+  it('stays as it was without one', () => {
+    for (const none of [undefined, []]) {
+      const email = render(['Garage'], none);
+      expect(email.subject).toBe('Garage is offline');
+      expect(email.text).toContain("Since 1:40 PM. New clips can't be saved until it reconnects.");
+      expect(render(['Garage', 'Backyard'], none).text).toContain('They dropped together.');
+    }
   });
 });
