@@ -31,3 +31,36 @@ export function loadConfig(env: Env): Config {
 
   return { nodeEnv, port, publicBaseUrl: url.origin };
 }
+
+export interface RingConfig {
+  clientId: string;
+  clientSecret: string;
+  hmacKey: string;
+  userAgent: string;
+  tokenUrl: string;
+  apiBaseUrl: string;
+  tokenEncryptionKey: Buffer;
+  sessionSecret: string;
+}
+
+/** Undefined until RING_CLIENT_ID is set, so the server runs without credentials. */
+export function loadRingConfig(env: Env): RingConfig | undefined {
+  if (!env.RING_CLIENT_ID) return undefined;
+
+  // Pointing Ring calls somewhere else is for local simulators only.
+  const production = env.NODE_ENV === 'production';
+  if (production && (env.RING_TOKEN_URL || env.RING_API_BASE_URL)) {
+    throw new Error('RING_TOKEN_URL and RING_API_BASE_URL cannot be set in production');
+  }
+
+  return {
+    clientId: env.RING_CLIENT_ID,
+    clientSecret: required(env, 'RING_CLIENT_SECRET'),
+    hmacKey: required(env, 'RING_HMAC_KEY'),
+    userAgent: 'Everkeep/0.1.0',
+    tokenUrl: env.RING_TOKEN_URL ?? 'https://oauth.ring.com/oauth/token',
+    apiBaseUrl: env.RING_API_BASE_URL ?? 'https://api.amazonvision.com',
+    tokenEncryptionKey: Buffer.from(required(env, 'TOKEN_ENCRYPTION_KEY'), 'base64'),
+    sessionSecret: required(env, 'SESSION_SECRET'),
+  };
+}
