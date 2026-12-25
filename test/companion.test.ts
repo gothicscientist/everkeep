@@ -17,16 +17,19 @@ import { promisify } from 'node:util';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkFolder, claimFolder, FolderError, isMounted, MARKER } from '../src/companion/folder.js';
-import { askStatus, claimInstance } from '../src/companion/instance.js';
+import { askStatus, askStop, claimInstance, listenForStop } from '../src/companion/instance.js';
+import { fileLog } from '../src/companion/logFile.js';
 import { run, type RunOptions, type Status } from '../src/companion/run.js';
 import { type Protector, SettingsStore, windowsProtector } from '../src/companion/settings.js';
 import {
+  checkPairing,
   NotPairedError,
   pair,
   safeSegment,
   serverUrl,
   type State,
   syncOnce,
+  unpair,
 } from '../src/companion/sync.js';
 import { fakeMp4 } from './helpers/fakeRing.js';
 import { link, ORIGIN, setup } from './helpers/setup.js';
@@ -270,6 +273,26 @@ describe('PC and NAS copies', () => {
     await expect(sync()).rejects.toBeInstanceOf(NotPairedError);
   });
 
+  it('lets a computer take itself off the page, and no other', async () => {
+    const context = await linked();
+    const first = await paired(context);
+    const second = await paired(context);
+    await checkPairing({ server: context.url, token: first.token });
+
+    expect(await unpair(context.url, first.token)).toBe(true);
+    expect(await context.stores.companions.listByAccount(account.accountId)).toHaveLength(1);
+    await expect(
+      checkPairing({ server: context.url, token: first.token }),
+    ).rejects.toBeInstanceOf(NotPairedError);
+    await checkPairing({ server: context.url, token: second.token });
+
+    expect(await unpair(context.url, first.token)).toBe(true); // off already
+    await request(context.app).post('/api/companion/unpair').expect(401);
+    expect(await context.stores.companions.listByAccount(account.accountId)).toHaveLength(1);
+    const away = () => Promise.reject(new TypeError('fetch failed'));
+    expect(await unpair(context.url, second.token, away)).toBe(false);
+  });
+
   it('deletes the computer with the rest of a removed account', async () => {
     const context = await linked();
     const { sync } = await paired(context);
@@ -398,7 +421,7 @@ describe('the program running unattended', () => {
     const waits: number[] = [];
     const statuses: Status[] = [];
     const left = [...steps];
-    await run({
+    const connected = await run({
       store: new SettingsStore(home, protector),
       server: context.url,
       folder: context.folder,
@@ -414,7 +437,7 @@ describe('the program running unattended', () => {
       },
       ...options,
     });
-    return { log, codes, waits, statuses, last: statuses.at(-1)! };
+    return { connected, log, codes, waits, statuses, last: statuses.at(-1)! };
   }
 
   const settingsText = (home: string) => readFileSync(join(home, 'companion.json'), 'utf8');
@@ -523,6 +546,104 @@ describe('the program running unattended', () => {
     expect(again.codes).toHaveLength(1); // started again by the customer
   });
 
+  it('connects and ends when setup asks for no more than that', async () => {
+    const context = await linked();
+    const home = tempFolder();
+    const shown: string[] = [];
+    const first = await play(
+      context,
+      home,
+      [() => approve(context, shown[0]!).expect(200), () => {}],
+      { pairing: 'only', onCode: (start) => shown.push(start.code) },
+    );
+    expect(first).toMatchObject({ connected: true, last: { phase: 'paired', saved: 0 } });
+
+    // Setup again: the same connection, without a code, after a moment without internet.
+    let away = true;
+    const again = await play(context, home, [() => (away = false), () => {}], {
+      pairing: 'only',
+      fetch: (...request) =>
+        away ? Promise.reject(new TypeError('fetch failed')) : fetch(...request),
+    });
+    expect(again).toMatchObject({ connected: true, codes: [], last: { phase: 'paired' } });
+    expect(await context.stores.companions.listByAccount(account.accountId)).toHaveLength(1);
+  });
+
+  it('shows a new code in setup when the computer was removed on the page', async () => {
+    const context = await linked();
+    const home = await installed(context);
+    const before = settingsText(home);
+    const [computer] = await context.stores.companions.listByAccount(account.accountId);
+    await context.stores.companions.delete(computer!.id);
+
+    const shown: string[] = [];
+    const { connected } = await play(
+      context,
+      home,
+      [() => approve(context, shown[0]!).expect(200), () => {}],
+      { pairing: 'only', onCode: (start) => shown.push(start.code) },
+    );
+    expect(shown).toHaveLength(1);
+    expect(connected).toBe(true);
+    expect(settingsText(home)).not.toBe(before);
+  });
+
+  it('tells setup that nobody typed the code', async () => {
+    const context = await linked();
+    const { connected, last } = await play(
+      context,
+      tempFolder(),
+      Array.from({ length: 8 }, () => () => later(11 * MINUTE)),
+      { pairing: 'only' },
+    );
+    expect(connected).toBe(false);
+    expect(last.phase).toBe('not_paired');
+  });
+
+  it('never asks for a code without a window, and carries on once setup connects it', async () => {
+    const context = await linked();
+    const ready = await installed(context);
+    await motion(context);
+    const home = tempFolder();
+    const { codes, waits, statuses, last } = await play(
+      context,
+      home,
+      [() => {}, () => writeFileSync(join(home, 'companion.json'), settingsText(ready)), () => {}],
+      { pairing: 'never' },
+    );
+    expect(codes).toEqual([]);
+    expect(statuses[0]).toMatchObject({
+      phase: 'not_paired',
+      message: 'This computer is not connected to Everkeep. Open "Set up Everkeep" to connect it.',
+    });
+    expect(waits[1]).toBeGreaterThan(waits[0]!);
+    expect(last).toMatchObject({ phase: 'saving', saved: 1 });
+  });
+
+  it('points to setup when a computer without a window was removed', async () => {
+    const context = await linked();
+    const home = await installed(context);
+    const [computer] = await context.stores.companions.listByAccount(account.accountId);
+    await context.stores.companions.delete(computer!.id);
+    const { last } = await play(context, home, [() => {}], { pairing: 'never' });
+    expect(last).toMatchObject({
+      phase: 'removed',
+      message: 'This computer was removed from Everkeep. Open "Set up Everkeep" to connect it.',
+    });
+  });
+
+  it('keeps its log small, and goes on when it cannot write one', () => {
+    const path = join(tempFolder(), 'new', 'companion.log');
+    const log = fileLog(path, 20);
+    for (const line of ['first line', 'second line', 'third line', 'fourth line']) log(line);
+    expect(readFileSync(path, 'utf8')).toBe('third line\nfourth line\n');
+    expect(readFileSync(`${path}.1`, 'utf8')).toBe('first line\nsecond line\n');
+
+    rmSync(path);
+    mkdirSync(path);
+    expect(() => log('fifth line')).not.toThrow();
+  });
+
   it('stops asking for codes that nobody types', async () => {
     const context = await linked();
     const { codes, last } = await play(
@@ -621,6 +742,23 @@ describe('the program running unattended', () => {
     await vi.waitFor(async () => expect(await askStatus(home)).toBeUndefined());
   });
 
+  it.runIf(process.platform === 'win32')('ends when setup asks it to', async () => {
+    const home = tempFolder();
+    const status: Status = { phase: 'saving', message: 'Saving', folder: 'D:\\Clips', saved: 2 };
+    expect(await askStop(home)).toBe(true); // nothing runs
+
+    const release = await claimInstance(home, () => status);
+    expect(await askStop(home, 300)).toBe(false); // it does not listen
+    let asked = 0;
+    const deafen = listenForStop(home, () => {
+      asked += 1;
+      release!();
+    });
+    expect(await askStop(home)).toBe(true);
+    expect(asked).toBe(1);
+    deafen();
+  });
+
   it.runIf(process.platform === 'win32')('seals the token with Windows itself', async () => {
     const sealed = await windowsProtector.protect('a-secret-token');
     expect(Buffer.from(sealed, 'base64').toString('latin1')).not.toContain('a-secret-token');
@@ -656,11 +794,16 @@ describe('the program running unattended', () => {
     );
     expect(installPs1).toContain('ExecutionTimeLimit ([TimeSpan]::Zero)');
     expect(installPs1).toContain('-RunLevel Limited');
-    expect(installPs1).toContain('https://');
+    // Windows PowerShell 5.1 reads anything but ASCII as the wrong letters.
+    const windows = join(root, 'companion', 'windows');
+    for (const name of readdirSync(windows)) {
+      // eslint-disable-next-line no-control-regex
+      expect(readFileSync(join(windows, name), 'latin1'), name).toMatch(/^[\x00-\x7f]*$/);
+    }
   });
 
   it.runIf(process.platform === 'win32')(
-    'parses the Windows task scripts with zero PowerShell syntax errors',
+    'parses the Windows scripts with zero PowerShell syntax errors',
     async () => {
       const execFileAsync = promisify(execFile);
       const root = resolve(import.meta.dirname, '..');
@@ -668,20 +811,18 @@ describe('the program running unattended', () => {
         process.env.SystemRoot ?? 'C:\\Windows',
         'System32\\WindowsPowerShell\\v1.0\\powershell.exe',
       );
-      for (const name of ['install-task.ps1', 'uninstall-task.ps1']) {
-        const scriptPath = join(root, 'companion', 'windows', name);
-        const { stdout } = await execFileAsync(
-          ps,
-          [
-            '-NoProfile',
-            '-NonInteractive',
-            '-Command',
-            `$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('${scriptPath.replace(/'/g, "''")}', [ref]$null, [ref]$errors); if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }; Write-Output 'OK'`,
-          ],
-          { timeout: 30_000, windowsHide: true },
-        );
-        expect(stdout.trim()).toBe('OK');
-      }
+      const folder = join(root, 'companion', 'windows').replace(/'/g, "''");
+      const { stdout } = await execFileAsync(
+        ps,
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          `$scripts = Get-ChildItem -LiteralPath '${folder}' -Filter *.ps1; foreach ($script in $scripts) { $errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$null, [ref]$errors); if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 } }; Write-Output $scripts.Count`,
+        ],
+        { timeout: 30_000, windowsHide: true },
+      );
+      expect(Number(stdout)).toBeGreaterThanOrEqual(7);
     },
     60_000,
   );

@@ -6,7 +6,14 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { checkFolder, claimFolder, FolderError, folderError, removeUnfinished } from './folder.js';
 import type { PairStart } from './protocol.js';
 import type { Settings, SettingsStore } from './settings.js';
-import { CodeExpiredError, NotPairedError, pair, serverUrl, syncOnce } from './sync.js';
+import {
+  checkPairing,
+  CodeExpiredError,
+  NotPairedError,
+  pair,
+  serverUrl,
+  syncOnce,
+} from './sync.js';
 
 const POLL_MS = 30_000;
 const SLOWEST_MS = 10 * 60_000;
@@ -16,6 +23,8 @@ const MAX_CODES = 3;
 export type Phase =
   | 'starting'
   | 'pairing'
+  /** Connected. Only when asked to pair and nothing else. */
+  | 'paired'
   /** Nobody typed the codes. */
   | 'not_paired'
   /** The customer removed this computer on the Everkeep page. */
@@ -43,6 +52,11 @@ export interface RunOptions {
   name: string;
   /** The customer moved to another folder on purpose. */
   newFolder?: boolean;
+  /**
+   * `only` ends once this computer is connected. `never` is for a program without a
+   * window: nobody would see its code.
+   */
+  pairing?: 'only' | 'never';
   signal: AbortSignal;
   log: (message: string) => void;
   onStatus?: (status: Status) => void;
@@ -51,8 +65,10 @@ export interface RunOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** Runs until `signal` stops it. */
-export async function run(options: RunOptions): Promise<void> {
+const SET_UP = 'Open "Set up Everkeep" to connect it.';
+
+/** Runs until `signal` stops it. With `pairing: 'only'`, returns whether it is connected. */
+export async function run(options: RunOptions): Promise<boolean> {
   const { store, folder, signal, log } = options;
   const server = serverUrl(options.server);
   const sleep =
@@ -89,6 +105,16 @@ export async function run(options: RunOptions): Promise<void> {
   }
 
   async function connect(): Promise<Settings | undefined> {
+    // Windows can be slow to unseal the token just after sign-in, and setup may be running.
+    while (options.pairing === 'never' && !signal.aborted) {
+      enter('not_paired', `This computer is not connected to Everkeep. ${SET_UP}`);
+      await pause();
+      const settings = signal.aborted ? undefined : await resume().catch(trouble);
+      if (settings) {
+        failures = 0;
+        return settings;
+      }
+    }
     for (let codes = 0; codes < MAX_CODES && !signal.aborted; ) {
       try {
         const folderId = await claimFolder(folder); // before anyone types a code for nothing
@@ -131,6 +157,30 @@ export async function run(options: RunOptions): Promise<void> {
     return moved;
   }
 
+  /** A saved connection may have been removed on the Everkeep page since. */
+  async function pairOnly(saved: Settings | undefined): Promise<boolean> {
+    let known = saved;
+    while (known && !signal.aborted) {
+      try {
+        await checkPairing({ server, token: known.token, signal, fetch: options.fetch });
+        break;
+      } catch (error) {
+        if (signal.aborted) return false;
+        if (error instanceof NotPairedError) {
+          await store.forget();
+          known = undefined;
+        } else {
+          trouble(error);
+          await pause();
+        }
+      }
+    }
+    known ??= await connect();
+    if (!known || signal.aborted) return false;
+    enter('paired', 'This computer is connected to Everkeep.');
+    return true;
+  }
+
   let settings: Settings | undefined;
   while (!signal.aborted) {
     try {
@@ -142,8 +192,12 @@ export async function run(options: RunOptions): Promise<void> {
       await pause();
     }
   }
+  if (options.pairing === 'only') return pairOnly(settings);
   settings ??= await connect();
-  if (!settings) return rest();
+  if (!settings) {
+    await rest();
+    return false;
+  }
 
   const state = await store.loadState();
   let swept = false;
@@ -179,11 +233,18 @@ export async function run(options: RunOptions): Promise<void> {
       if (signal.aborted) break;
       if (error instanceof NotPairedError) {
         await store.forget();
-        enter('removed', 'This computer was removed from Everkeep. Start Everkeep again to pair it.');
-        return rest();
+        enter(
+          'removed',
+          `This computer was removed from Everkeep. ${
+            options.pairing === 'never' ? SET_UP : 'Start Everkeep again to pair it.'
+          }`,
+        );
+        await rest();
+        return false;
       }
       trouble(error);
       await pause();
     }
   }
+  return true;
 }
