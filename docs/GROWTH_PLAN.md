@@ -1,45 +1,49 @@
-# Everkeep Growth Engine & Paid Acquisition Plan (v5 — Native Ring Billing)
+# Everkeep Growth Engine & Paid Acquisition Plan (v6 — Locked $2.99/Camera/Month Native Ring Billing)
 
 **Owner:** Growth & Paid Ads Lead  
 **Active Team:** Chief of Staff (single point of contact for all Founder approvals, requests, and updates), Product & Design Lead, Core Engineer, Growth Lead.  
 **Target Outcome:** Maximize audit-proof **May 1, 2027 (11:59:59 PM ET) Monthly Recurring Revenue (MRR)** from US Ring camera owners with **2+ month old paid Ring plans**, resilient through the **May 2–15, 2027 two-week refund/cancel clawback window** ($250,000 Ring Appstore Challenge Grand Prize).  
-**Total Cash Envelope:** **$3,000** (shared across paid acquisition, growth tooling, and Core Engineering infrastructure).
+**Total Cash Envelope:** **$3,000** (shared across paid acquisition, growth tooling, and Core Engineering infrastructure).  
+**Standard Market Dataset:** [Pubstoop](https://pubstoop.com/) ([`index.md`](https://pubstoop.com/index.md) and [`llms.txt`](https://pubstoop.com/llms.txt); local cache at `C:\Users\Bharat\OpenBot\Shared\research\pubstoop-index.md`) is Everkeep's standing Ring Appstore catalog, pricing, and competitor dataset.
 
 **Locked Product & Pricing Baseline:**
 - **Product Positioning (LOCKED):** **"Own Your Ring Footage"** — automatic backup of every new Ring clip as plain MP4 files to the customer's own **Windows PC/NAS and Google Drive** (permanent ownership, no expiration, zero video library stored on Everkeep servers, files stay usable even if they cancel), with searchable archive and **lightweight incident folders & honest gap logs** as the built-in differentiator.
-- **Billing Model (LOCKED):** **Native Ring Billing (`"Ring bills customers"`)**, **per-device (camera/doorbell) monthly**, **0-day hard paywall**, priced **up to `$3.99/device/month`** (modeled at **`$2.99` and `$3.99/device/month`**; sensors included free; single fixed USD monthly plan; `10%` Ring fee; Ring handles checkout, US sales tax, refunds, and Ring My Apps cancellations; payouts settle ~30 days post-sale via Stripe Connect; price locks on Submit and changes take 45+ days).
-- **Contest Qualification & Cap (`ring.com/appchallenge`):** Minimum **100 unique paying accounts AND $500 MRR**, with **$25/month per-account Contest MRR cap**:
-  - At **`$2.99/device/month`**: 100 typical accounts (~2.54 cams) = ~$755 MRR; **$25 cap hits at 8 cameras** ($23.92/mo; 9th camera hits $25 cap).
-  - At **`$3.99/device/month`**: 100 typical accounts (~2.54 cams) = ~$978 MRR; **$25 cap hits at 6 cameras** ($23.94/mo; 7th camera hits $25 cap).
+- **Launch Price & Billing Model (LOCKED):** **`$2.99/camera/month`** via **Native Ring Billing (`"Ring bills customers"`)**, **per-device (camera/doorbell) monthly**, **0-day hard paywall** (sensors included free; single fixed USD monthly plan; `10%` Ring fee → **`$2.69/device/month` net**; Ring handles checkout, US sales tax, refunds, and Ring My Apps cancellations; payouts settle ~30 days post-sale via Stripe Connect; price locks on Submit and changes take 45+ days).
+- **Pubstoop 106-App Pricing Validation (`pubstoop.com/index.md`, Dec 1, 2026 Ring-reported snapshot):**
+  - The **`$2.99` price tier yields `$182.18` monthly revenue ceiling per 1,000 clicks** vs. **`$123.37` at `$1.99`** (excluding Video Wall) and **`$99.68` at `$3.99`**.
+  - **Direct backup competitors in Pubstoop:** `Footage Forever` (**$2.99/dev**, 1,219 clicks, 88 linked accounts, **7.22% link rate**, `$263.12` revenue ceiling) converts essentially identically to `Vault` (**$1.99/dev**, 425 clicks, 31 linked accounts, **7.29% link rate**, `$61.69` revenue ceiling) while generating 50% more revenue per device; `VideoArchiver` (**$2.99/dev**, 183 clicks, 4 linked, **2.19% link rate**, `$11.96` ceiling); and newly listed `Save To Google Drive` (**$1.99/dev**, no Dec 1 Ring stats yet). *(Note: Ring-reported linked accounts are not confirmed paying subscribers.)*
+- **Contest Qualification & Cap (`ring.com/appchallenge`):** Minimum **100 unique paying accounts AND `$500` MRR**, with a **`$25/month` per-account Contest MRR cap**. At locked **`$2.99/camera/month`**:
+  - **100 typical accounts (~2.54 cams)** ≈ **`$759` MRR** (already comfortably above `$500` MRR).
+  - **`$25/account` cap hits at 8–9 cameras** (8 cameras = **`$23.92/mo`**; 9th camera hits the **`$25.00`** cap).
 
 ---
 
-## 1. Executive Thesis: Cost per Paid Device + Multi-Camera Households (2–6 Cams)
+## 1. Executive Thesis: Cost per Paid Device + Multi-Camera Households (2–8 Cams)
 
-Four structural mechanics dictate how we deploy $3,000 under Native Ring Billing and a 0-day hard paywall:
+Four structural mechanics dictate how we deploy `$3,000` at locked **`$2.99/camera/month`** under a 0-day hard paywall:
 
 1. **North-Star Metric = Cost per Paid Device (CPPD) + ≥100 Unique Paying Accounts Floor.**  
-   Under per-device Native Ring Billing, **multi-camera Ring households (2–6 cameras) and landlords/STR hosts (up to 6–8 cameras)** are our highest-leverage acquisition target:
-   - Acquiring **one 4-camera homeowner or 6-camera landlord** generates **4× to 6× the MRR** of a 1-doorbell owner (`$15.96–$23.94/mo` at `$3.99/dev` or `$11.96–$17.94/mo` at `$2.99/dev`) for roughly the same household CAC!
-   - At both `$2.99` and `$3.99/device/month`, 100 typical accounts already clear $500 MRR easily — meaning **100 surviving unique paying accounts** is the hard qualifying floor (operational target: **≥140 gross paying accounts** pre-snapshot to clear May 2–15 clawback with margin), while **average cameras per account (2–6+)** is the Grand Prize multiplier right up to the $25/account cap!
-   - **Zero-CAC Expansion Lever:** Prompting existing 1–2 camera subscribers who have uncovered Ring cameras to protect all their cameras in Ring My Apps increases counted MRR per account at $0 incremental CAC.
+   Under `$2.99/camera/month` Native Ring Billing, **multi-camera Ring households (2–6 cameras) and landlords/STR hosts (4–8 cameras)** are our highest-leverage acquisition target:
+   - Acquiring **one 4-camera homeowner (`$11.96/mo`) or 6-camera landlord (`$17.94/mo`) or 8-camera property (`$23.92/mo`)** generates **4× to 8× the MRR** of a 1-doorbell owner (`$2.99/mo`) for roughly the same household CAC.
+   - Because 100 typical accounts clear `$500` MRR automatically, **100 surviving unique paying accounts** is the hard qualifying gate (operational target: **≥140 gross paying accounts** pre-snapshot to clear May 2–15 clawbacks with margin), while **average cameras per account (3.2–3.8+)** drives Grand Prize MRR right up to the 8-camera / `$25` cap.
+   - **Zero-CAC Expansion Lever:** Prompting existing 1–2 camera subscribers who have uncovered Ring cameras to protect all their cameras in Ring My Apps adds `$2.99/camera/month` of counted MRR at `$0` incremental CAC.
 2. **Off-Appstore Acquisition Is Mandatory.**  
-   Per PR #3's Ring Appstore benchmark (`Footage Forever`: 1,219 clicks / 30 days ≈ 2,480 clicks over our 61-day sprint → ~151 linked accounts at 6.09%), **~78% of linked accounts would have to pay** just to survive at 100 accounts. Ring Appstore discovery is incremental upside; **direct off-Appstore US Ring owner channels must carry the sprint**.
-3. **Why "Own Your Ring Footage" Wins at `$2.99–$3.99/Device` Under a 0-Day Paywall.**  
-   To justify `$2.99–$3.99/device/month` beside `Vault` ($1.99/dev) and `Footage Forever` / `VideoArchiver` ($2.99/dev) with **no free trial**, every landing page, ad, and creator demo must highlight our concrete, visible value stack:
+   Per Pubstoop (`pubstoop.com/index.md`, Dec 1, 2026 Ring-reported snapshot), category leader `Footage Forever` (`$2.99/dev`) generated **1,219 clicks / 30 days** and **88 linked accounts (7.22% link rate)**. Extrapolating across our 61-day sprint (~2,480 clicks → ~179 linked accounts), **~66% of linked accounts (~118 accounts pre-clawback)** would have to pay under a 0-day hard paywall just to finish with 100 surviving accounts. Ring Appstore discovery is incremental upside; **direct off-Appstore US Ring owner channels must carry the sprint**.
+3. **Why "Own Your Ring Footage" Wins at `$2.99/Camera` Against `$1.99` Drive-Only Rivals.**  
+   With `Vault` (`$1.99/dev`) and newly listed `Save To Google Drive` (`$1.99/dev`) in the Pubstoop catalog alongside `Footage Forever` and `VideoArchiver` (`$2.99/dev`), winning at **`$2.99/camera/month` with no free trial** requires leading visibly with our full ownership stack on every landing page, ad, and creator demo:
    - **Plain MP4 files on your own Windows PC or NAS** (no router setup or public IP needed) **AND Google Drive simultaneously** — files stay yours forever even if you cancel.
    - **Zero video library stored on Everkeep servers.**
    - **Built-in searchable archive, honest gap logs, and 1-click incident folders/ZIP export** for insurers, landlords, or police.
    - **Radical honesty about Ring API limits (kills Day-0 refunds):** Forward-only backup (*"saves every new Ring clip starting today"* — NEVER promise recovering past clips), clear pre-checkout **TAKE / E2EE encryption disclosure**, areas hidden by a customer's Ring privacy zones remain hidden in saved clips (per Ring preflight check UX-20; to confirm with a staging test clip), motion/doorbell clips only (never `"24/7"`), up to 1080p, audio off by default, and Ring's standard overlay disclosed plainly (never `"unaltered"`, `"tamper-proof"`, or `"court-ready"`).
 4. **2+ Month Paid Ring Tenure Filter & 30-Day Payout Lag.**  
-   Contest qualifying MRR requires US Ring owners with **2+ month old paid Ring plans**, and Ring's **cascading cancellation** (`dev_portal/ux-design-guide.md`) auto-deactivates Everkeep if a customer cancels their Ring plan. Exclude new hardware buyers and 30-day Ring trialists via strict negative keywords. Because Ring settles payouts **~30 days after sale** via Stripe Connect (`ring-appstore-schedule.md §6.d`), March revenue cannot fund March ads and April revenue arrives too late for April spend — the **$3,000 cash pool must self-fund the entire sprint**.
+   Contest qualifying MRR requires US Ring owners with **2+ month old paid Ring plans**, and Ring's **cascading cancellation** (`dev_portal/ux-design-guide.md`) auto-deactivates Everkeep if a customer cancels their Ring plan. Exclude new hardware buyers and 30-day Ring trialists via strict negative keywords. Because Ring settles payouts **~30 days after sale** via Stripe Connect (`ring-appstore-schedule.md §6.d`), March revenue cannot fund March ads and April revenue arrives too late for April spend — the **`$3,000` cash pool must self-fund the entire sprint**.
 
 ```mermaid
 flowchart LR
     A["Pre-Approval (Staged Privately)<br/>Draft SEO, Sample MP4 Folder & Quiz<br/>(HOLD Live Waitlist Ads Until Ring<br/>Confirms Schedule §4 in Writing)"] --> B["Written Ring Confirmation<br/>OR Post-Certification Launch"]
-    C["Launch (Mar 1, 2027)<br/>YouTube Smart-Home/NAS Creators<br/>+ High-Intent Google Search<br/>+ Landlord/STR & Reddit/NAS Organic"] --> D["Everkeep Landing Page<br/>'Own Your Ring Footage'<br/>Per-Camera Calc + Sample Folder + TAKE Note"]
+    C["Launch (Mar 1, 2027)<br/>YouTube Smart-Home/NAS Creators<br/>+ High-Intent Google Search<br/>+ Landlord/STR & Reddit/NAS Organic"] --> D["Everkeep Landing Page<br/>'Own Your Ring Footage'<br/>$2.99/Cam Calc + Sample Folder + TAKE Note"]
     B -->|"Approved Waitlist / Launch Email"| D
-    D -->|"Ring Appstore Badge + UTM<br/>(Never 'Connect Ring')"| E["Ring Appstore Listing<br/>Native Ring Billing ($2.99-$3.99/cam)<br/>Multi-Camera Selection (2-6 Cams)"]
+    D -->|"Ring Appstore Badge + UTM<br/>(Never 'Connect Ring')"| E["Ring Appstore Listing<br/>Native Ring Billing ($2.99/cam/mo)<br/>Multi-Camera Selection (2-8 Cams)"]
     E -->|"Passwordless Link +<br/>Google Drive / PC / NAS Setup"| F["Everkeep App<br/>Day-0 First-MP4 Proof<br/>+ Uncovered-Camera Expansion Nudge"]
     F --> G["May 1, 2027 MRR Snapshot<br/>(11:59:59 PM ET | $25/Acct Cap)<br/>+ May 2-15 Clawback Defense"]
 ```
@@ -50,58 +54,58 @@ flowchart LR
 
 ### 2.1 Total $3,000 Cash Envelope Breakdown
 
-*Coordinates with Core Engineering's AWS base cost (~$30–$36/mo), Drive egress cushion, and Windows code signing (~$10/mo) through Chief of Staff. Keeps **$2,500** dedicated to direct US Ring-owner acquisition.*
+*Coordinates with Core Engineering's AWS base cost (~`$30–$36/mo`), Drive egress cushion, and Windows code signing (~`$10/mo`) through Chief of Staff. Keeps **`$2,500`** dedicated to direct US Ring-owner acquisition.*
 
 | Budget Bucket | Allocation | % of Total | Purpose & Cash Discipline |
 |---|---:|---:|---|
 | **1. YouTube Smart-Home, Ring & NAS/Self-Hosted Creators** | **$850** | 28.3% | 5–6 US micro-creators (10k–100k subs) demonstrating plain MP4 auto-backup to PC/NAS + Google Drive + 1-click incident folders with pinned UTM Ring Appstore links. |
 | **2. Google Search Ads (High-Intent Forward-Looking Backup)** | **$750** | 25.0% | US-only exact/phrase search targeting automatic Ring backup to PC, NAS, Synology, and Google Drive, 180-day loss prevention, and landlord/insurance video documentation. |
-| **3. Landlord, STR & Multi-Cam SMB Newsletters / Outreach** | **$350** | 11.7% | Targeted US landlord/Airbnb newsletters + direct founder outreach focused squarely on **3–6+ camera multi-property accounts** (highest MRR per household under $25 cap). |
-| **4. Warm Retargeting (Meta + YouTube)** | **$200** | 6.7% | Strictly consented visitors to `everkeep.app` who viewed pricing/sample folder without completing Ring Appstore checkout (zero cold prospecting; zero Ring API data). |
-| **5. Reddit, NAS & Self-Hosted Community Growth (+ Optional Test)** | **$100** | 3.3% | High-credibility organic launch in `r/Ring`, `r/synology`, `r/selfhosted`, `r/homelab`, `r/homeautomation`, `r/unRAID`, `r/Landlord`, `r/AirBnB_Hosts` + optional capped Reddit Ads test only if CPC < $0.60. |
+| **3. Landlord, STR & Multi-Cam SMB Newsletters / Outreach** | **$350** | 11.7% | Targeted US landlord/Airbnb newsletters + direct founder outreach focused squarely on **4–8 camera multi-property accounts** (`$11.96–$23.92/mo` each, right under the `$25` cap). |
+| **4. Warm Retargeting (Meta + YouTube)** | **$200** | 6.7% | Strictly consented visitors to `everkeep.app` who viewed `$2.99/cam` pricing or the sample folder without completing Ring Appstore checkout (zero cold prospecting; zero Ring API data). |
+| **5. Reddit, NAS & Self-Hosted Community Growth (+ Optional Test)** | **$100** | 3.3% | High-credibility organic launch in `r/Ring`, `r/synology`, `r/selfhosted`, `r/homelab`, `r/homeautomation`, `r/unRAID`, `r/Landlord`, `r/AirBnB_Hosts` + optional capped Reddit Ads test only if CPC < `$0.60`. |
 | **6. Dynamic Scaling Reserve (Weeks 5–7)** | **$250** | 8.3% | Locked until March 22 attribution review; deployed 100% into the #1–#2 channels with lowest proven **Cost per Paid Device (CPPD)** while pacing cleanly past 140 unique accounts. |
 | **7. Growth Tooling & Shared Infra Reserve** | **$500** | 16.7% | Domain, email ESP, privacy-first analytics, listing/demo assets, plus shared cushion for Core Eng AWS/egress/code signing (reconciled via Chief of Staff). |
 | **TOTAL** | **$3,000** | **100.0%** | **Zero reliance on Ring's 30-day Stripe Connect payout lag.** |
 
-> **Kill-Switch Guardrail:** Pause any paid ad group exceeding **$9.00 Cost per Paid Device (CPPD)** (at `$2.99/dev`, ~3-month payback) or **$12.00 CPPD** (at `$3.99/dev`, ~3-month payback) after $75 of spend, and move remaining funds to the Dynamic Scaling Reserve.
+> **Kill-Switch Guardrail:** Pause any paid ad group exceeding **`$9.00` Cost per Paid Device (CPPD)** (~3.0-month gross / ~3.3-month net payback at locked `$2.99/camera/month`) after `$75` of spend, and move remaining funds to the Dynamic Scaling Reserve.
 
 ---
 
-### 2.2 Channel Ranking Matrix (Modeled Planning Estimates — Native Ring Billing Per Device)
+### 2.2 Channel Ranking Matrix (Modeled Planning Estimates — Locked `$2.99/Camera/Month`)
 
-*All CAC, camera density, and CPPD figures below are **modeled planning targets** (not measured actuals), optimized for **2–6 camera households** (capped at $25/account MRR: 8 cams @ `$2.99`, 6 cams @ `$3.99`) under a **0-day hard paywall**.*
+*All CAC, camera density, and CPPD figures below are **modeled planning targets** (not measured actuals), optimized for **2–8 camera households** (capped at `$25/account` MRR = 8 cameras at `$23.92/mo`, 9th camera capped) under a **0-day hard paywall**.*
 
-| Rank | Channel | Budget | Est. Household CAC | Avg. Counted Cams / Acct (2–6+ Target) | Est. Cost / Paid Device (CPPD) | Hard-Paywall Conv. Likelihood | 2+ Mo Paid Ring Plan Match | Primary Risk & Mitigation |
+| Rank | Channel | Budget | Est. Household CAC | Avg. Counted Cams / Acct (2–8 Target) | Est. Cost / Paid Device (CPPD) | Hard-Paywall Conv. Likelihood | 2+ Mo Paid Ring Plan Match | Primary Risk & Mitigation |
 |---:|---|---:|---:|---:|---:|---|---|---|
-| **1** | **YouTube Smart-Home, Ring & Synology/NAS Micro-Creators** | $850 | $14 – $24 | 3.5 – 4.5 | **$3.50 – $6.00** | **High** (seeing plain MP4 folders + Google Drive + incident export live kills 0-day trial fear) | **Very High** (viewers actively upgrading existing Ring setups) | **10–12 business day Ring PR approval** on videos featuring a Ring app → submit Wave 1 cuts by **Feb 9–11, 2027**. |
-| **2** | **Landlord, STR & Multi-Cam SMB Newsletters / Outreach** | $350 | $18 – $32 | 4.5 – 6.0+ | **$3.50 – $6.50** | **High** (1 saved damage/liability claim pays for years of per-camera fees) | **Very High** (multi-property owners keep paid Ring plans active long-term) | Smaller total account count → pair with YouTube/Search/Reddit to stay comfortably above the 100-account minimum. |
-| **3** | **Organic Reddit, NAS & Self-Hosted Communities** (`r/Ring`, `r/synology`, `r/selfhosted`, `r/homelab`, `r/homeautomation`, `r/Landlord`) | $100 (optional ad test) | $0 – $8 | 3.0 – 4.0 | **$0.00 – $2.50** | **Medium-High** (plain local PC/NAS MP4s + incident folders answers `r/Ring`'s per-cam skepticism) | **Very High** (`r/Ring` and NAS owners skew heavily multi-camera) | `r/Ring` scrutinizes per-camera fees → lead visibly with local PC/NAS plain MP4s, zero server storage, gap logs, and honest limits. |
-| **4** | **Google Search Ads (Forward-Looking Own-Storage Backup)** | $750 | $20 – $34 | 3.0 – 4.0 | **$5.50 – $9.50** | **High** (captures acute pain at moment of search) | **High** (owners fixing 180-day loss / NAS backup already have mature Ring plans) | Refund risk on retroactive-recovery queries → strict negative keywords (`recover`, `deleted`, `old`, `free`, `no plan`). |
-| **5** | **Warm Retargeting (Meta / YouTube)** | $200 | $12 – $22 (incremental) | 3.0 – 4.0 | **$3.50 – $6.50** | **Medium-High** (recovers visitors who used the camera calculator / sample folder) | **High** (inherits tenure quality of Search/YouTube/Creator traffic) | Ring `Content Policy §4.1.2` forbids Ring API data in ad platforms → consented marketing LP pixel only once ≥500 visitors. |
-| **—** | **Cold Meta / TikTok / Broad Display Ads** | **$0 (Excluded)** | $45 – $90+ | 1.2 – 1.8 | **$28.00 – $65.00+** | **Very Low** (0-day hard paywall burns cold impulse clicks) | **Low** (heavy mix of 1-cam/trial/non-paid users) | **Rejected** to preserve the $3,000 war chest. |
+| **1** | **YouTube Smart-Home, Ring & Synology/NAS Micro-Creators** | $850 | $14 – $24 | 3.5 – 4.5 | **$3.50 – $6.00** | **High** (seeing plain MP4 folders + Google Drive + incident export live justifies `$2.99/cam` with no free trial) | **Very High** (viewers actively upgrading existing Ring setups) | **10–12 business day Ring PR approval** on videos featuring a Ring app → submit Wave 1 cuts by **Feb 9–11, 2027**. |
+| **2** | **Landlord, STR & Multi-Cam SMB Newsletters / Outreach** | $350 | $18 – $32 | 4.5 – 6.5+ | **$3.50 – $6.50** | **High** (1 saved damage/liability claim pays for years of `$2.99/cam` fees) | **Very High** (multi-property owners keep paid Ring plans active long-term) | Smaller total account count → pair with YouTube/Search/Reddit to stay comfortably above the 100-account minimum. |
+| **3** | **Organic Reddit, NAS & Self-Hosted Communities** (`r/Ring`, `r/synology`, `r/selfhosted`, `r/homelab`, `r/homeautomation`, `r/Landlord`) | $100 (optional ad test) | $0 – $8 | 3.0 – 4.0 | **$0.00 – $2.50** | **Medium-High** (plain local PC/NAS MP4s + incident folders differentiates cleanly from `$1.99` Drive-only tools) | **Very High** (`r/Ring` and NAS owners skew heavily multi-camera) | `r/Ring` scrutinizes `$2.99/cam` fees → lead visibly with local PC/NAS plain MP4s, zero server storage, gap logs, and honest limits. |
+| **4** | **Google Search Ads (Forward-Looking Own-Storage Backup)** | $750 | $20 – $34 | 3.0 – 4.0 | **$5.50 – $9.00** | **High** (captures acute pain at moment of search) | **High** (owners fixing 180-day loss / NAS backup already have mature Ring plans) | Refund risk on retroactive-recovery queries → strict negative keywords (`recover`, `deleted`, `old`, `free`, `no plan`). |
+| **5** | **Warm Retargeting (Meta / YouTube)** | $200 | $12 – $22 (incremental) | 3.0 – 4.0 | **$3.50 – $6.50** | **Medium-High** (recovers visitors who used the `$2.99/cam` calculator or sample folder) | **High** (inherits tenure quality of Search/YouTube/Creator traffic) | Ring `Content Policy §4.1.2` forbids Ring API data in ad platforms → consented marketing LP pixel only once ≥500 visitors. |
+| **—** | **Cold Meta / TikTok / Broad Display Ads** | **$0 (Excluded)** | $45 – $90+ | 1.2 – 1.8 | **$28.00 – $65.00+** | **Very Low** (0-day hard paywall burns cold impulse clicks) | **Low** (heavy mix of 1-cam/trial/non-paid users) | **Rejected** to preserve the `$3,000` war chest. |
 
 ---
 
 ### 2.3 Channel Execution Blueprints
 
 #### Channel 1: YouTube Smart-Home, Ring & NAS Micro-Creators ($850)
-- **Why #1:** Watching a creator link 3–4 Ring cameras in 30 seconds, see plain MP4s land automatically in a dated PC/NAS folder + Google Drive, and export a 1-click incident packet eliminates buyer hesitation under a 0-day hard paywall.
-- **Target Pool:** Both **Ring/smart-home reviewers** and **Synology/NAS/home-lab YouTubers** (10k–100k US subs; $125–$175 per dedicated spotlight or 60–90s live integration).
+- **Why #1:** Watching a creator link 3–4 Ring cameras in 30 seconds, see plain MP4s land automatically in a dated PC/NAS folder + Google Drive, and export a 1-click incident packet eliminates buyer hesitation under a `$2.99/cam` 0-day hard paywall.
+- **Target Pool:** Both **Ring/smart-home reviewers** and **Synology/NAS/home-lab YouTubers** (10k–100k US subs; `$125–$175` per dedicated spotlight or 60–90s live integration).
 - **Wave Plan:**
-  - **Wave 1 (3 creators, ~$500):** Live **Mar 1–5, 2027** (cuts submitted to Ring PR by **Feb 9–11, 2027**).
-  - **Wave 2 (2 creators, ~$350):** Live **Mar 18–25, 2027** (cuts submitted to Ring PR by **Mar 2, 2027**), scaling Wave 1's winning hook.
-- **Creator Brief Guardrails:** Ring Appstore badge in opening & closing frames, `"in the Ring Appstore"`, pinned UTM link to Ring Appstore listing, transparent per-camera pricing disclosure, FTC `#ad`/`#sponsored`, no competitor cameras in the same visual asset, and explicit **"starts saving new clips from today"** + **TAKE/E2EE note**.
+  - **Wave 1 (3 creators, ~`$500`):** Live **Mar 1–5, 2027** (cuts submitted to Ring PR by **Feb 9–11, 2027**).
+  - **Wave 2 (2 creators, ~`$350`):** Live **Mar 18–25, 2027** (cuts submitted to Ring PR by **Mar 2, 2027**), scaling Wave 1's winning hook.
+- **Creator Brief Guardrails:** Ring Appstore badge in opening & closing frames, `"in the Ring Appstore"`, pinned UTM link to Ring Appstore listing, transparent `$2.99/camera/month` disclosure, FTC `#ad`/`#sponsored`, no competitor cameras in the same visual asset, and explicit **"starts saving new clips from today"** + **TAKE/E2EE note**.
 
 #### Channel 2: Landlord, STR (Airbnb/VRBO) & Multi-Cam SMB Outreach ($350)
-- **Why Highest MRR/Household:** A landlord with **6 Ring cameras** produces **$23.94/mo counted MRR at `$3.99/dev`** (or **$17.94/mo at `$2.99/dev`**) — right at the **$25/account contest cap** — and treats backup + incident documentation as a minor insurance expense.
-- **Tactics:** $250 for 2–3 classified/newsletter sponsor placements in US short-term rental host digests, landlord newsletters, and local REI bulletins; $100 for outreach support + organic LinkedIn (`marketing-guidelines.md` explicitly supports LinkedIn) & BiggerPockets posts.
+- **Why Highest MRR/Household:** A landlord with **6 Ring cameras** produces **`$17.94/mo`** counted MRR and an **8-camera property** produces **`$23.92/mo`** (just under the **`$25/account` contest cap**) — treating automatic MP4 backup + incident documentation as a minor insurance expense.
+- **Tactics:** `$250` for 2–3 classified/newsletter sponsor placements in US short-term rental host digests, landlord newsletters, and local REI bulletins; `$100` for outreach support + organic LinkedIn (`marketing-guidelines.md` explicitly supports LinkedIn) & BiggerPockets posts.
 
 #### Channel 3: Organic Reddit, NAS & Self-Hosted Communities ($0 Organic + $100 Optional Test)
-- **Navigating `r/Ring` Per-Camera Skepticism:** In PR #3 research, a rival's `$2.99/cam` backup-only post drew pushback because it offered only cloud-copying with no local ownership or incident tools. Our post-approval launch posts in `r/Ring`, `r/synology`, `r/unRAID`, `r/selfhosted`, `r/homelab`, `r/homeautomation`, `r/Landlord`, and `r/AirBnB_Hosts` must lead transparently with:
+- **Navigating `r/Ring` `$2.99/cam` Skepticism:** In `r/Ring` research, a rival's `$2.99/cam` cloud-only backup post drew pushback because it offered no local ownership or incident tools, and `$1.99` Drive-only alternatives now exist in Pubstoop. Our post-approval launch posts in `r/Ring`, `r/synology`, `r/unRAID`, `r/selfhosted`, `r/homelab`, `r/homeautomation`, `r/Landlord`, and `r/AirBnB_Hosts` must lead transparently with:
   1. **Plain MP4s saved automatically to your own Windows PC or NAS (no router/port-forwarding) + Google Drive** — files stay yours even if you cancel,
   2. **Zero video library on Everkeep servers + built-in searchable archive, honest gap logs, and 1-click incident folders**, and
-  3. **Upfront Ring API honesty** (forward-only from today, TAKE/E2EE note, standard Ring overlay, per-camera Ring Appstore billing).
-- **Execution:** Age clean brand/founder account (`u/EverkeepApp` or Founder's real account) with non-promotional helpful posts (zero Ring app mention before approval). Optional $100 Reddit Ads micro-test on `r/Ring` + `r/synology` ONLY if CPC < $0.60 and CPPD < $9.
+  3. **Upfront Ring API honesty** (`$2.99/camera/month` via Ring Appstore, forward-only from today, TAKE/E2EE note, standard Ring overlay).
+- **Execution:** Age clean brand/founder account (`u/EverkeepApp` or Founder's real account) with non-promotional helpful posts (zero Ring app mention before approval). Optional `$100` Reddit Ads micro-test on `r/Ring` + `r/synology` ONLY if CPC < `$0.60` and CPPD < `$9.00`.
 
 #### Channel 4: Google Search Ads — Forward-Looking Own-Storage Backup ($750)
 - **Campaign Structure (US Only, Exact & Phrase Match, Manual CPC Cap `$1.25–$2.00`):**
@@ -112,20 +116,18 @@ flowchart LR
   - **Retroactive recovery traps (prevent Day-0 refunds):** `recover`, `restore`, `deleted`, `lost`, `old videos`, `past`, `expired`, `history`, `download all`, `bulk download`, `lapsed`.
   - **Non-paid / trial / hardware shoppers (protect 2+ month paid tenure):** `free`, `without subscription`, `no subscription`, `no plan`, `cancel ring`, `bypass`, `hack`, `cheap`, `discount`, `coupon`, `setup`, `install`, `wiring`, `battery`, `chime`, `review`, `vs wyze`, `vs arlo`, `vs blink`, `vs eufy`, `login`, `app down`.
 - **Ad Copy Rules (`dev_portal/marketing-guidelines.md`):**
-  - Approved: `"Compatible with Ring Cameras"`, `"Available in the Ring Appstore"`, `"New to the Ring Appstore"`, `"Own Your Ring Footage"`, `"Plain MP4s to Your PC, NAS & Drive"`.
+  - Approved: `"Compatible with Ring Cameras"`, `"Available in the Ring Appstore"`, `"New to the Ring Appstore"`, `"Own Your Ring Footage"`, `"Plain MP4s to Your PC, NAS & Drive"`, `"$2.99/Camera/Month"`.
   - Prohibited: `"Powered with Ring"`, `"Built with Ring"`, `"Official"`, `"Best"`, `"First"`, `"Only"`, `"Guaranteed"`, `"Never lose a clip"`, `"Tamper-proof"`, `"Court-ready"`, `"Unaltered"`, `"24/7"`, `"Recover old clips"`, `"Flat rate"`, or naming/disparaging competitors.
 
 #### Channel 5: Warm Retargeting — Meta & YouTube ($200)
-- Activates once `everkeep.app` accumulates ≥500 consented visitors. Retargets LP visitors who used the per-camera calculator or sample folder preview without completing checkout.
+- Activates once `everkeep.app` accumulates ≥500 consented visitors. Retargets LP visitors who used the `$2.99/cam` calculator or sample folder preview without completing checkout.
 - **Privacy Firewall (`Content Policy §4.1.2`):** Marketing website pixel only with user consent; zero Ring API/device data ever sent to ad networks.
 
 ---
 
-### 2.4 Modeled Unit Economics & May 1 MRR Scenarios (`$2.99` vs. `$3.99/device/month`)
+### 2.4 Modeled Unit Economics & May 1 MRR Scenarios (Locked `$2.99/Camera/Month`)
 
-*All figures below are **modeled planning targets** assuming **$2,500** deployable acquisition cash, **Native Ring Billing** (`10%` Ring fee, 0-day hard paywall, **$25/account Contest MRR cap**), and **85% net retention** through May 1 + May 15 clawback.*
-
-#### Scenario Table A: At `$2.99/device/month` *(Contest Cap = 8 cameras / $23.92; Net 90% = $2.69/dev)*
+*All figures below are **modeled planning targets** assuming **`$2,500`** deployable acquisition cash, locked **`$2.99/camera/month`** Native Ring Billing (`10%` Ring fee → **`$2.69/dev` net**, 0-day hard paywall, **`$25/account` Contest MRR cap** = 8 cameras at `$23.92/mo`), and **85% net retention** through May 1 + May 15 clawback.*
 
 | Scenario | Blended Paid CPPD | Paid Devices (Paid Channels) | Organic / Waitlist / Expansion Devices | Surviving Active Devices (85% Net) | Surviving Unique Accounts (Est. @ 3.2–3.8 Cams) | 100-Acct Gate | Est. May 1 Counted Gross MRR |
 |---|---:|---:|---:|---:|---:|---|---:|
@@ -133,15 +135,7 @@ flowchart LR
 | **Base Target** | $6.00 | 417 | 220 | **541** | **155** *(3.5 avg cams)* | **Strong Pass (+55)** | **$1,618** |
 | **Stretch (Multi-Cam Hit)** | $4.25 | 588 | 380 | **823** | **217** *(3.8 avg cams)* | **Prize Contender** | **$2,461** |
 
-#### Scenario Table B: At `$3.99/device/month` *(Contest Cap = 6 cameras / $23.94; Net 90% = $3.59/dev)*
-
-| Scenario | Blended Paid CPPD | Paid Devices (Paid Channels) | Organic / Waitlist / Expansion Devices | Surviving Active Devices (85% Net) | Surviving Unique Accounts (Est. @ 3.0–3.6 Cams) | 100-Acct Gate | Est. May 1 Counted Gross MRR |
-|---|---:|---:|---:|---:|---:|---|---:|
-| **Conservative** | $10.50 | 238 | 95 | **283** | **94** *(risk below 100!)* | **Watch Gate!** | **$1,129** |
-| **Base Target** | $7.50 | 333 | 190 | **445** | **135** *(3.3 avg cams)* | **Pass (+35)** | **$1,776** |
-| **Stretch (Multi-Cam Hit)** | $5.25 | 476 | 320 | **677** | **188** *(3.6 avg cams)* | **Prize Contender** | **$2,701** |
-
-> **Pricing & Pacing Insight for Chief of Staff:** At `$3.99/device/month`, per-device revenue is **33% higher** than `$2.99`, and a 6-camera household hits `$23.94/mo` (almost the full `$25` contest cap!). However, the Conservative case shows why **unique paying accounts (≥100 surviving)** must be tracked alongside CPPD every day: if `$3.99/dev` is locked, we must ensure total gross signups cross **130–140+ accounts** (not just high-cam landlords) so the 100-account qualifying gate is never at risk.
+> **Why `$2.99/Camera/Month` Is Ideal for the Sprint:** Unlike `$3.99` (where the conservative scenario risked dropping below the 100-account gate and Pubstoop shows revenue per 1k clicks falling 45% to `$99.68`), `$2.99/camera/month` hits the empirical Pubstoop sweet spot (`$182.18` rev/1k clicks), keeps conservative unique accounts safely above 100, and still allows up to **8 cameras per household (`$23.92/mo`)** under the `$25/account` Contest cap.
 
 ---
 
@@ -162,12 +156,13 @@ Growth Lead enforces these hard Ring rules directly on every page, ad, email, an
 ### 3.2 What We Stage Privately Now vs. Launch After Ring Written Confirmation
 
 - **Staged Privately Now (Zero Public Promotion, Zero Schedule §4 Risk):**
-  - Build `everkeep.app` landing page, **Sample Plain-MP4 Folder + Incident Packet preview**, interactive **Per-Camera Price Calculator + Footage & TAKE Readiness Quiz** (capturing camera count, storage preference PC/NAS/Drive, 2+ month paid tenure, and TAKE encryption status), and 4 problem-led educational guides on staging/private repo.
+  - Build `everkeep.app` landing page, **Sample Plain-MP4 Folder + Incident Packet preview**, interactive **`$2.99/Camera` Price Calculator + Footage & TAKE Readiness Quiz** (capturing camera count, storage preference PC/NAS/Drive, 2+ month paid tenure, and TAKE encryption status), and 4 problem-led educational guides on staging/private repo.
   - Compile US YouTube smart-home & NAS creator shortlist (30+ targets) and draft PR-compliant creator briefs + ad copy + negative keyword lists.
-  - Age clean Reddit account (`u/EverkeepApp` or Founder's account) via genuine non-promotional community participation (zero mention of Everkeep or any Ring app).
-- **Trigger 1 — If Ring Confirms Waitlist Permitted in Writing:** Publish the neutral, problem-led `everkeep.app` waitlist + educational SEO guides immediately (still zero Ring Appstore badges or unapproved Ring app claims until certified) and capture segmented leads (2–6+ cam non-TAKE owners first). *(Live waitlist ads remain off unless Ring explicitly approves and Chief of Staff clears spend.)*
-- **Trigger 2 — If Ring Declines Pre-Approval Waitlist (or Does Not Confirm Before Certification):** Keep the waitlist unpublished until certification approval, then flip `everkeep.app` straight to live launch mode on March 1 with 100% of the $2,500 acquisition budget preserved for direct Day-0 paid conversions.
-- **Beta Rollout (Up to 10 Real Users, `dev_portal/publish.md`):** Immediately upon certification approval, enroll up to **10 qualified multi-camera US Ring owners** via Ring's Beta Enrollment URL to test real Native Ring Billing checkout, `subscription_activated` webhooks, plain MP4 saving to Drive & PC/NAS, and gather authentic launch quotes (zero reimbursement schemes or fake accounts).
+  - Monitor weekly competitor price, link-rate, and new-listing changes in [Pubstoop](https://pubstoop.com/changelog/index.md).
+  - Age clean brand/founder Reddit account (`u/EverkeepApp` or Founder's real account) via genuine non-promotional community participation (zero mention of Everkeep or any Ring app).
+- **Trigger 1 — If Ring Confirms Waitlist Permitted in Writing:** Publish the neutral, problem-led `everkeep.app` waitlist + educational SEO guides immediately (still zero Ring Appstore badges or unapproved Ring app claims until certified) and capture segmented leads (2–8+ cam non-TAKE owners first). *(Live waitlist ads remain off unless Ring explicitly approves and Chief of Staff clears spend.)*
+- **Trigger 2 — If Ring Declines Pre-Approval Waitlist (or Does Not Confirm Before Certification):** Keep the waitlist unpublished until certification approval, then flip `everkeep.app` straight to live launch mode on March 1 with 100% of the `$2,500` acquisition budget preserved for direct Day-0 paid conversions.
+- **Beta Rollout (Up to 10 Real Users, `dev_portal/publish.md`):** Immediately upon certification approval, enroll up to **10 qualified multi-camera US Ring owners** via Ring's Beta Enrollment URL to test real `$2.99/cam` Native Ring Billing checkout, `subscription_activated` webhooks, plain MP4 saving to Drive & PC/NAS, and gather authentic launch quotes (zero reimbursement schemes or fake accounts).
 
 ### 3.3 Hard External Competition Deadlines (Zero Artificial Internal Dates)
 
@@ -181,7 +176,7 @@ All internal work executes **ASAP** in dependency order. Track ONLY hard externa
 | **Ring PR Cutoff (Wave 2 Creator Videos)** | **Tue, Mar 2, 2027** | Submit Wave 2 YouTube creator cuts for Mar 18–23 release. |
 | **Official Public Launch (US Nationwide)** | **Mon, Mar 1, 2027** | Flip `everkeep.app` live with official Ring Appstore badge/UTMs; fire waitlist blast (if active), organic Reddit/NAS launch, Google Search, and Wave 1 creators. |
 | **Cold Paid Acquisition Cutoff** | **Sun, Apr 25, 2027** | Pause cold paid ads to eliminate late buyer's remorse before the clawback window. |
-| **Challenge MRR Snapshot** | **Sat, May 1, 2027 (11:59:59 PM ET)** | Final audit-proof active paid accounts (≥100) and counted MRR (capped at $25/account). |
+| **Challenge MRR Snapshot** | **Sat, May 1, 2027 (11:59:59 PM ET)** | Final audit-proof active paid accounts (≥100) and counted MRR (capped at `$25/account`). |
 | **Post-Snapshot Clawback Window** | **Sun, May 2 – Sat, May 15, 2027** | Release freeze on non-critical changes; white-glove support & pre-renewal ownership digests to defend every paid device. |
 
 ---
@@ -190,14 +185,14 @@ All internal work executes **ASAP** in dependency order. Track ONLY hard externa
 
 1. **Above-the-Fold Hero ("Own Your Ring Footage"):**
    - Headline: **"Own Your Ring Footage Forever — Plain MP4s Saved to Your PC, NAS & Google Drive."**
-   - Subhead: *"Automatically back up every new Ring clip to storage you control. Files stay yours even if you cancel. Zero video library on our servers, plus searchable archive, honest gap logs, and 1-click incident folders."*
+   - Subhead: *"Automatically back up every new Ring clip to storage you control for `$2.99`/camera/month. Files stay yours even if you cancel. Zero video library on our servers, plus searchable archive, honest gap logs, and 1-click incident folders."*
    - Visual Proof: Browseable sample dated MP4 folder (`2027-03-14 / Front-Door_14-15.mp4`) + 1-click downloadable sample Incident Packet ZIP.
-2. **Transparent Per-Camera Calculator + Multi-Camera Selection Nudge:**
-   - Interactive slider synced to locked price (`$2.99`–`$3.99/cam/mo`): *"4 cameras = $X.XX/mo via Ring Appstore — sensors included free, cancel anytime in Ring My Apps."*
+2. **Transparent `$2.99/Camera` Calculator + Multi-Camera Selection Nudge:**
+   - Interactive slider locked to **`$2.99/camera/month`**: *"4 cameras = `$11.96/mo` via Ring Appstore — sensors included free, cancel anytime in Ring My Apps."*
    - Pre-handoff 3-step visual guide explicitly encouraging multi-cam coverage: *"Step 2: Select all key cameras (Front Door, Driveway, Backyard, Garage) inside the Ring Appstore so no clip or incident angle is missed."*
 3. **Honest Pre-Checkout Compatibility Box (Kills Day-0 Refunds):**
-   - *"Starts backing up new motion & doorbell clips from today. Requires an active paid Ring plan and standard Ring cloud storage (cameras with TAKE / End-to-End Encryption are not yet supported by Ring Appstore apps). Audio is off by default; clips include Ring's standard overlay."*
-4. **Correct Ring Handoff:** Never place a `"Connect Ring"` button on `everkeep.app`. Every CTA uses the official **Ring Appstore badge** + UTM parameters linking directly to our Ring Appstore listing → Native Ring Billing checkout & device selection → passwordless account link → mobile Google Drive setup (2 taps) + PC/NAS local folder setup.
+   - *"Starts backing up new motion & doorbell clips from today. Requires an active paid Ring plan and standard Ring cloud storage (cameras with TAKE / End-to-End Encryption are not yet supported by Ring Appstore apps). Areas hidden by your Ring privacy zones remain hidden in saved clips. Audio is off by default; clips include Ring's standard overlay."*
+4. **Correct Ring Handoff:** Never place a `"Connect Ring"` button on `everkeep.app`. Every CTA uses the official **Ring Appstore badge** + UTM parameters linking directly to our Ring Appstore listing → Native Ring Billing (`$2.99/camera/month`) checkout & device selection → passwordless account link → mobile Google Drive setup (2 taps) + PC/NAS local folder setup.
 
 ---
 
@@ -207,11 +202,11 @@ All internal work executes **ASAP** in dependency order. Track ONLY hard externa
 
 | Sprint Phase | Dates (2027) | Budget Deployed | Execution Focus | Target Gate |
 |---|---|---:|---|---|
-| **Phase 1: Launch Shockwave** | **Mon Mar 1 – Sun Mar 14** (Weeks 1–2) | ~$725 ($500 Wave 1 Creators + $225 Search) | Full US Rollout live. Fire waitlist blast (if active, 2–6+ cam non-TAKE owners first). Launch candid organic posts in `r/Ring`, `r/synology`, `r/selfhosted`, `r/homeautomation`, `r/Landlord`. Wave 1 creators publish Mar 1–5. Launch Google Search ($16/day). Daily real-time `subscription_activated` webhook + UTM audit. | LP→Store CTR ≥15%; Link completion ≥85%; track both CPPD and unique accounts daily. |
-| **Phase 2: Channel Pruning & Multi-Cam Blitz** | **Mon Mar 15 – Sun Mar 28** (Weeks 3–4) | ~$750 ($350 Wave 2 Creators + $200 Search + $200 Landlord/STR) | **Mar 18 Kill-Switch:** Cut any keyword/ad group with CPPD > $9 (`$2.99`) or > $12 (`$3.99`). Wave 2 creators go live (Mar 18–23). Landlord/STR newsletters & BiggerPockets/LinkedIn blitz targeting 3–6+ cam accounts. Turn on warm retargeting once LP ≥500 consented visitors. Monitor Mar 1 cohort renewals (Mar 25–31). | Month-1 retention ≥85%; avg ≥3.2 cameras/account; pace cleanly past 80 unique accounts. |
-| **Phase 3: Peak Scale, Expansion & Reserve** | **Mon Mar 29 – Sun Apr 11** (Weeks 5–6) | ~$725 ($225 Search + $150 Landlord/STR + $100 Retargeting + $250 Reserve) | Deploy **$250 Dynamic Scaling Reserve** into the #1–#2 lowest-CPPD channels. Trigger in-app **"Protect All Your Cameras"** expansion nudge to 1–2 cam users who have uncovered Ring cameras (zero-CAC expansion MRR!). Publish follow-up organic proof post. | Pass **125+ unique paid accounts**; lift avg cameras/account toward 3.5+. |
-| **Phase 4: High-Intent Finish & Cutoff** | **Mon Apr 12 – Sun Apr 25** (Weeks 7–8) | ~$300 ($100 Search + $100 Retargeting + $100 Reddit/Re-engagement) | Final high-intent Search + warm retargeting + waitlist non-converter follow-up (never mention the contest or May 1 deadline). **Sun Apr 25: Pause all cold paid spend** so late impulse buyers don't trigger May 2–15 clawbacks. | **140+ unique paid accounts** cleanly activated & saving real MP4s before snapshot. |
-| **Phase 5: Snapshot & Clawback Lockdown** | **Mon Apr 26 – Sat May 15+** | **$0 Paid Ads** | Release freeze on non-critical changes. 4-hour support response SLA. Proactive sync-health checks and Day-25 pre-renewal ownership digests for every April subscriber. Reconcile final May 1 + May 15 numbers against Ring Weekly PDF Reports & Subscriptions API. | **≥90% retention** through May 15; **<2% refund/clawback rate**; 100% audit-proof ledger. |
+| **Phase 1: Launch Shockwave** | **Mon Mar 1 – Sun Mar 14** (Weeks 1–2) | ~`$725` (`$500` Wave 1 Creators + `$225` Search) | Full US Rollout live. Fire waitlist blast (if active, 2–8+ cam non-TAKE owners first). Launch candid organic posts in `r/Ring`, `r/synology`, `r/selfhosted`, `r/homeautomation`, `r/Landlord`. Wave 1 creators publish Mar 1–5. Launch Google Search (`$16/day`). Daily real-time `subscription_activated` webhook + UTM audit. | LP→Store CTR ≥15%; Link completion ≥85%; track both CPPD and unique accounts daily. |
+| **Phase 2: Channel Pruning & Multi-Cam Blitz** | **Mon Mar 15 – Sun Mar 28** (Weeks 3–4) | ~`$750` (`$350` Wave 2 Creators + `$200` Search + `$200` Landlord/STR) | **Mar 18 Kill-Switch:** Cut any keyword/ad group with **CPPD > `$9.00`**. Wave 2 creators go live (Mar 18–23). Landlord/STR newsletters & BiggerPockets/LinkedIn blitz targeting 4–8 cam accounts. Turn on warm retargeting once LP ≥500 consented visitors. Monitor Mar 1 cohort renewals (Mar 25–31). | Month-1 retention ≥85%; avg ≥3.2 cameras/account; pace cleanly past 80 unique accounts. |
+| **Phase 3: Peak Scale, Expansion & Reserve** | **Mon Mar 29 – Sun Apr 11** (Weeks 5–6) | ~`$725` (`$225` Search + `$150` Landlord/STR + `$100` Retargeting + `$250` Reserve) | Deploy **`$250` Dynamic Scaling Reserve** into the #1–#2 lowest-CPPD channels. Trigger in-app **"Protect All Your Cameras"** expansion nudge to 1–2 cam users who have uncovered Ring cameras (`$0`-CAC expansion MRR!). Publish follow-up organic proof post. | Pass **125+ unique paid accounts**; lift avg cameras/account toward 3.5+. |
+| **Phase 4: High-Intent Finish & Cutoff** | **Mon Apr 12 – Sun Apr 25** (Weeks 7–8) | ~`$300` (`$100` Search + `$100` Retargeting + `$100` Reddit/Re-engagement) | Final high-intent Search + warm retargeting + waitlist non-converter follow-up (never mention the contest or May 1 deadline). **Sun Apr 25: Pause all cold paid spend** so late impulse buyers don't trigger May 2–15 clawbacks. | **140+ unique paid accounts** cleanly activated & saving real MP4s before snapshot. |
+| **Phase 5: Snapshot & Clawback Lockdown** | **Mon Apr 26 – Sat May 15+** | **`$0` Paid Ads** | Release freeze on non-critical changes. 4-hour support response SLA. Proactive sync-health checks and Day-25 pre-renewal ownership digests for every April subscriber. Reconcile final May 1 + May 15 numbers against Ring Weekly PDF Reports & Subscriptions API. | **≥90% retention** through May 15; **<2% refund/clawback rate**; 100% audit-proof ledger. |
 
 ### 5.2 Retention & Anti-Clawback Defense (Mapped to Ring's 7 Cancellation Reasons)
 
@@ -221,7 +216,7 @@ All internal work executes **ASAP** in dependency order. Track ONLY hard externa
 | **Accuracy** (*not accurate enough*) | Verified plain MP4s with file fingerprints; honest gap logs (*"NOT SAVED: camera offline"*); human-readable Ring camera names. |
 | **Redundancy** (*Ring already does this*) | Weekly Ownership Digest highlights what Ring does **not** do: **permanent plain MP4 copies on your own PC/NAS & Drive** that stay yours even if you cancel + searchable archive & 1-click incident folders. |
 | **Engagement** (*didn't use it enough*) | Proactive **Weekly Ownership Digest** (*"142 new Ring clips (1.1 GB) saved to your PC/Drive across 4 cameras this week"*), strictly ≤1 routine email/day with granular opt-down & 1-click CAN-SPAM unsubscribe (`ux-design-guide.md`). |
-| **Price vs. value** (*too expensive*) | Transparent upfront per-camera math before checkout + **Day-25 Pre-Renewal Receipt** (5 days before Ring renewal) showing total clips & GB preserved per camera. |
+| **Price vs. value** (*too expensive*) | Transparent upfront `$2.99/camera/month` math before checkout + **Day-25 Pre-Renewal Receipt** (5 days before Ring renewal) showing total clips & GB preserved per camera. |
 | **Setup friction** (*hard to set up*) | Passwordless Ring linking, 2-tap mobile Google Drive backup first (PC/NAS setup right after with simple installer + short code), **Day-0 "First MP4 Saved" confirmation**, and automated 2-hour rescue email if 0 clips saved. |
 | **TAKE / E2EE Surprise** | Pre-checkout TAKE warning + instant in-app **"Not being saved (encrypted)"** alert with neutral Ring link + <4h human support via `support@everkeep.app`. |
 | **Cascading Cancellation** | Exclude Ring trialists in acquisition; on `subscription_deactivated` due to Ring plan lapse, display clear friendly guidance directing user to reactivate their Ring plan (`ux-design-guide.md`). |
@@ -229,42 +224,42 @@ All internal work executes **ASAP** in dependency order. Track ONLY hard externa
 ### 5.3 Real-Time Attribution & Ring Report Reconciliation
 
 Ring Developer Portal weekly reports (`dev_portal/reports.md`) run Sunday–Saturday and publish **Thursday 10 PM PST** (5-day lag). We run a dual-layer tracking stack:
-1. **Real-Time Daily Layer:** Strict UTM taxonomy (`utm_source`, `utm_medium`, `utm_campaign`, `utm_content`), privacy-first LP funnel analytics, live `subscription_activated` / `subscription_deactivated` webhook logging + daily `GET /v1/accounts/me/subscriptions` snapshots tracking **Unique Paid Accounts**, **Total Paid Devices**, **Cost per Paid Device (CPPD)**, and **Contest-Counted MRR (`min(devices × locked_price, $25.00)`)**, plus an optional 1-click onboarding attribution prompt (*"How did you find Everkeep?"*).
+1. **Real-Time Daily Layer:** Strict UTM taxonomy (`utm_source`, `utm_medium`, `utm_campaign`, `utm_content`), privacy-first LP funnel analytics, live `subscription_activated` / `subscription_deactivated` webhook logging + daily `GET /v1/accounts/me/subscriptions` snapshots tracking **Unique Paid Accounts**, **Total Paid Devices**, **Cost per Paid Device (CPPD)**, and **Contest-Counted MRR (`min(devices × $2.99, $25.00)`)**, plus an optional 1-click onboarding attribution prompt (*"How did you find Everkeep?"*).
 2. **Official Audit Layer:** Archive `ring-appstore-report-week-of-<yyyy-mm-dd>.pdf` (all 19 metrics + 7 cancellation reasons) every Friday morning and reconcile against our webhook ledger. Retain complete marketing invoices, creator contracts, and Ring PR approval emails (zero fake accounts, bots, paid installs, giveaways, or reimbursement schemes).
 
 ---
 
-## 6. Setup Requests Routed via Chief of Staff (ASAP vs. Pre-Launch vs. Launch)
+## 6. Setup Requests Routed via Chief of Staff (Exact URLs & Outputs Needed Back)
 
-*All Founder setup items route exclusively through **Chief of Staff** (`agent-6fd6c73e-8281-4a1b-a43f-c82220e42d5e`), sequenced by dependency with zero artificial internal dates.*
+*All Founder setup tasks route exclusively through **Chief of Staff** (`agent-6fd6c73e-8281-4a1b-a43f-c82220e42d5e`), sequenced by dependency with zero artificial internal dates. **Never paste passwords, API keys, or secrets in chat or GitHub** — store secrets in a password manager and pass API keys only via OpenBot's secure key flow when requested.*
 
 ### Phase A: Needed ASAP (Unblocks Staging, Ring Clarifications & Native Billing Readiness)
 
-| # | Item | Specific Tool / Account | Why Needed ASAP | Est. Cost | Key Note |
-|---:|---|---|---|---:|---|
-| **1** | **Send Ring Written Clarification Questions** | Ring Developer Support (companion PC/NAS app, TAKE ETA, reviewer paywall access, AND **whether a pre-approval waitlist page is permitted under Schedule §4**) | Clears PC/NAS ad claims and waitlist gate early (no external-billing approval needed under Native Ring Billing!). | $0 | Escalate at Ring office hours **Jan 8 & Jan 13** if unanswered. |
-| **2** | **Primary Domain & DNS** | Cloudflare Registrar (neutral name, e.g., `everkeep.app`) | Shared with Core Eng (PR #2) for site, Ring OAuth URLs, privacy/deletion pages, and email DNS (SPF/DKIM/DMARC). | ~$12–$20/yr | Zero `"Ring"` or `"Amazon"` in domain (`Program Requirements §3`). |
-| **3** | **Branded Email Inboxes** | Google Workspace / Cloudflare Routing (`support@`, `privacy@`, `abuse@`, `partners@`) | Ring Appstore support contact, Ring PR submissions, and YouTube creator outreach. | $0–$7/mo | Configure SPF/DKIM/DMARC before sending any emails. |
-| **4** | **Ring Native Billing Setup** | Amazon Developer Console (**"Ring bills customers"** + US Entity/Individual W-9 + **Stripe Connect**) | Paid apps cannot be approved or published until tax interview + Stripe Connect + single monthly plan are complete (`dev_portal/billing.md`). | $0 (10% Ring fee on sales) | **Do NOT click Submit on the plan price until final per-device price (`$2.99`–`$3.99`) is locked** — cannot edit after Submit (45+ days to change). |
-| **5** | **Landing Page Hosting** | Cloudflare Pages or Vercel | Stages `everkeep.app`, Sample MP4/Incident Packet preview, Per-Camera Calculator, and Readiness Quiz (kept off public waitlist ads until Ring confirms Schedule §4). | $0 (Free tier) | Fast edge HTTPS; zero server ops. |
-| **6** | **Privacy-First Web Analytics** | PostHog (Free tier) or Plausible | Tracks LP funnel and UTM clicks without Ring API data leakage. | $0–$9/mo | Strictly isolated from Ring API data (`Content Policy §4.1.2`). |
-| **7** | **Email ESP** | Resend (Free/Pro), Loops/Brevo, or AWS SES (coordinated with Core Eng) | Waitlist (once cleared) + Day-0 / Weekly / Day-25 ownership digests with 1-click CAN-SPAM opt-out & opt-down preferences. | $0–$20/mo | Enforce ≤1 routine email/day (`ux-design-guide.md`). |
-| **8** | **Brand Reddit Account** | Reddit (`u/EverkeepApp` or Founder's account) | Build authentic non-promotional karma in `r/Ring`, `r/synology`, `r/selfhosted`, `r/homeautomation` ASAP before March 1. | $0 | Zero Ring app promotion before Ring approval. |
+| # | Item | Exact Clickable Setup URL | Est. Cost | Exact Fields / Outputs Needed Back (via Chief of Staff) |
+|---:|---|---|---:|---|
+| **1** | **Send Ring Written Clarification Questions** | [Amazon Developer Support — New Case](https://developer.amazon.com/support/cases/new) | `$0` | 1. Case ID.<br>2. Full written Ring reply confirming: (a) companion PC/NAS downloader permission, (b) TAKE ETA, (c) hard-paywall reviewer access, and (d) whether a pre-approval waitlist page is permitted under Schedule §4. *(Escalate at Jan 8 / Jan 13 office hours if unanswered.)* |
+| **2** | **Primary Domain & DNS** *(neutral name; zero `"Ring"`/`"Amazon"`)* | [Cloudflare Dashboard — Registrar](https://dash.cloudflare.com/) | ~`$12–$20/yr` | 1. Registered root domain (e.g., `everkeep.app`).<br>2. Cloudflare Zone ID + confirmation that Core Eng/Growth DNS records (TLS, SPF, DKIM, DMARC) can be added. |
+| **3** | **Branded Email Inboxes** | [Google Workspace](https://workspace.google.com/) or [Cloudflare Email Routing](https://dash.cloudflare.com/) | `$0–$7/mo` | 1. Confirmation that `support@`, `privacy@`, `abuse@`, and `partners@` receive mail.<br>2. Confirmation that SPF, DKIM, and DMARC pass on the chosen domain. |
+| **4** | **Ring Native Billing Setup (`$2.99/cam/mo` LOCKED)** | [Ring Developer Console — Apps](https://developer.amazon.com/ring/console/apps) | `$0` (`10%` Ring fee on sales) | 1. Confirmation of `"Ring bills customers"` selected, US Entity/Individual W-9 tax interview approved, and Stripe Connect payout onboarding complete.<br>2. Confirmation of **single monthly plan at `$2.99/device/month`, 0-day trial** *(verify exact price before clicking Submit — cannot edit for 45+ days)*. |
+| **5** | **Landing Page Hosting** | [Cloudflare Pages](https://dash.cloudflare.com/) or [Vercel New Project](https://vercel.com/new) | `$0` (Free tier) | 1. Chosen platform (Cloudflare Pages or Vercel) and staging preview URL.<br>2. Confirmation that GitHub repo `gothicscientist/everkeep` deploy hook/access is connected (kept non-public / no waitlist ads until Ring confirms Schedule §4). |
+| **6** | **Privacy-First Web Analytics** *(strictly zero Ring API data)* | [PostHog Signup (US Cloud)](https://us.posthog.com/signup) or [Plausible Register](https://plausible.io/register) | `$0–$9/mo` | 1. Chosen tool (`PostHog` or `Plausible`) and project/site domain.<br>2. Public client tracking snippet / Project API Key (write-only frontend key) + invite/view access confirmation. |
+| **7** | **Transactional & Digest Email ESP** *(coordinated with Core Eng)* | [Resend Signup](https://resend.com/signup) or [AWS SES Console](https://console.aws.amazon.com/ses/) | `$0–$20/mo` | 1. Chosen ESP (`Resend` or `AWS SES`) and verified sending domain/sender address.<br>2. Confirmation of production sending status (out of sandbox) + API key stored in OpenBot secure key box when needed. |
+| **8** | **Brand / Founder Reddit Account** | [Reddit Registration](https://www.reddit.com/register/) | `$0` | 1. Exact Reddit username (e.g., `u/EverkeepApp` or Founder's existing handle) and confirmation it is active for non-promotional community participation *(zero Ring app mention pre-approval)*. |
 
 ### Phase B: Needed Pre-Launch (Prior to Feb 9–11 PR Cutoff & Mar 1 Launch)
 
-| # | Item | Specific Tool / Account | Why Needed Pre-Launch | Est. Cost | Hard External Dependency |
-|---:|---|---|---|---:|---|
-| **9** | **Ring PR Approval Thread** | Email to primary Ring contact + `rbks-pr-team@amazon.com` | Mandatory **10–12 business day** approval for hero/setup video and Wave 1 YouTube creator videos. | $0 | Submit no later than **Feb 9–11, 2027** for Mar 1 launch. |
-| **10** | **Official Ring Creative Kit** | Ring Developer Portal (`RingAppstore_Badge_US_EN.zip`) + `ring.com/press` renders | Required for compliant LP badge, video frames, and creator kits. | $0 | Needed before video editing / Feb 9–11 submission. |
-| **11** | **Google Ads Account** | Google Ads (US billing + Advertiser Verification) | Verification takes 3–7 business days; pre-stage campaigns **PAUSED** for instant Mar 1 switch-on. | $0 setup ($750 spend) | Keep ALL campaigns paused until approval + Mar 1 (zero live pre-approval waitlist ads). |
-| **12** | **Meta Business Manager** | Meta Business Suite (warm LP retargeting only) | Account verification + LP pixel QA on `everkeep.app` only. | $0 setup ($200 spend) | Marketing site pixel only; zero Ring API data. |
-| **13** | **Creator Payout Method** | 1-page creator brief/agreement + PayPal/ACH/Stripe | Auditable invoices for Wave 1 & Wave 2 micro-creators. | Within $850 creator budget | Contract requires Ring PR approval + FTC disclosure. |
+| # | Item | Exact Clickable Setup URL | Est. Cost | Exact Fields / Outputs Needed Back (via Chief of Staff) |
+|---:|---|---|---:|---|
+| **9** | **Ring PR Approval Thread** *(mandatory 10–12 business day lead time)* | [Email `rbks-pr-team@amazon.com`](mailto:rbks-pr-team@amazon.com) (+ primary Ring contact) | `$0` | 1. Submission date (no later than **Feb 9–11, 2027** for Mar 1 launch; **Mar 2** for Wave 2).<br>2. Written Ring PR approval email/confirmation for hero walkthrough video, Wave 1/2 creator cuts, and any press release. |
+| **10** | **Official Ring Creative Kit & Device Renders** | [Ring Appstore Badge Kit (ZIP)](https://m.media-amazon.com/images/G/01/AmazonKey/2026/RingAppstore3p/RingAppstore_Badge_US_EN.zip) & [Ring Press Kit](https://ring.com/press) | `$0` | 1. Downloaded official badge ZIP and approved camera renders placed in `C:\Users\Bharat\OpenBot\Shared\` (or repo assets path) so Growth & Product use unmodified assets only. |
+| **11** | **Google Ads Account** *(staged PAUSED until Mar 1)* | [Google Ads](https://ads.google.com/) | `$0` setup (`$750` spend) | 1. Google Ads Customer ID (`XXX-XXX-XXXX`).<br>2. Confirmation that US billing + Advertiser Verification (3–7 business days) are approved and daily budget cap/campaign status remain **PAUSED** until Mar 1. |
+| **12** | **Meta Business Manager** *(warm LP retargeting only)* | [Meta Business Suite](https://business.facebook.com/) | `$0` setup (`$200` spend) | 1. Meta Ad Account ID and Pixel / Dataset ID for `everkeep.app` only.<br>2. Confirmation of US billing + business verification *(strictly zero Ring API data)*. |
+| **13** | **Creator Payout Method & Auditable Receipts** | [PayPal Business](https://www.paypal.com/us/business) / [Stripe](https://dashboard.stripe.com/) / US Business ACH | Within `$850` creator budget | 1. Approved payout method for US creator invoices (1-page brief requiring Ring PR sign-off + FTC disclosure).<br>2. Signed invoices/receipts saved for Ring contest audit trail. |
 
 ### Phase C: Launch Activation (Mar 1, 2027)
 
-| # | Item | Action Required |
-|---:|---|---|
-| **14** | **Production Ring Appstore URL** | Pull live URL from `Publish → View in Appstore` and bind UTMs across LP, emails, ads, and creators. |
-| **15** | **Ring Weekly Reports Access** | Confirm `Reports` tab is active (`Administrator`/`Developer` role required) and archive PDFs every Friday. |
-| **16** | **Optional Reddit Ads Account** | Activate only if Week 2–3 organic traction justifies a capped $100 test. |
+| # | Item | Exact Clickable Setup URL | Exact Fields / Outputs Needed Back (via Chief of Staff) |
+|---:|---|---|---|
+| **14** | **Production Ring Appstore URL** | [Ring Developer Console — Apps (`Publish → View in Appstore`)](https://developer.amazon.com/ring/console/apps) | Exact live US Ring Appstore listing URL so Growth binds UTM links across `everkeep.app`, emails, ads, and creator pinned comments. |
+| **15** | **Ring Weekly Reports Access** | [Ring Developer Console — Apps (`Reports` tab)](https://developer.amazon.com/ring/console/apps) | Confirmation `Reports` tab is active (`Administrator`/`Developer` role) + weekly PDF (`ring-appstore-report-week-of-<yyyy-mm-dd>.pdf`) dropped every Friday for reconciliation. |
+| **16** | **Optional Reddit Ads Account** *(only if Week 2–3 organic traction warrants `$100` test)* | [Reddit Ads Manager](https://ads.reddit.com/) | Reddit Ad Account ID + confirmation of `$100` hard cap (only requested if CPC < `$0.60` test is triggered). |
