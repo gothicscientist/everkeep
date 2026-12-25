@@ -622,8 +622,8 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
             });
           }
 
-          // 8% is wide enough for a finger on a phone. The style sheet has a class for each 1%.
-          const { blocks, rows } = layoutLane(items, { min: 8, step: 1 });
+          // 11% is at least 24 px on the smallest phones. The style sheet has a class for each 1%.
+          const { blocks, rows } = layoutLane(items, { min: 11, step: 1 });
           const segs = blocks.map(({ status, left, width, row, items: held }) => {
             const { cls, word } = LANE_LOOK[status];
             const first = held[0]!;
@@ -791,12 +791,13 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     <p class="sub">For an encrypted camera or a clip from a neighbor. Stored in your Google Drive and marked Added by you.</p>
     ${
       driveReady
-        ? `<form class="stack-sm" method="post" action="/api/incidents/${encodedId}/upload" enctype="multipart/form-data">
+        ? `<form class="stack-sm" method="post" action="/api/incidents/${encodedId}/upload" enctype="multipart/form-data" data-upload>
       <label>Camera <select name="deviceId"><option value="">Other camera (type name below)</option>${cameraOptions}</select></label>
       <label>Or camera name <input name="cameraName" maxlength="${MAX_CAMERA_NAME_LEN}" placeholder="e.g. Neighbor driveway"></label>
       <div class="row"><label>Date <input type="date" name="date" required></label> <label>Time <input type="time" name="time" required></label></div>
       <label>MP4 file <input type="file" name="file" accept="video/mp4,.mp4" required data-max-bytes="${maxUploadBytes}" data-max-label="${megabytes(maxUploadBytes)}" aria-describedby="upload-limit"></label>
       <p class="sub" id="upload-limit" role="status">One MP4 file, up to ${megabytes(maxUploadBytes)}.</p>
+      <p class="sub" role="status" data-upload-status></p>
       <div><button class="btn sm" type="submit"><span>Add clip to incident</span></button></div>
     </form>`
         : `<p>Connect Google Drive first to add your own MP4 clips.</p><div><a class="btn soft" href="/ring/linked"><span>Connect Google Drive</span></a></div>`
@@ -959,26 +960,43 @@ ${deleteSection}
       return;
     }
     const { incident } = found;
-    const back = `<p><a href="/incidents/${encodeURIComponent(incident.id)}">Back to incident</a></p>`;
+    // The page's script asks for JSON and shows the problem in the form, so nothing typed is lost.
+    // Without the script, the browser gets a page.
+    const refuse = (status: number, heading: string, message: string) => {
+      if (req.accepts(['html', 'json']) === 'json') {
+        res.status(status).json({ problem: message });
+        return;
+      }
+      send(
+        res,
+        status,
+        heading,
+        `<p>${escapeHtml(message)}</p><p><a href="/incidents/${encodeURIComponent(incident.id)}">Back to incident</a></p>`,
+      );
+    };
 
     let parsed: ParsedUpload;
     try {
       parsed = await parseMultipart(req, maxUploadBytes);
     } catch (error) {
       if (error instanceof UploadError) {
-        send(res, error.status, error.heading, `<p>${escapeHtml(error.message)}</p>${back}`);
+        refuse(error.status, error.heading, error.message);
         return;
       }
       throw error;
     }
 
     if (!parsed.file || parsed.file.data.length === 0) {
-      send(res, 400, 'Upload failed', `<p>Use an MP4 file.</p>${back}`);
+      refuse(400, 'Upload failed', 'Use an MP4 file.');
       return;
     }
     const info = inspectMp4(parsed.file.data);
     if (!info) {
-      send(res, 400, 'Not an MP4 file', `<p>Use an MP4 file.</p>${back}`);
+      refuse(
+        400,
+        'Upload failed',
+        'We could not read this file as a video. It may be damaged. Use an MP4 file.',
+      );
       return;
     }
 
@@ -988,7 +1006,7 @@ ${deleteSection}
     const ranges =
       date && time ? timeRanges({ from: date, fromTime: time, to: date, toTime: time }, timeZone) : undefined;
     if (!ranges || ranges.length === 0) {
-      send(res, 400, 'Check the date and time', `<p>Enter a valid date and time for this clip.</p>${back}`);
+      refuse(400, 'Check the date and time', 'Enter a valid date and time for this clip.');
       return;
     }
     const eventTime = ranges[0]!.from;
@@ -997,23 +1015,18 @@ ${deleteSection}
     const pickedId = (parsed.fields.deviceId ?? '').trim();
     const picked = pickedId ? cameras.find((c) => c.deviceId === pickedId) : undefined;
     if (pickedId && !picked) {
-      send(res, 400, 'Camera not found', `<p>Pick one of your cameras or enter a camera name.</p>${back}`);
+      refuse(400, 'Camera not found', 'Pick one of your cameras or enter a camera name.');
       return;
     }
     const typedName = cleanCameraName(parsed.fields.cameraName);
     const cameraName = picked?.name ?? typedName;
     if (!cameraName) {
-      send(res, 400, 'Camera name needed', `<p>Pick a camera or enter a camera name.</p>${back}`);
+      refuse(400, 'Camera name needed', 'Pick a camera or enter a camera name.');
       return;
     }
 
     if (!drive || !(await drive.ready(incident.accountId))) {
-      send(
-        res,
-        400,
-        'Google Drive not connected',
-        `<p>Connect Google Drive before adding a clip.</p>${back}`,
-      );
+      refuse(400, 'Google Drive not connected', 'Connect Google Drive before adding a clip.');
       return;
     }
 
@@ -1059,12 +1072,7 @@ ${deleteSection}
       });
     } catch (error) {
       if (error instanceof NoDestinationError) {
-        send(
-          res,
-          400,
-          'Google Drive not connected',
-          `<p>Connect Google Drive before adding a clip.</p>${back}`,
-        );
+        refuse(400, 'Google Drive not connected', 'Connect Google Drive before adding a clip.');
         return;
       }
       if (error instanceof DriveError) {
@@ -1075,7 +1083,7 @@ ${deleteSection}
         const msg = error.storageFull
           ? 'Google Drive is full. Free up space and try again.'
           : 'Google Drive could not save that file right now. Try again in a moment.';
-        send(res, 502, 'Upload failed', `<p>${msg}</p>${back}`);
+        refuse(502, 'Upload failed', msg);
         return;
       }
       throw error;
