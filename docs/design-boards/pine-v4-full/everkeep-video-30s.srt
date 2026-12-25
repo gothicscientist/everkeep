@@ -4,7 +4,7 @@ Own your footage.
 
 2
 00:00:04,000 --> 00:00:09,000
-Pick your cameras.
+Link your cameras.
 
 3
 00:00:09,000 --> 00:00:14,000
@@ -12,11 +12,11 @@ Pick a home for your clips.
 
 4
 00:00:14,000 --> 00:00:20,000
-Saves itself.
+New clips save themselves.
 
 5
 00:00:20,000 --> 00:00:25,000
-One tap. Whole case.
+One incident. One download.
 
 6
 00:00:25,000 --> 00:00:28,000
