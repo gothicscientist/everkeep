@@ -102,7 +102,7 @@ export function buildZipParts(entries: ZipEntry[]): ZipParts {
 
     const central = Buffer.alloc(46 + nameBytes.length);
     central.writeUInt32LE(0x02014b50, 0); // central file header signature
-    central.writeUInt16LE(20, 4); // version made by
+    central.writeUInt16LE((3 << 8) | 20, 4); // made by Unix, so that the rights below count
     central.writeUInt16LE(20, 6); // version needed
     central.writeUInt16LE(0x0800, 8); // UTF-8 flag
     central.writeUInt16LE(0, 10); // STORE
@@ -116,7 +116,9 @@ export function buildZipParts(entries: ZipEntry[]): ZipParts {
     central.writeUInt16LE(0, 32); // comment
     central.writeUInt16LE(0, 34); // disk number
     central.writeUInt16LE(0, 36); // internal attrs
-    central.writeUInt32LE(0, 38); // external attrs
+    // Without rights, Linux unpacks a folder that nobody but root can open.
+    const attributes = entry.name.endsWith('/') ? (0o040755 << 16) | 0x10 : 0o100644 << 16;
+    central.writeUInt32LE(attributes >>> 0, 38); // external attrs
     central.writeUInt32LE(offset, 42); // relative offset of local header
     nameBytes.copy(central, 46);
 

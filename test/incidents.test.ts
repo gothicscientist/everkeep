@@ -168,6 +168,21 @@ describe('mp4 and zip helpers', () => {
     expect(parsed.get('a.txt')?.toString('utf8')).toBe('hello world');
     expect(parsed.get('b.mp4')?.equals(makeMp4('clip-1'))).toBe(true);
   });
+
+  it('stores rights that let Linux open unpacked folders and files', () => {
+    const zip = createZip([
+      { name: 'app/', data: Buffer.alloc(0) },
+      { name: 'app/main.js', data: Buffer.from('x') },
+    ]);
+    const modes: string[] = [];
+    let at = zip.indexOf(Buffer.from([0x50, 0x4b, 1, 2]));
+    while (at >= 0) {
+      expect(zip.readUInt8(at + 5)).toBe(3); // Unix
+      modes.push((zip.readUInt32LE(at + 38) >>> 16).toString(8));
+      at = zip.indexOf(Buffer.from([0x50, 0x4b, 1, 2]), at + 4);
+    }
+    expect(modes).toEqual(['40755', '100644']);
+  });
 });
 
 describe('incidents, timeline, manual MP4 drop-in and case export', () => {
