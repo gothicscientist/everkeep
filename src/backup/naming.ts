@@ -34,6 +34,18 @@ export function localDateTime(time: number, timeZone = 'UTC'): { date: string; t
   };
 }
 
+/** Ring serves at most 15 minutes per download. */
+export const MAX_CHUNK_MS = 15 * 60_000;
+
+/** A recording as the downloads it takes. */
+export function clipRanges(start: number, end: number): { start: number; duration: number }[] {
+  const ranges = [];
+  for (let from = start; from < end; from += MAX_CHUNK_MS) {
+    ranges.push({ start: from, duration: Math.min(end - from, MAX_CHUNK_MS) });
+  }
+  return ranges;
+}
+
 export function clipPath(record: ClipRecord, timeZone: string | undefined, part: number) {
   const { date, time } = localDateTime(record.eventTime, timeZone);
   const label = [

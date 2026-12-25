@@ -110,7 +110,50 @@ export function createRingClient(options: RingClientOptions) {
     };
   }
 
+  /** Ring answers with a redirect to a short-lived download link. No audio is requested. */
+  async function openClip(
+    auth: RingAuth,
+    deviceId: string,
+    clip: ClipRequest,
+    timeoutMs = 5 * 60_000,
+  ): Promise<{ response: Response; partial: boolean }> {
+    const operation = 'media download';
+    const redirect = await options.http({
+      operation,
+      method: 'POST',
+      url: `${options.apiBaseUrl}/v1/devices/${encodeURIComponent(deviceId)}/media/video/download`,
+      ...auth,
+      json: {
+        timestamp: clip.start,
+        duration: clip.duration,
+        ...(clip.componentId && {
+          components: [{ component_id: clip.componentId }],
+        }),
+      },
+    });
+    if (redirect.status !== 303) throw new RingApiError(operation, redirect.status);
+    const location = redirect.headers.get('location');
+    if (!location?.startsWith('https://')) {
+      throw new Error('Ring media download returned an unexpected redirect');
+    }
+
+    // The link carries its own authorization: never send it our token.
+    const response = await options.http({
+      operation,
+      method: 'GET',
+      url: location,
+      hardwareId: auth.hardwareId,
+      timeoutMs,
+    });
+    if (response.status !== 200 && response.status !== 206) {
+      throw new RingApiError(operation, response.status);
+    }
+    return { response, partial: response.status === 206 };
+  }
+
   return {
+    openClip,
+
     exchangeCode(code: string, hardwareId: string): Promise<RingTokens> {
       return requestTokens('code exchange', hardwareId, {
         grant_type: 'authorization_code',
@@ -243,43 +286,9 @@ export function createRingClient(options: RingClientOptions) {
       });
     },
 
-    /** Ring answers with a redirect to a short-lived download link. No audio is requested. */
     async downloadClip(auth: RingAuth, deviceId: string, clip: ClipRequest): Promise<RingClip> {
-      const operation = 'media download';
-      const redirect = await options.http({
-        operation,
-        method: 'POST',
-        url: `${options.apiBaseUrl}/v1/devices/${encodeURIComponent(deviceId)}/media/video/download`,
-        ...auth,
-        json: {
-          timestamp: clip.start,
-          duration: clip.duration,
-          ...(clip.componentId && {
-            components: [{ component_id: clip.componentId }],
-          }),
-        },
-      });
-      if (redirect.status !== 303) throw new RingApiError(operation, redirect.status);
-      const location = redirect.headers.get('location');
-      if (!location?.startsWith('https://')) {
-        throw new Error('Ring media download returned an unexpected redirect');
-      }
-
-      // The link carries its own authorization: never send it our token.
-      const response = await options.http({
-        operation,
-        method: 'GET',
-        url: location,
-        hardwareId: auth.hardwareId,
-        timeoutMs: 5 * 60_000,
-      });
-      if (response.status !== 200 && response.status !== 206) {
-        throw new RingApiError(operation, response.status);
-      }
-      return {
-        data: Buffer.from(await response.arrayBuffer()),
-        partial: response.status === 206,
-      };
+      const { response, partial } = await openClip(auth, deviceId, clip);
+      return { data: Buffer.from(await response.arrayBuffer()), partial };
     },
 
     /** First linking step: proves the nonce and names the Everkeep account. */

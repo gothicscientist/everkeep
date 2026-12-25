@@ -96,6 +96,14 @@ export function loadBillingConfig(env: Env): BillingConfig {
   return { testAccountIds };
 }
 
+/**
+ * The PC and NAS program. Off until Ring confirms that a certified app may have
+ * one, so it has to be switched on deliberately.
+ */
+export function loadCompanionEnabled(env: Env): boolean {
+  return env.COMPANION_ENABLED === 'true';
+}
+
 export interface DriveConfig {
   clientId: string;
   clientSecret: string;

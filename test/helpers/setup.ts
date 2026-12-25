@@ -21,6 +21,7 @@ export const HMAC_KEY = 'test-hmac-key';
 export interface SetupOptions {
   env?: Env;
   onDeviceEvent?: DeviceEventHandler;
+  companion?: boolean;
   /** Pass the database, key and fakes of an earlier setup to play a restart. */
   stores?: SqliteStores;
   encryptionKey?: string;

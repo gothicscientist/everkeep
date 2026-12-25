@@ -12,7 +12,9 @@ import type { TokenCipher } from '../crypto.js';
 import type {
   BillingRecord,
   ClipRecord,
+  Companion,
   DriveConnection,
+  Pairing,
   PendingLink,
   RingConnection,
   Stores,
@@ -47,6 +49,20 @@ const MIGRATIONS = [
     due_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0, job TEXT);
   CREATE INDEX inbox_due ON inbox (due_at) WHERE due_at IS NOT NULL;
   CREATE INDEX inbox_received ON inbox (received_at);
+  `,
+  `
+  CREATE TABLE pairings (
+    secret_hash TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL, account_id TEXT, data TEXT NOT NULL);
+  CREATE TABLE companions (
+    id TEXT PRIMARY KEY, account_id TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE, data TEXT NOT NULL);
+  CREATE INDEX companions_account ON companions (account_id);
+  CREATE TABLE local_copies (
+    clip_id TEXT NOT NULL, companion_id TEXT NOT NULL, account_id TEXT NOT NULL,
+    version TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL,
+    PRIMARY KEY (clip_id, companion_id));
+  CREATE INDEX local_copies_account ON local_copies (account_id);
   `,
 ];
 
@@ -257,6 +273,7 @@ export function openSqliteStores(path: string): SqliteStores {
       },
       async delete(id) {
         run('DELETE FROM clips WHERE id = ?', id);
+        run('DELETE FROM local_copies WHERE clip_id = ?', id);
       },
       async listDue(now) {
         return many<ClipRecord>(
@@ -279,6 +296,116 @@ export function openSqliteStores(path: string): SqliteStores {
       },
       async deleteByAccount(accountId) {
         run('DELETE FROM clips WHERE account_id = ?', accountId);
+        run('DELETE FROM local_copies WHERE account_id = ?', accountId);
+      },
+    },
+
+    companions: {
+      async addPairing(pairing, now, limit) {
+        run('DELETE FROM pairings WHERE expires_at <= ?', now);
+        const waiting = Number(db.prepare('SELECT count(*) AS total FROM pairings').get()?.total);
+        if (waiting >= limit) return false;
+        return (
+          run(
+            `INSERT INTO pairings (secret_hash, code, expires_at, data) VALUES (?, ?, ?, ?)
+             ON CONFLICT DO NOTHING`,
+            pairing.secretHash,
+            pairing.code,
+            pairing.expiresAt,
+            JSON.stringify(pairing),
+          ) === 1
+        );
+      },
+      async findPairing(by, now) {
+        const [column, value] =
+          'code' in by ? ['code', by.code] : ['secret_hash', by.secretHash];
+        const row = db
+          .prepare(`SELECT * FROM pairings WHERE ${column} = ? AND expires_at > ?`)
+          .get(value!, now);
+        if (!row) return undefined;
+        return {
+          ...(JSON.parse(String(row.data)) as Pairing),
+          ...(row.account_id === null ? {} : { accountId: String(row.account_id) }),
+        };
+      },
+      async approvePairing(secretHash, accountId, now) {
+        return (
+          run(
+            `UPDATE pairings SET account_id = ?
+             WHERE secret_hash = ? AND account_id IS NULL AND expires_at > ?`,
+            accountId,
+            secretHash,
+            now,
+          ) === 1
+        );
+      },
+      async deletePairing(secretHash) {
+        run('DELETE FROM pairings WHERE secret_hash = ?', secretHash);
+      },
+      async put(companion) {
+        run(
+          `INSERT INTO companions (id, account_id, token_hash, data) VALUES (?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET data = excluded.data`,
+          companion.id,
+          companion.accountId,
+          companion.tokenHash,
+          JSON.stringify(companion),
+        );
+      },
+      async findByTokenHash(tokenHash) {
+        return one<Companion>('SELECT data FROM companions WHERE token_hash = ?', tokenHash);
+      },
+      async listByAccount(accountId) {
+        return many<Companion>(
+          'SELECT data FROM companions WHERE account_id = ? ORDER BY rowid',
+          accountId,
+        );
+      },
+      async delete(id) {
+        // Its copy records stay: they say the recording was saved.
+        run('DELETE FROM companions WHERE id = ?', id);
+      },
+      async pending(companion, since, limit) {
+        return many<ClipRecord>(
+          `SELECT data FROM clips c
+           WHERE c.account_id = ? AND c.event_time > ?
+             AND json_extract(c.data, '$.recording.version') IS NOT NULL
+             AND NOT EXISTS (
+               SELECT 1 FROM local_copies l
+               WHERE l.clip_id = c.id AND l.companion_id = ?
+                 AND l.version = json_extract(c.data, '$.recording.version'))
+           ORDER BY c.event_time DESC LIMIT ?`,
+          companion.accountId,
+          since,
+          companion.id,
+          limit,
+        );
+      },
+      async putCopy(copy) {
+        run(
+          `INSERT INTO local_copies (clip_id, companion_id, account_id, version, status, data)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT (clip_id, companion_id) DO UPDATE SET
+             version = excluded.version, status = excluded.status, data = excluded.data`,
+          copy.clipId,
+          copy.companionId,
+          copy.accountId,
+          copy.version,
+          copy.status,
+          JSON.stringify(copy),
+        );
+      },
+      async hasSavedCopy(clipId) {
+        return (
+          db
+            .prepare("SELECT 1 FROM local_copies WHERE clip_id = ? AND status = 'saved' LIMIT 1")
+            .get(clipId) !== undefined
+        );
+      },
+      async deleteByAccount(accountId) {
+        run('DELETE FROM companions WHERE account_id = ?', accountId);
+        run('DELETE FROM pairings WHERE account_id = ?', accountId);
+        run('DELETE FROM local_copies WHERE account_id = ?', accountId);
       },
     },
 
