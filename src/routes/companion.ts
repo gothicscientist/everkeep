@@ -1,0 +1,446 @@
+/**
+ * The PC and NAS program's side of the server: pairing it with a signed-in
+ * customer, and handing it the recordings to copy.
+ *
+ * The program never gets a Ring or Google token. Its own token reaches only the
+ * Ring account it was paired with. Video passes through in memory and is not
+ * stored here.
+ */
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import express, { type Request, type Response, Router } from 'express';
+import { clipPath, clipRanges } from '../backup/naming.js';
+import type { Billing } from '../billing/ring.js';
+import {
+  type ClipDone,
+  type ClipJob,
+  type JobList,
+  PARTIAL_HEADER,
+  type PairStart,
+} from '../companion/protocol.js';
+import { escapeHtml } from '../html.js';
+import type { Logger } from '../log.js';
+import type { RingClient } from '../ring/client.js';
+import { NeedsRelinkError, type RingConnections } from '../ring/connections.js';
+import { RingApiError } from '../ring/http.js';
+import type { Sessions } from '../session.js';
+import type { ClipRecord, Companion, NotSavedReason, RingConnection, Stores } from '../store/types.js';
+import { isTimeZone, send, timeZoneSelect } from './account.js';
+
+const PAIRING_LIFETIME_MS = 10 * 60_000;
+/** Pairing starts without a sign-in, so the number waiting is capped. */
+const MAX_WAITING_PAIRINGS = 500;
+const MAX_COMPUTERS = 5;
+/** Wrong codes one customer may type per pairing lifetime. */
+const MAX_WRONG_CODES = 10;
+/** No look-alike characters. 32 of them, so a random byte maps evenly. */
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** Ring cannot serve video older than this. */
+const OLDEST_MS = 180 * 24 * 60 * 60_000;
+const JOB_LIMIT = 20;
+/** How long after a recording ends "no media yet" still counts as "not ready". */
+const NOT_READY_MS = 2 * 60_000;
+/** A large clip over a slow home line takes a while. */
+const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
+
+export interface CompanionDeps {
+  sessions: Sessions;
+  stores: Stores;
+  client: RingClient;
+  connections: RingConnections;
+  billing: Billing;
+  logger: Logger;
+  publicBaseUrl: string;
+  now?: () => number;
+}
+
+const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+
+function newCode(): string {
+  return Array.from(randomBytes(8), (byte) => CODE_ALPHABET[byte % 32]).join('');
+}
+
+const shownCode = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
+
+function computerName(value: unknown): string {
+  const name =
+    typeof value === 'string'
+      ? // eslint-disable-next-line no-control-regex
+        value.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 40)
+      : '';
+  return name || 'Computer';
+}
+
+export function companionRouter(deps: CompanionDeps) {
+  const { sessions, stores, client, connections, billing, logger, publicBaseUrl } = deps;
+  const now = deps.now ?? Date.now;
+  const router = Router();
+  const form = express.urlencoded({ extended: false, limit: '4kb' });
+  const json = express.json({ limit: '16kb' });
+  const back = '<p><a href="/ring/linked">Back to your cameras</a></p>';
+  const wrongCodes = new Map<string, { count: number; since: number }>();
+
+  // ---- pairing
+
+  router.post('/api/companion/pair/start', json, async (req, res) => {
+    const secret = randomBytes(32).toString('base64url');
+    const code = newCode();
+    const added = await stores.companions.addPairing(
+      {
+        secretHash: hash(secret),
+        code,
+        name: computerName(req.body?.name),
+        expiresAt: now() + PAIRING_LIFETIME_MS,
+      },
+      now(),
+      MAX_WAITING_PAIRINGS,
+    );
+    if (!added) {
+      res.status(503).json({ error: 'try_again_later' });
+      return;
+    }
+    const body: PairStart = {
+      code: shownCode(code),
+      secret,
+      expiresInSeconds: PAIRING_LIFETIME_MS / 1000,
+      approveUrl: `${publicBaseUrl}/ring/linked`,
+    };
+    res.status(201).json(body);
+  });
+
+  router.post('/api/companion/pair/poll', json, async (req, res) => {
+    const secret: unknown = req.body?.secret;
+    const pairing =
+      typeof secret === 'string'
+        ? await stores.companions.findPairing({ secretHash: hash(secret) }, now())
+        : undefined;
+    if (!pairing) {
+      res.status(404).json({ error: 'pairing_expired' });
+      return;
+    }
+    if (!pairing.accountId) {
+      res.status(202).json({ status: 'waiting' });
+      return;
+    }
+    // Deleted first, so one approval can never produce two tokens.
+    await stores.companions.deletePairing(pairing.secretHash);
+    const token = randomBytes(32).toString('base64url');
+    await stores.companions.put({
+      id: randomUUID(),
+      accountId: pairing.accountId,
+      name: pairing.name,
+      tokenHash: hash(token),
+      pairedAt: now(),
+    });
+    res.json({ token });
+  });
+
+  async function signedIn(req: Request): Promise<RingConnection[] | undefined> {
+    const userId = sessions.read(req);
+    // The origin check stops another site from posting this form for the customer.
+    if (!userId || req.get('origin') !== publicBaseUrl) return undefined;
+    return stores.connections.listByUser(userId);
+  }
+
+  const refuse = (res: Response) =>
+    send(res, 403, 'Request refused', '<p>Open Everkeep again from the Ring app.</p>');
+
+  function tooManyWrongCodes(userId: string): boolean {
+    const entry = wrongCodes.get(userId);
+    return !!entry && now() - entry.since < PAIRING_LIFETIME_MS && entry.count >= MAX_WRONG_CODES;
+  }
+
+  function countWrongCode(userId: string): void {
+    const entry = wrongCodes.get(userId);
+    if (!entry || now() - entry.since >= PAIRING_LIFETIME_MS) {
+      wrongCodes.set(userId, { count: 1, since: now() });
+    } else entry.count += 1;
+  }
+
+  router.post('/api/companion/approve', form, async (req, res) => {
+    const own = await signedIn(req);
+    if (!own) return refuse(res);
+    const userId = sessions.read(req)!;
+    const connection = own.find((item) => item.accountId === req.body?.accountId);
+    const timeZone: unknown = req.body?.timeZone;
+    if (!connection || typeof timeZone !== 'string' || !isTimeZone(timeZone)) {
+      return send(res, 400, 'Something is missing', back);
+    }
+    if (tooManyWrongCodes(userId)) {
+      return send(res, 429, 'Too many tries', `<p>Wait ten minutes and try again.</p>${back}`);
+    }
+    if ((await stores.companions.listByAccount(connection.accountId)).length >= MAX_COMPUTERS) {
+      return send(res, 400, 'Too many computers', `<p>Remove one first.</p>${back}`);
+    }
+    const typed = String(req.body?.code ?? '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+    const pairing = await stores.companions.findPairing({ code: typed }, now());
+    if (
+      !pairing ||
+      !(await stores.companions.approvePairing(pairing.secretHash, connection.accountId, now()))
+    ) {
+      countWrongCode(userId);
+      return send(
+        res,
+        400,
+        'That code did not work',
+        `<p>Codes last ten minutes. Start pairing again on your computer.</p>${back}`,
+      );
+    }
+    await stores.users.setTimeZone(userId, timeZone);
+    send(res, 200, 'Computer connected', `<p>It will start copying new clips.</p>${back}`);
+  });
+
+  router.post('/api/companion/remove', form, async (req, res) => {
+    const own = await signedIn(req);
+    if (!own) return refuse(res);
+    for (const connection of own) {
+      const computers = await stores.companions.listByAccount(connection.accountId);
+      const match = computers.find((computer) => computer.id === req.body?.companionId);
+      if (match) await stores.companions.delete(match.id);
+    }
+    res.redirect(303, '/ring/linked');
+  });
+
+  async function section(connection: RingConnection, timeZone: string): Promise<string> {
+    const computers = await stores.companions.listByAccount(connection.accountId);
+    const list = computers
+      .map(
+        (computer) => `<li>${escapeHtml(computer.name)}
+<form method="post" action="/api/companion/remove">
+<input type="hidden" name="companionId" value="${escapeHtml(computer.id)}">
+<button type="submit">Remove</button>
+</form></li>`,
+      )
+      .join('');
+    return `<h2>PC or NAS</h2>${list ? `<ul>${list}</ul>` : ''}
+<p>Run the Everkeep program on your computer, then type the code it shows. Only type a code from your own computer: whoever shows it will receive your clips.</p>
+<form method="post" action="/api/companion/approve">
+<input type="hidden" name="accountId" value="${escapeHtml(connection.accountId)}">
+<label>Code <input name="code" autocomplete="off" required></label>
+${timeZoneSelect(timeZone)}
+<button type="submit">Connect this computer</button>
+</form>`;
+  }
+
+  // ---- copying
+
+  async function computer(req: Request, res: Response): Promise<Companion | undefined> {
+    const token = /^Bearer (\S+)$/.exec(req.get('authorization') ?? '')?.[1];
+    const found = token ? await stores.companions.findByTokenHash(hash(token)) : undefined;
+    if (!found) res.status(401).json({ error: 'not_paired' });
+    return found;
+  }
+
+  const entitled = (record: ClipRecord) =>
+    billing.isEntitled(record.accountId, {
+      deviceId: record.deviceId,
+      locationId: record.locationId,
+    });
+
+  /** The recording, only if it belongs to this computer's account. */
+  async function ownRecord(companion: Companion, clipId: unknown) {
+    const record = await stores.clips.get(String(clipId));
+    return record?.accountId === companion.accountId && record.recording ? record : undefined;
+  }
+
+  router.get('/api/companion/jobs', async (req, res) => {
+    const companion = await computer(req, res);
+    if (!companion) return;
+    await stores.companions.put({ ...companion, lastSeenAt: now() });
+
+    const connection = await stores.connections.get(companion.accountId);
+    const user = connection && (await stores.users.findById(connection.userId));
+    const jobs: ClipJob[] = [];
+    // Extra rows, so clips outside the plan do not crowd out the rest.
+    for (const record of await stores.companions.pending(
+      companion,
+      now() - OLDEST_MS,
+      JOB_LIMIT * 5,
+    )) {
+      if (jobs.length === JOB_LIMIT) break;
+      if (!(await entitled(record))) continue;
+      const { start, end, version } = record.recording!;
+      jobs.push({
+        clipId: record.id,
+        version,
+        files: clipRanges(start, end).map((_, index) => {
+          const path = clipPath(record, user?.timeZone, index + 1);
+          return {
+            part: index + 1,
+            folders: path.folders.map((folder) => folder.name),
+            name: path.name,
+          };
+        }),
+      });
+    }
+    const body: JobList = { jobs };
+    res.json(body);
+  });
+
+  /** This computer can never have this recording, so stop offering it. */
+  async function skip(companion: Companion, offered: ClipRecord, reason: NotSavedReason) {
+    // Read again: Ring was slow to answer, and the account may be gone by now.
+    const record = await ownRecord(companion, offered.id);
+    if (!record) return;
+    await stores.companions.putCopy({
+      companionId: companion.id,
+      clipId: record.id,
+      accountId: record.accountId,
+      version: record.recording!.version,
+      status: 'skipped',
+      at: now(),
+    });
+    // Leave it alone while another copy exists or Google Drive is still trying.
+    if (
+      record.status === 'waiting' &&
+      (record.nextAttemptAt === undefined || record.reason === 'waiting_for_pc') &&
+      !(await stores.companions.hasSavedCopy(record.id))
+    ) {
+      await stores.clips.put({ ...record, status: 'not_saved', reason });
+    }
+  }
+
+  router.get('/api/companion/clips/:clipId/parts/:part', async (req, res) => {
+    const companion = await computer(req, res);
+    if (!companion) return;
+    const record = await ownRecord(companion, req.params.clipId);
+    const recording = record?.recording;
+    const range =
+      recording && clipRanges(recording.start, recording.end)[Number(req.params.part) - 1];
+    if (!record || !recording || !range) {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    if (req.query.version !== recording.version) {
+      res.status(409).json({ error: 'recording_changed' });
+      return;
+    }
+    if (!(await entitled(record))) {
+      res.status(403).json({ error: 'not_subscribed' });
+      return;
+    }
+
+    let clip;
+    try {
+      clip = await connections.withAuth(record.accountId, (auth) =>
+        client.openClip(
+          auth,
+          record.deviceId,
+          { ...range, componentId: record.componentId },
+          DOWNLOAD_TIMEOUT_MS,
+        ),
+      );
+    } catch (error) {
+      if (error instanceof NeedsRelinkError) {
+        res.status(503).json({ error: 'relink_needed' });
+        return;
+      }
+      const status = error instanceof RingApiError ? error.httpStatus : 0;
+      const notReady = status === 425 || (status === 416 && now() < recording.end + NOT_READY_MS);
+      if (notReady) {
+        res.status(425).json({ error: 'not_ready' });
+        return;
+      }
+      const lost: Partial<Record<number, NotSavedReason>> = {
+        400: 'failed',
+        403: 'not_authorized',
+        404: 'failed',
+        416: 'no_recording',
+        422: 'unreadable',
+      };
+      const reason = lost[status];
+      if (reason) {
+        await skip(companion, record, reason);
+        res.status(410).json({ error: reason });
+        return;
+      }
+      logger.error('companion download failed', {
+        accountId: record.accountId,
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+      res.status(502).json({ error: 'ring_unavailable' });
+      return;
+    }
+
+    res.status(200).type('video/mp4');
+    if (clip.partial) res.set(PARTIAL_HEADER, '1');
+    const length = clip.response.headers.get('content-length');
+    if (length && !clip.response.headers.get('content-encoding')) res.set('Content-Length', length);
+    try {
+      await pipeline(Readable.fromWeb(clip.response.body!), res);
+    } catch {
+      // Either side hung up. The program sees a broken download and asks again.
+      logger.info('companion download interrupted', { accountId: record.accountId });
+    }
+  });
+
+  function parseDone(body: unknown): ClipDone | undefined {
+    const { version, files, partial } = (body ?? {}) as Partial<ClipDone>;
+    const valid =
+      typeof version === 'string' &&
+      Array.isArray(files) &&
+      files.every(
+        (file) =>
+          Number.isSafeInteger(file?.bytes) &&
+          file.bytes > 0 &&
+          typeof file.sha256 === 'string' &&
+          /^[0-9a-f]{64}$/.test(file.sha256),
+      );
+    return valid ? { version, files, partial: partial === true } : undefined;
+  }
+
+  router.post('/api/companion/clips/:clipId/done', json, async (req, res) => {
+    const companion = await computer(req, res);
+    if (!companion) return;
+    const record = await ownRecord(companion, req.params.clipId);
+    const done = parseDone(req.body);
+    if (!record?.recording) {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    const { start, end, version } = record.recording;
+    if (!done || done.files.length !== clipRanges(start, end).length) {
+      res.status(400).json({ error: 'bad_request' });
+      return;
+    }
+    if (done.version !== version) {
+      res.status(409).json({ error: 'recording_changed' });
+      return;
+    }
+    await stores.companions.putCopy({
+      companionId: companion.id,
+      clipId: record.id,
+      accountId: record.accountId,
+      version,
+      status: 'saved',
+      files: done.files.map(({ bytes, sha256 }) => ({ bytes, sha256 })),
+      partial: done.partial,
+      at: now(),
+    });
+    await stores.clips.put({
+      ...record,
+      status: 'saved',
+      reason: record.reason === 'waiting_for_pc' ? undefined : record.reason,
+      partial: record.partial || done.partial,
+    });
+    res.status(204).end();
+  });
+
+  /** The download did not produce a video the program could read. */
+  router.post('/api/companion/clips/:clipId/unreadable', json, async (req, res) => {
+    const companion = await computer(req, res);
+    if (!companion) return;
+    const record = await ownRecord(companion, req.params.clipId);
+    if (!record?.recording || req.body?.version !== record.recording.version) {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    await skip(companion, record, 'unreadable');
+    res.status(204).end();
+  });
+
+  return { router, section };
+}

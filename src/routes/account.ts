@@ -22,6 +22,8 @@ export interface AccountRouterDeps {
     oauth: GoogleOAuth;
     authUrl: string;
   };
+  /** Absent while the PC and NAS program is switched off. */
+  companionSection?: (connection: RingConnection, timeZone: string) => Promise<string>;
   now?: () => number;
 }
 
@@ -34,11 +36,18 @@ export const CANCEL_STEPS =
   'To stop paying, open Ring My Apps in the Ring app and change or cancel your Everkeep plan. ' +
   'The change takes effect at the end of the billing period.';
 
-function send(res: Response, status: number, title: string, body: string): void {
+export function timeZoneSelect(selected: string): string {
+  const zones = Intl.supportedValuesOf('timeZone')
+    .map((zone) => `<option${zone === selected ? ' selected' : ''}>${escapeHtml(zone)}</option>`)
+    .join('');
+  return `<label>Your time zone, used in folder and file names <select name="timeZone">${zones}</select></label>`;
+}
+
+export function send(res: Response, status: number, title: string, body: string): void {
   res.status(status).type('html').send(page(title, body));
 }
 
-function isTimeZone(value: string): boolean {
+export function isTimeZone(value: string): boolean {
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: value });
     return true;
@@ -81,9 +90,6 @@ export function accountRouter(deps: AccountRouterDeps): Router {
     if (status === 'active') {
       return '<h2>Google Drive</h2><p>Connected. Clips are saved in a folder called Everkeep.</p>';
     }
-    const zones = Intl.supportedValuesOf('timeZone')
-      .map((zone) => `<option${zone === timeZone ? ' selected' : ''}>${escapeHtml(zone)}</option>`)
-      .join('');
     const notice =
       status === 'needs_reconnect'
         ? '<p>Google Drive stopped accepting saves. Connect it again.</p>'
@@ -91,7 +97,7 @@ export function accountRouter(deps: AccountRouterDeps): Router {
     return `<h2>Google Drive</h2>${notice}
 <form method="post" action="/api/drive/connect">
 <input type="hidden" name="accountId" value="${escapeHtml(connection.accountId)}">
-<label>Your time zone, used in folder and file names <select name="timeZone">${zones}</select></label>
+${timeZoneSelect(timeZone)}
 <button type="submit">Connect Google Drive</button>
 </form>`;
   }
@@ -124,9 +130,11 @@ export function accountRouter(deps: AccountRouterDeps): Router {
     }
     const sections: string[] = [];
     for (const connection of await deps.stores.connections.listByUser(user.id)) {
+      const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
       sections.push(
         await cameraSection(connection.accountId),
-        await driveSection(connection, user.timeZone ?? DEFAULT_TIME_ZONE),
+        await driveSection(connection, timeZone),
+        (await deps.companionSection?.(connection, timeZone)) ?? '',
       );
     }
     if (deps.drive) {
@@ -135,9 +143,9 @@ export function accountRouter(deps: AccountRouterDeps): Router {
         'Content-Security-Policy',
         `default-src 'none'; form-action 'self' ${new URL(deps.drive.authUrl).origin}; frame-ancestors 'none'`,
       );
-      // With "no-referrer" browsers send "Origin: null" on form posts.
-      res.set('Referrer-Policy', 'same-origin');
     }
+    // With "no-referrer" browsers send "Origin: null" on form posts.
+    res.set('Referrer-Policy', 'same-origin');
     send(
       res,
       200,

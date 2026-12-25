@@ -22,3 +22,17 @@ npm run check   # lint, type check, tests, build
 ```
 
 Copy `.env.example` to `.env` for local settings. Never commit real values.
+
+## PC and NAS program
+Saves clips to a folder on the customer's own computer. It is off on the server unless
+`COMPANION_ENABLED=true`, and must stay off in the certified app until Ring confirms it is allowed.
+
+```bash
+npm run build
+npm run companion -- pair --server https://<everkeep address> --folder <where to save>
+npm run companion -- run
+```
+
+`pair` shows a code that the signed-in customer types on their cameras page. The sign-in token is
+kept in `~/.everkeep` (set `EVERKEEP_COMPANION_DIR` to move it). There is no installer or Docker
+image yet.

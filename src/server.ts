@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { compose } from './compose.js';
 import {
   loadBillingConfig,
+  loadCompanionEnabled,
   loadConfig,
   loadDatabasePath,
   loadDriveConfig,
@@ -34,6 +35,7 @@ if (ring) {
     ring,
     billing: loadBillingConfig(process.env),
     drive: loadDriveConfig(process.env),
+    companion: loadCompanionEnabled(process.env),
     stores: database,
     logger: consoleLogger,
   });

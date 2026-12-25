@@ -5,6 +5,9 @@
  * once more in case Ring revised it. Video is held in memory only, never stored.
  *
  * Every recording gets a record, saved or not, so gaps are visible.
+ *
+ * Google Drive copies are made here. A paired PC or NAS fetches its own copy:
+ * this worker only works out which recording it should ask for.
  */
 import { createHash } from 'node:crypto';
 import type { Billing } from '../billing/ring.js';
@@ -16,14 +19,12 @@ import { RingApiError } from '../ring/http.js';
 import type { ClipRecord, NotSavedReason, Stores } from '../store/types.js';
 import type { RingEvent } from '../webhooks/ringEvent.js';
 import { type ClipFile, type Destination, NoDestinationError } from './destination.js';
-import { clipPath } from './naming.js';
+import { clipPath, clipRanges } from './naming.js';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 
-/** Ring serves at most 15 minutes per download. */
-export const MAX_CHUNK_MS = 15 * MINUTE;
 /** How long to look for an event in Event History. */
 const FIND_LIMIT = { motion: 2 * MINUTE, ding: 12 * MINUTE };
 /** Stop waiting for pre-roll this long after the event ended. */
@@ -61,7 +62,15 @@ export function createBackup(options: BackupOptions) {
 
   /** Never writes a record back for an account that was removed meanwhile. */
   async function persist(record: ClipRecord): Promise<void> {
-    if (await stores.connections.get(record.accountId)) await stores.clips.put(record);
+    if (!(await stores.connections.get(record.accountId))) return;
+    // A PC or NAS can finish while we work: whatever Drive does, it is saved.
+    if (await stores.companions.hasSavedCopy(record.id)) {
+      record.status = 'saved';
+      if (record.reason === 'waiting_for_pc' || record.reason === 'no_destination') {
+        record.reason = undefined;
+      }
+    }
+    await stores.clips.put(record);
   }
 
   const wait = (record: ClipRecord, delay: number, reason?: NotSavedReason): Outcome => {
@@ -113,8 +122,7 @@ export function createBackup(options: BackupOptions) {
     const fileIds: string[] = [];
     let partial = false;
 
-    for (let start = event.start, part = 1; start < event.end; start += MAX_CHUNK_MS, part++) {
-      const duration = Math.min(event.end - start, MAX_CHUNK_MS);
+    for (const [index, { start, duration }] of clipRanges(event.start, event.end).entries()) {
       const clip = await connections.withAuth(record.accountId, (auth) =>
         client.downloadClip(auth, record.deviceId, {
           start,
@@ -128,7 +136,7 @@ export function createBackup(options: BackupOptions) {
       }
       partial ||= clip.partial;
       const file: ClipFile = {
-        ...clipPath(record, user?.timeZone, part),
+        ...clipPath(record, user?.timeZone, index + 1),
         // A revised recording gets a new key, so it is uploaded again.
         key: [
           event.id,
@@ -144,9 +152,17 @@ export function createBackup(options: BackupOptions) {
     return { fileIds, partial };
   }
 
-  async function save(record: ClipRecord, device: RingDevice): Promise<Outcome> {
+  const recordingOf = ({ start, end, prerollOffset }: RingHistoryEvent) => ({
+    start,
+    end,
+    prerollOffset,
+    version: `${start}-${end}-${prerollOffset ?? 'none'}`,
+  });
+
+  async function save(record: ClipRecord, device: RingDevice, drive: boolean): Promise<Outcome> {
     const event = await findEvent(record);
     if (!event) {
+      if (record.recording) return {}; // keep what we already know
       const age = now() - record.createdAt;
       if (age > FIND_LIMIT[record.kind]) return giveUp(record, 'no_recording');
       return wait(record, age < 2 * MINUTE ? 10 * SECOND : 30 * SECOND);
@@ -157,6 +173,7 @@ export function createBackup(options: BackupOptions) {
     }
     record.eventId = event.id;
     record.deviceName = device.name;
+    record.locationId = device.locationId;
 
     const complete = event.end <= now() && event.prerollOffset !== null;
     if (!complete && now() < event.end + PREROLL_LIMIT) return wait(record, 10 * SECOND);
@@ -166,6 +183,19 @@ export function createBackup(options: BackupOptions) {
       client.isVideoEncrypted(auth, record.deviceId),
     );
     if (encrypted) return giveUp(record, 'encrypted');
+    const revised = record.recording?.version !== recordingOf(event).version;
+    record.recording = recordingOf(event);
+
+    if (!drive) {
+      record.attempts = 0;
+      // A gap a computer already reported stands, unless Ring changed the recording.
+      if (record.status === 'waiting' || (record.status === 'not_saved' && revised)) {
+        record.status = 'waiting';
+        record.reason = 'waiting_for_pc';
+      }
+      const untilRecheck = event.end + RECHECK_AFTER - now();
+      return untilRecheck > 0 ? { again: untilRecheck } : {};
+    }
 
     record.firstDownloadAt ??= now();
     const copied = await copy(record, event);
@@ -192,6 +222,7 @@ export function createBackup(options: BackupOptions) {
     ) {
       return;
     }
+    record.recording = recordingOf(event);
     const copied = await copy(record, event);
     if (!copied) return; // keep the copy we have
 
@@ -206,9 +237,9 @@ export function createBackup(options: BackupOptions) {
 
   async function attempt(record: ClipRecord, devices: () => Promise<RingDevice[]>) {
     // These two need no call to Ring.
-    if (!(await destination.ready(record.accountId))) {
-      return retryForADay(record, MINUTE, 'no_destination');
-    }
+    const drive = await destination.ready(record.accountId);
+    const paired = (await stores.companions.listByAccount(record.accountId)).length > 0;
+    if (!drive && !paired) return retryForADay(record, MINUTE, 'no_destination');
     const device = (await devices()).find((item) => item.id === record.deviceId);
     if (!device) return giveUp(record, 'not_authorized');
     const ref = { deviceId: device.id, locationId: device.locationId };
@@ -219,7 +250,7 @@ export function createBackup(options: BackupOptions) {
         return giveUp(record, 'not_subscribed');
       }
     }
-    return save(record, device);
+    return save(record, device, drive);
   }
 
   function onError(record: ClipRecord, error: unknown): Outcome {
@@ -256,7 +287,7 @@ export function createBackup(options: BackupOptions) {
       return;
     }
 
-    if (record.status === 'saved') {
+    if (record.saved) {
       try {
         await recheck(record);
       } catch (error) {

@@ -15,6 +15,7 @@ import { createRingConnections } from './ring/connections.js';
 import { createRingHttp } from './ring/http.js';
 import { createRingLinking } from './ring/linking.js';
 import { accountRouter } from './routes/account.js';
+import { companionRouter } from './routes/companion.js';
 import { ringLinkingRouter } from './routes/ringLinking.js';
 import { ringWebhookRouter } from './routes/webhooks.js';
 import { createSessions } from './session.js';
@@ -28,6 +29,8 @@ export interface ComposeDeps {
   ring: RingConfig;
   billing: BillingConfig;
   drive?: DriveConfig;
+  /** Lets customers pair the PC and NAS program. */
+  companion?: boolean;
   stores: Stores;
   logger: Logger;
   fetch?: typeof fetch;
@@ -93,6 +96,20 @@ export function compose(deps: ComposeDeps) {
     logger,
   });
   connections.onRemoval((accountId) => backup.removeAccount(accountId));
+  // Also when switched off again: what was stored must still be deleted.
+  connections.onRemoval((accountId) => stores.companions.deleteByAccount(accountId));
+  const companion = deps.companion
+    ? companionRouter({
+        sessions,
+        stores,
+        client,
+        connections,
+        billing,
+        logger,
+        publicBaseUrl: config.publicBaseUrl,
+      })
+    : undefined;
+  if (companion) routers.push(companion.router);
   routers.push(
     accountRouter({
       sessions,
@@ -102,6 +119,7 @@ export function compose(deps: ComposeDeps) {
       publicBaseUrl: config.publicBaseUrl,
       cameras: (accountId) => listCameras({ client, connections, billing }, accountId),
       drive,
+      companionSection: companion?.section,
     }),
   );
 

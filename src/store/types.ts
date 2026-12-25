@@ -115,6 +115,7 @@ export type NotSavedReason =
   | 'not_subscribed'
   | 'encrypted'
   | 'no_destination'
+  | 'waiting_for_pc'
   | 'no_recording'
   | 'storage_full'
   | 'relink_needed'
@@ -148,7 +149,17 @@ export interface ClipRecord {
   eventId?: string;
   /** First download try. Ring's "not ready yet" answers are retried from here. */
   firstDownloadAt?: number;
-  /** The range that was saved. */
+  /** Needed to check the plan again when a PC or NAS fetches the clip later. */
+  locationId?: string;
+  /** The finished recording, as Ring last described it. A PC or NAS copies this. */
+  recording?: {
+    start: number;
+    end: number;
+    prerollOffset: number | null;
+    /** Changes when Ring revises the recording, so it is copied again. */
+    version: string;
+  };
+  /** The range that was saved to Google Drive. */
   saved?: {
     start: number;
     end: number;
@@ -172,7 +183,62 @@ export interface ClipStore {
   deleteByAccount(accountId: string): Promise<void>;
 }
 
+/** The Everkeep program on a customer's PC or NAS, paired with one Ring account. */
+export interface Companion {
+  id: string;
+  accountId: string;
+  /** What the customer called the computer. */
+  name: string;
+  /** SHA-256 of the program's sign-in token. The token itself is never stored. */
+  tokenHash: string;
+  pairedAt: number;
+  lastSeenAt?: number;
+}
+
+/** A program waiting for its customer to type the code it shows. */
+export interface Pairing {
+  secretHash: string;
+  code: string;
+  name: string;
+  expiresAt: number;
+  /** Set once the signed-in customer has approved it. */
+  accountId?: string;
+}
+
+/** What one paired computer did with one recording. */
+export interface LocalCopy {
+  companionId: string;
+  clipId: string;
+  accountId: string;
+  version: string;
+  /** "skipped": it can never be copied, so it is not offered again. */
+  status: 'saved' | 'skipped';
+  files?: { bytes: number; sha256: string }[];
+  partial?: boolean;
+  at: number;
+}
+
+export interface CompanionStore {
+  /** False when too many pairings are already waiting. Expired ones are dropped first. */
+  addPairing(pairing: Pairing, now: number, limit: number): Promise<boolean>;
+  findPairing(by: { code: string } | { secretHash: string }, now: number): Promise<Pairing | undefined>;
+  /** False if it is gone or someone already approved it. */
+  approvePairing(secretHash: string, accountId: string, now: number): Promise<boolean>;
+  deletePairing(secretHash: string): Promise<void>;
+  put(companion: Companion): Promise<void>;
+  findByTokenHash(tokenHash: string): Promise<Companion | undefined>;
+  listByAccount(accountId: string): Promise<Companion[]>;
+  delete(id: string): Promise<void>;
+  /** Recordings since `since` that this computer has not handled yet, newest first. */
+  pending(companion: Companion, since: number, limit: number): Promise<ClipRecord[]>;
+  putCopy(copy: LocalCopy): Promise<void>;
+  /** Has any computer saved this recording? */
+  hasSavedCopy(clipId: string): Promise<boolean>;
+  deleteByAccount(accountId: string): Promise<void>;
+}
+
 export interface Stores {
+  companions: CompanionStore;
   clips: ClipStore;
   drive: DriveStore;
   billing: BillingStore;

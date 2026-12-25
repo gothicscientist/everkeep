@@ -194,6 +194,13 @@ Base cost is about **30 to 36 USD a month**. A macOS build would add Apple's yea
 
 The URL handoff keeps local backups off our servers. It is **our design and needs checking**: URL lifetime, whether it works from a different IP, and Ring's view. Fallback: stream through the server in memory, never writing to disk.
 
+**As built (first version): the fallback.** The server passes the clip through without writing it to disk, so nothing depends on the unchecked points above. It costs server traffic like a Drive upload does. A later switch to the handoff can answer the same request with a redirect, without a new program version.
+
+- The program never gets a Ring or Google token. It asks for jobs, downloads from Everkeep and reports size and SHA-256.
+- It writes each MP4 under a temporary name and renames it when complete. It never overwrites a file the customer changed.
+- It is off unless `COMPANION_ENABLED=true` (Ring question 1 is still open).
+- Its sign-in token is in a file only that user can read, not yet in the operating system's keychain.
+
 **Companion pairing:** it shows a short code, the signed-in customer approves it in the dashboard, and it receives a revocable Everkeep token stored in the operating system's keychain. It never receives Ring or Google tokens.
 
 **Encryption:** tokens and incident details are encrypted on our side. Local MP4s are not encrypted by Everkeep (the PC's own disk encryption still applies), because a lost key would mean lost evidence. Optional encryption can come later.
