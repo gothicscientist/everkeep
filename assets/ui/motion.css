@@ -9,6 +9,7 @@
    .m-case[data-state=packing]   the case download has started                      -
    .m-case --progress: 0 to 1    bytes received / total bytes                       a timer
    .m-case[data-state=done]      the last byte arrived                              reaching the end of an animation
+   .m-case[data-state=partial]   the last byte arrived, but videos are missing  a complete ZIP (no glow)
    If a save or download fails, go back to data-state=idle and show the problem. Success never plays.
 
    Take .go off and on again to replay. Everything moves transform and opacity only. --t slows time (4 = quarter speed). */

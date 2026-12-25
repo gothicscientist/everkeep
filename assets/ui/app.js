@@ -48,6 +48,11 @@
   }
 
   // 2. Real byte-progress Case Bundle ZIP download driving .m-case[data-state].
+  const formatBytes = (bytes) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
   const caseBox = document.querySelector('.m-case[data-export-url]');
   const exportBtn = caseBox?.querySelector('[data-export-trigger]');
   const statusEl = caseBox?.querySelector('[data-export-status]');
@@ -59,11 +64,23 @@
       if (!url) return;
 
       caseBox.dataset.state = 'packing';
-      caseBox.style.setProperty('--progress', '0.05');
+      exportBtn.setAttribute('aria-busy', 'true');
+      caseBox.style.setProperty('--progress', '0');
       if (statusEl) statusEl.textContent = 'Preparing case bundle…';
 
       try {
         const response = await fetch(url, { credentials: 'same-origin' });
+        if (response.status === 401) {
+          caseBox.dataset.state = 'error';
+          exportBtn.removeAttribute('aria-busy');
+          if (statusEl) {
+            const signIn = document.createElement('a');
+            signIn.href = '/auth/sign-in';
+            signIn.textContent = 'Sign in again';
+            statusEl.replaceChildren('You are signed out. ', signIn, ', then download the bundle.');
+          }
+          return;
+        }
         if (!response.ok || !response.body) {
           throw new Error(`HTTP ${response.status}`);
         }
@@ -78,8 +95,11 @@
             chunks.push(value);
             received += value.byteLength;
             if (total > 0) {
-              const progress = Math.min(0.98, received / total);
+              const progress = Math.min(1, received / total);
               caseBox.style.setProperty('--progress', progress.toFixed(3));
+              if (statusEl) {
+                statusEl.textContent = `Downloading case bundle… ${Math.floor(progress * 100)}%`;
+              }
             }
           }
         }
@@ -96,18 +116,51 @@
         a.remove();
         setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
 
+        // The server says how many saved videos the ZIP could not hold. Then this is not "done".
+        const included = Number(response.headers.get('everkeep-videos-included')) || 0;
+        const leftOut = Number(response.headers.get('everkeep-videos-left-out')) || 0;
         caseBox.style.setProperty('--progress', '1');
-        caseBox.dataset.state = 'done';
-        if (statusEl) statusEl.textContent = 'Case bundle downloaded.';
+        caseBox.dataset.state = leftOut > 0 ? 'partial' : 'done';
+        exportBtn.removeAttribute('aria-busy');
+        if (statusEl) {
+          const size = formatBytes(received);
+          const missing = `${leftOut} ${leftOut === 1 ? 'video was' : 'videos were'} left out.`;
+          if (leftOut === 0) statusEl.textContent = `Clear record downloaded (${size}).`;
+          else if (included === 0) {
+            statusEl.textContent = `Only the summary PDF was downloaded (${size}). ${missing} The PDF says why.`;
+          } else {
+            statusEl.textContent = `Downloaded with ${included} of ${included + leftOut} videos (${size}). ${missing} The PDF says why.`;
+          }
+        }
       } catch {
-        caseBox.dataset.state = 'idle';
+        caseBox.dataset.state = 'error';
+        exportBtn.removeAttribute('aria-busy');
         caseBox.style.setProperty('--progress', '0');
         if (statusEl) statusEl.textContent = 'Download could not finish. Try again.';
       }
     });
   }
 
-  // 3. Keeps an open Clips page true. It asks for itself again and says which version it
+  // 3. Says at once when a chosen file is too large or not an MP4, before a long upload.
+  const picker = document.querySelector('input[type="file"][data-max-bytes]');
+  const pickerNote = document.getElementById('upload-limit');
+  if (picker && pickerNote) {
+    const limitText = pickerNote.textContent;
+    picker.addEventListener('change', () => {
+      const file = picker.files?.[0];
+      let problem = '';
+      if (file && !/\.mp4$/i.test(file.name) && file.type !== 'video/mp4') {
+        problem = 'This is not an MP4 file. Choose an MP4.';
+      } else if (file && file.size > Number(picker.dataset.maxBytes)) {
+        problem = `This file is ${formatBytes(file.size)}. Choose an MP4 up to ${picker.dataset.maxLabel}.`;
+      }
+      picker.setCustomValidity(problem); // the browser holds the form back until this is empty
+      pickerNote.textContent = problem || limitText;
+      pickerNote.classList.toggle('bad', problem !== '');
+    });
+  }
+
+  // 4. Keeps an open Clips page true. It asks for itself again and says which version it
   // shows. When any word changed, the server's status, offer and clips replace the old ones.
   // The search form stays as it is, so nothing the customer is typing gets lost.
   const live = () => document.querySelector('[data-live-poll]');
