@@ -72,7 +72,7 @@ export function alertsRouter(deps: AlertsRouterDeps): Router {
       `<div class="panel">${savedBanner}
 <p>Offline alerts come at most once a day. Emails go to <strong>${escapeHtml(user.email)}</strong>.</p>
 <form class="stack-sm" method="post" action="/api/alerts/preferences">
-<p><label class="check"><input type="checkbox" name="savingStopped" value="yes"${prefs.savingStopped ? ' checked' : ''}> Saving stopped (immediate alert if Google Drive disconnects or fills up)</label></p>
+<p><label class="check"><input type="checkbox" name="savingStopped" value="yes"${prefs.savingStopped ? ' checked' : ''}> Saving stopped (immediate alert if Ring or Google Drive disconnects, or Drive fills up)</label></p>
 <p><label class="check"><input type="checkbox" name="cameraOffline" value="yes"${prefs.cameraOffline ? ' checked' : ''}> Camera offline &amp; back online (sent only after 15 minutes offline)</label></p>
 <p><label class="check"><input type="checkbox" name="monthlyDigest" value="yes"${prefs.monthlyDigest ? ' checked' : ''}> Monthly backup summary</label></p>
 <button class="btn" type="submit"><span>Save email preferences</span></button>
