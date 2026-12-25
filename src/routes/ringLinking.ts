@@ -1,4 +1,4 @@
-import express, { type Response, Router } from 'express';
+import express, { type Request, type Response, Router } from 'express';
 import { escapeHtml, page } from '../html.js';
 import type { Logger } from '../log.js';
 import { RingApiError } from '../ring/http.js';
@@ -50,6 +50,24 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
     failedExchanges.set(ip, recent);
   }
 
+  /** Only for the customer signed in here: anyone else learns nothing about an account. */
+  async function showAlreadyLinked(
+    req: Request,
+    res: Response,
+    nonce: string,
+    time: string,
+  ): Promise<boolean> {
+    const userId = deps.sessions.read(req);
+    if (!userId || !(await deps.linking.alreadyLinked(userId, nonce, time))) return false;
+    send(
+      res,
+      200,
+      'Already linked',
+      '<p>Your Ring account is linked to Everkeep. There is nothing more to do here.</p><div class="act"><a class="btn" href="/ring/linked"><span>Go to your cameras</span></a></div>',
+    );
+    return true;
+  }
+
   // Token Exchange URL. Answers 200 only once the token is stored.
   router.post('/ring/token', form, async (req, res) => {
     const ip = req.ip ?? 'unknown';
@@ -94,8 +112,16 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
   });
 
   // Account Link URL. Ring sends the browser here with nonce and time.
-  router.get('/ring/link', (req, res) => {
+  router.get('/ring/link', async (req, res) => {
     const { nonce, time } = req.query;
+    // Before the age check: people come back to this page long after linking.
+    if (
+      typeof nonce === 'string' &&
+      typeof time === 'string' &&
+      (await showAlreadyLinked(req, res, nonce, time))
+    ) {
+      return;
+    }
     if (
       typeof nonce !== 'string' ||
       !/^[A-Za-z0-9_-]{43}$/.test(nonce) ||
@@ -141,9 +167,12 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
         res.redirect(303, '/ring/linked');
         return;
       case 'expired':
+        if (await showAlreadyLinked(req, res, nonce, time)) return;
         send(res, 400, 'This link has expired', RESTART);
         return;
       case 'not_found':
+        // A second click, or a reload of the finished form.
+        if (await showAlreadyLinked(req, res, nonce, time)) return;
         send(res, 404, 'We could not match this link', RESTART);
         return;
       case 'busy':

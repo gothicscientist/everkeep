@@ -33,6 +33,8 @@ export interface RingDevice {
   /** Undefined when Ring did not say. */
   online?: boolean;
   encrypted?: boolean;
+  /** True only when Ring said motion detection is off for the whole device. */
+  motionOff?: boolean;
   /** The camera modules of a multi-camera device. */
   components?: { id: string; name: string }[];
 }
@@ -82,6 +84,8 @@ interface DeviceResource {
 interface DeviceDetails {
   online?: unknown;
   e2e_encryption?: { enabled?: unknown } | null;
+  /** Unlike the one above, this is the text "on" or "off", and null on sensors. */
+  motion_detection?: { enabled?: unknown } | null;
   video?: { codecs?: unknown } | null;
   components?: { items?: unknown } | null;
 }
@@ -118,6 +122,10 @@ function toDevice(item: DeviceResource, included: Map<string, DeviceDetails>): R
         capabilities && (components.length > 0 || (Array.isArray(codecs) && codecs.length > 0)),
       online: typeof online === 'boolean' ? online : undefined,
       encrypted: typeof encrypted === 'boolean' ? encrypted : undefined,
+      // With several camera modules, the setting describes only one of them.
+      motionOff:
+        components.length === 0 &&
+        related('configurations')?.motion_detection?.enabled === 'off',
       components: components.length > 0 ? components : undefined,
     },
   ];

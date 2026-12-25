@@ -13,6 +13,7 @@ import type { RingConnection, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { GOOGLE_STORAGE } from '../ui/nextStep.js';
 import { checkedNotice, NEW_HERE, planSteps, PRICE, type PlanAnswer } from '../ui/plan.js';
+import { MISSING_CLIPS, motionOffNotice, NO_CAMERAS, OFFLINE_MEANS } from '../ui/ringSettings.js';
 
 export interface AccountRouterDeps {
   sessions: Sessions;
@@ -104,7 +105,14 @@ function cameraLine(
             : camera.encrypted === false
               ? 'In your plan.'
               : 'In your plan. Ring did not say whether video encryption is on.';
-  const detail = [status, camera.online === false ? 'Offline now.' : ''].filter(Boolean).join(' ');
+  // The label carries the meaning; its color only repeats it.
+  const connection =
+    camera.online === undefined
+      ? ''
+      : camera.online
+        ? '<span class="chip">Online</span>'
+        : '<span class="chip off">Offline now</span>';
+  const detail = [status, connection].filter(Boolean).join(' ');
   const check =
     !allowCheck || camera.encrypted === false
       ? ''
@@ -229,9 +237,7 @@ ${timeZoneSelect(savedZone)}
       };
     }
     if (cameras.length === 0) {
-      const html =
-        '<p>Ring shared no cameras with Everkeep. Ring does not share cameras with end-to-end encryption.</p>';
-      return { html, plan, planActive, until, savable: false, signedOut };
+      return { html: NO_CAMERAS, plan, planActive, until, savable: false, signedOut };
     }
     const planMode: CameraPlanMode =
       signedOut || (!answered && !planActive) ? 'unknown' : planActive ? 'active' : 'none';
@@ -254,6 +260,15 @@ ${timeZoneSelect(savedZone)}
       old ? `<p>Ring is not answering. This is from ${old.date}, ${old.time}.</p>` : '',
       planLine,
       `<ul>${cameras.map((camera) => cameraLine(camera, accountId, planMode, !signedOut)).join('')}</ul>`,
+      cameras.some((camera) => camera.online === false) ? `<p>${OFFLINE_MEANS}</p>` : '',
+      // Only what Ring said just now, and only for cameras Everkeep saves.
+      answered && planMode === 'active'
+        ? motionOffNotice(
+            cameras
+              .filter((camera) => camera.motionOff && camera.inPlan && !camera.encrypted)
+              .map((camera) => camera.name),
+          )
+        : '',
       canAdd
         ? '<p>To add a camera, open Ring My Apps in the Ring app and change your Everkeep plan.</p>'
         : '',
@@ -261,6 +276,7 @@ ${timeZoneSelect(savedZone)}
       paidButUnsavable
         ? `<p><strong>You are paying for a camera that cannot be saved.</strong> ${CANCEL_STEPS}</p>`
         : '',
+      `<details><summary>Is a clip missing?</summary><p>${MISSING_CLIPS}</p></details>`,
       '<p class="sub"><a href="/help">Is a camera missing here?</a></p>',
     ].join('');
     return { html, plan, planActive, until, savable: covered > 0, signedOut };

@@ -65,6 +65,7 @@
 | Live | WHEP (WebRTC) `POST /v1/devices/{id}/media/streaming/whep/sessions`, or RTSPS. Sessions cap at **30 s on battery, 60 s on wired** devices. Live is not a backup source for us. |
 | Watermark | Every clip, snapshot and live stream carries a server-side overlay: Ring logo top-left; **device ID, app name and timestamp** top-right. It cannot be removed. |
 | E2EE / TAKE | Customers using Ring video encryption modes cannot be served: video is unreadable or the device is not returned. Also check `GET /v1/devices/{id}/configurations` for `e2e_encryption.enabled` and explain it in the UI instead of failing. |
+| Motion settings | The same configuration has `motion_detection.enabled` as the text `on` or `off` (null on sensors, and only one module's value on multi-camera devices). Everkeep warns about a covered camera only when it is `off`. Ring has no API for Smart Alerts, so the cameras page and Help only explain them, with Motion Zones. All of it can only be changed in the Ring app. Source: preflight UX-13. |
 
 ### 2.5 Subscriptions and billing
 
@@ -177,7 +178,7 @@ Base cost is about **30 to 36 USD a month**. A macOS build would add Apple's yea
 
 **Account linking**
 1. `POST /oauth/token`: exchange code, call `/v1/users/me`, store tokens **unclaimed** (encrypted, 15 min expiry), then return 200. Any failure returns non-2xx.
-2. `GET /ring/link`: reject `time` older than 600 s or in the future.
+2. `GET /ring/link`: reject `time` older than 600 s or in the future. A link that already linked an account of the signed-in customer shows "Already linked" at any age (preflight UX-07); nobody else sees that, and a link Ring made later still shows the form.
 3. `POST /api/link` with only `nonce` and `time`: re-check freshness, constant-time match, read email, create or find the account.
 4. Ring `POST` then `PATCH`. Only after both succeed: claim the token and set a secure, http-only session cookie.
 5. Show a confirmation screen with the linked email and devices.

@@ -19,6 +19,7 @@ import type { CameraRecord, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { GOOGLE_STORAGE, isPaid } from '../ui/nextStep.js';
 import { checkedNotice, NEW_HERE, planSteps, PRICE } from '../ui/plan.js';
+import { MISSING_CLIPS, NO_CAMERAS, OFFLINE_MEANS } from '../ui/ringSettings.js';
 import {
   CANCEL_STEPS,
   DEFAULT_TIME_ZONE,
@@ -128,11 +129,16 @@ function cameraState(
       : !paid
         ? ['·', 'muted', 'Not in your plan · Not saved']
         : camera.online === false
-          ? ['!', 'gap', 'In your plan · Offline now']
+          ? ['!', 'gap', 'In your plan']
           : camera.encrypted === undefined
             ? ['·', 'muted', 'In your plan · Ring did not say whether it is encrypted']
-            : ['✓', '', 'In your plan'];
-  return `<span class="tick ${look}" aria-hidden="true">${mark}</span><div class="grow"><strong>${escapeHtml(camera.name)}</strong><div class="sub">${words}</div></div>`;
+            : camera.motionOff
+              ? ['!', 'gap', 'In your plan · Motion detection is off in Ring']
+              : ['✓', '', 'In your plan'];
+  // While Ring is signed out, what it said last may no longer be true.
+  const connection =
+    signedOut || camera.online === undefined ? '' : camera.online ? ' · Online' : ' · Offline now';
+  return `<span class="tick ${look}" aria-hidden="true">${mark}</span><div class="grow"><strong>${escapeHtml(camera.name)}</strong><div class="sub">${words}${connection}</div></div>`;
 }
 
 export function uiRouter(deps: UiRouterDeps): Router {
@@ -276,8 +282,14 @@ ${NEW_HERE}
               (c) =>
                 `<li>${cameraState(c, paid(c), signedOut)}<a href="/ring/linked">Details</a></li>`,
             )
-            .join('')}</ul>`
-        : '<p class="sub">No cameras synced yet. <a href="/ring/linked">Check cameras</a></p>';
+            .join('')}</ul>${
+            !signedOut && cameras.some((c) => c.online === false)
+              ? `<p class="sub">${OFFLINE_MEANS}</p>`
+              : ''
+          }`
+        : signedOut
+          ? '<p class="sub">Your cameras can be checked after Ring is linked again.</p>'
+          : `${NO_CAMERAS}<p><a href="/ring/linked">Check cameras</a></p>`;
 
     const body = `${signedOut ? RING_SIGNED_OUT : ''}
 <section class="panel">
@@ -425,7 +437,7 @@ ${NEW_HERE}
           ? '<li><span class="tick" aria-hidden="true">2</span><div class="grow"><strong>My PC was off</strong><div class="sub">When your computer is back on, it catches up automatically on clips still available in Ring.</div></div><a href="/ring/linked">Check</a></li>'
           : ''
       }
-      <li><span class="tick" aria-hidden="true">${pc ? '3' : '2'}</span><div class="grow"><strong>A quiet camera</strong><div class="sub">Check two Ring settings: Motion Recording is turned on, and the camera is included in your Everkeep plan in Ring My Apps.</div></div><a href="/ring/linked">Cameras</a></li>
+      <li><span class="tick" aria-hidden="true">${pc ? '3' : '2'}</span><div class="grow"><strong>A quiet camera or a missing clip</strong><div class="sub">${MISSING_CLIPS} Also check in Ring My Apps that the camera is in your Everkeep plan.</div></div><a href="/ring/linked">Cameras</a></li>
       <li><span class="tick" aria-hidden="true">${pc ? '4' : '3'}</span><div class="grow"><strong>Encrypted camera</strong><div class="sub">Pause TAKE or turn off video encryption in the Ring app, then tap Check again. Or drop your own MP4 into an Incident.</div></div><a href="/incidents">Incidents</a></li>
       <li><span class="tick" aria-hidden="true">${pc ? '5' : '4'}</span><div class="grow"><strong>A camera is not in the list</strong><div class="sub">Ring does not share cameras with end-to-end encryption. Turn it off for that camera in the Ring app, then check again.</div></div><a href="/ring/linked">Cameras</a></li>
     </ul>

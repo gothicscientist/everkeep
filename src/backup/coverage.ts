@@ -21,6 +21,8 @@ export interface Camera {
   /** Undefined when Ring did not tell us. */
   encrypted?: boolean;
   online?: boolean;
+  /** Ring said motion detection is off, so it reports no motion. */
+  motionOff?: boolean;
   /** Events of the past 7 days not saved because the camera is not in the plan. */
   missed: number;
 }
@@ -70,6 +72,7 @@ export function createCoverage(options: CoverageOptions) {
         locationId,
         isCamera,
         encrypted,
+        motionOff: device.motionOff || undefined,
         components,
         checkedAt,
       });
@@ -155,6 +158,7 @@ export function createCoverage(options: CoverageOptions) {
           inPlan: await inPlan(accountId, camera),
           encrypted: camera.encrypted,
           online: camera.online,
+          motionOff: camera.motionOff,
           missed: missed.get(camera.deviceId) ?? 0,
         })),
       );

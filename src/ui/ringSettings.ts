@@ -1,0 +1,31 @@
+/**
+ * The words about what only the Ring app can change, so every page says the same.
+ * Everkeep can read some of these settings but never change them.
+ */
+import { escapeHtml } from '../html.js';
+import { START_IN_RING } from './plan.js';
+
+/** What an offline camera means for the customer. */
+export const OFFLINE_MEANS =
+  'An offline camera sends no live video or motion events, so there is nothing to save until it reconnects. Check its power and Wi-Fi.';
+
+/** Ring shared no camera: why, and how to connect one. */
+export const NO_CAMERAS = `<p>Ring shared no cameras with Everkeep. ${START_IN_RING} Then come back here.</p>
+<p>Ring does not share cameras with end-to-end encryption. To use one, turn that off for the camera in the Ring app first.</p>`;
+
+/** Ring does not say whether Smart Alerts filter events, so this cannot be a warning. */
+export const MISSING_CLIPS =
+  'Everkeep can only save what Ring reports, so these Ring settings decide which clips you get. ' +
+  "In the Ring app, open the camera's Device Settings and check that motion detection is on, " +
+  'that Smart Alerts do not filter out what you want saved, and that Motion Zones cover the area.';
+
+/** What is wrong, why it matters, where to fix it. Empty when no camera has it. */
+export function motionOffNotice(names: string[]): string {
+  if (names.length === 0) return '';
+  const list = new Intl.ListFormat('en-US').format(names);
+  const [camera, settings] =
+    names.length === 1
+      ? ['this camera', "the camera's Device Settings"]
+      : ['these cameras', "each camera's Device Settings"];
+  return `<aside class="notice warn"><strong>Motion detection is off: ${escapeHtml(list)}</strong><p>Ring reports no motion from ${camera}, so Everkeep has no motion clips to save. To turn motion detection back on, open the Ring app, go to ${settings}, then Motion Settings.</p></aside>`;
+}
