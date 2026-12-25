@@ -1,0 +1,287 @@
+/* Everkeep production micro-interactions (Pine v4 Aurora).
+   Load right after pine-v4-kit/app/tokens.css + components.css (and optional templates.css).
+   Strict CSP safe (style-src 'self'): zero inline styles, zero scripts, zero timers.
+
+   STRICT EVENT-GATED CONTRACT (never fake success on a timer):
+   - .hero.is-live                           -> set ONLY when server confirms active saving right now
+   - .clip.is-just-saved                     -> set ONLY after clip write & close is server-confirmed
+   - .results:has(.pick input:checked) .bulk -> automatic CSS-only bulk bar entrance on real selection
+   - .seg:hover / .seg:focus-visible         -> timeline segment inspection feedback (no layout shift)
+   - .export-ready[data-export-state="ready"]-> set ONLY after ZIP final byte & SHA-256 are confirmed
+   - .case-bar[data-export-state="ready"]    -> paired confirmed header badge; stays neutral while "preparing"
+
+   Uses transform, opacity, and compositor-friendly box-shadow only. --t scales duration for QA (1 = normal). */
+
+:root {
+  --ek-t: var(--t, 1);
+  --ek-spring: var(--spring, linear(0, .129, .414, .726, .98, 1.139, 1.202, 1.192, 1.141, 1.076, 1.019, .98, .961, .959, .967, .98, .993, 1.002, 1.007, 1.009, 1.007, 1.005, 1.002, 1));
+  --ek-settle: var(--settle, linear(0, .064, .212, .392, .569, .724, .847, .937, .998, 1.033, 1.05, 1.054, 1.05, 1.042, 1.032, 1.023, 1.014, 1.008, 1.003, 1));
+  --ek-out: var(--out, cubic-bezier(.2, .8, .2, 1));
+  --ek-aurora: var(--aurora, #7dffc4);
+  --ek-aurora-soft: var(--aurora-soft, #a9ffd8);
+  --ek-green: var(--green, #1f9a62);
+  --ek-pine-700: var(--pine-700, #14694a);
+  --ek-gold: var(--gold, #ffc24b);
+  --ek-ink: var(--ink, #12291e);
+}
+
+/* ---- 1. Live saving aurora (strictly gated on .is-live; off/still otherwise) ---- */
+.hero .hero-art .aurora {
+  opacity: 0;
+  transform: none;
+  animation: none;
+}
+
+.hero.is-live .hero-art .aurora {
+  opacity: .85;
+  animation: ek-aurora-breathe calc(5s * var(--ek-t)) ease-in-out infinite;
+}
+
+.hero:not(.is-live) .live .beat::after {
+  animation: none;
+  opacity: 0;
+}
+
+.hero.is-live .live .beat::after {
+  animation: ek-dot-ping calc(2.5s * var(--ek-t)) var(--ek-out) infinite;
+}
+
+@keyframes ek-aurora-breathe {
+  0%, 100% { transform: none; opacity: .76; }
+  50% { transform: scale(1.02, 1.08); opacity: 1; }
+}
+
+@keyframes ek-dot-ping {
+  0% { transform: scale(.6); opacity: .82; }
+  70%, 100% { transform: scale(1.7); opacity: 0; }
+}
+
+/* ---- 2. Just-saved clip emerald aurora pulse (only when server adds .is-just-saved) ---- */
+.clip.is-just-saved {
+  position: relative;
+  box-shadow: 0 0 0 3px var(--ek-aurora-soft), 0 10px 26px -6px rgb(31 154 98 / .42), var(--lift, 0 10px 24px -8px rgb(60 45 15 / .22));
+  animation: ek-clip-land calc(.55s * var(--ek-t)) var(--ek-settle) both;
+}
+
+.clip.is-just-saved::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 3px var(--ek-aurora), 0 0 32px 6px rgb(125 255 196 / .65);
+  opacity: 0;
+  animation: ek-emerald-pulse calc(1.15s * var(--ek-t)) calc(.18s * var(--ek-t)) var(--ek-out) 1 both;
+}
+
+.clip.is-just-saved .tick {
+  animation: ek-tick-pop calc(.48s * var(--ek-t)) calc(.12s * var(--ek-t)) var(--ek-spring) both;
+}
+
+.clip.is-just-saved .tick .draw {
+  stroke-dasharray: 1;
+  animation: ek-stroke-draw calc(.26s * var(--ek-t)) calc(.24s * var(--ek-t)) ease-out both;
+}
+
+@keyframes ek-clip-land {
+  from { transform: translateY(-10px) scale(.97); opacity: .65; }
+  to { transform: none; opacity: 1; }
+}
+
+@keyframes ek-emerald-pulse {
+  0% { transform: scale(.985); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: scale(1.03); opacity: 0; }
+}
+
+@keyframes ek-tick-pop {
+  from { transform: scale(0); }
+  to { transform: scale(1); }
+}
+
+@keyframes ek-stroke-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* ---- 3. Bulk action bar entrance (CSS-only via :has or explicit [data-visible="true"]) ---- */
+.results:has(.pick input:checked) .bulk,
+.bulk[data-visible="true"] {
+  display: flex;
+  animation: ek-bulk-rise calc(.32s * var(--ek-t)) var(--ek-settle) both;
+}
+
+.clip:has(.pick input:checked) {
+  transition: transform calc(.22s * var(--ek-t)) var(--ek-settle), box-shadow calc(.18s * var(--ek-t)) var(--ek-out);
+}
+
+@keyframes ek-bulk-rise {
+  from { transform: translateY(24px) scale(.98); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+/* ---- 4. Incident timeline segment hover & keyboard focus ---- */
+.timeline .seg,
+.lane-track .seg {
+  position: relative;
+  cursor: pointer;
+  transition: transform calc(.2s * var(--ek-t)) var(--ek-settle), box-shadow calc(.18s * var(--ek-t)) var(--ek-out), filter calc(.18s * var(--ek-t)) var(--ek-out);
+}
+
+.timeline .seg.gap,
+.lane-track .seg.gap {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .timeline .seg:not(.gap):hover,
+  .lane-track .seg:not(.gap):hover {
+    transform: translateY(-2px);
+    z-index: 2;
+    filter: brightness(1.05);
+    box-shadow: 0 0 0 2px var(--ek-aurora-soft), 0 8px 16px -6px rgb(5 42 28 / .35);
+  }
+
+  .timeline .seg.owner:hover,
+  .lane-track .seg.owner:hover {
+    box-shadow: 0 0 0 2px var(--ek-gold), 0 8px 16px -6px rgb(169 90 16 / .35);
+  }
+}
+
+.timeline .seg:focus-visible,
+.lane-track .seg:focus-visible {
+  outline: 3px solid var(--ek-ink);
+  outline-offset: 2px;
+  z-index: 3;
+}
+
+.timeline .seg:not(.gap):active,
+.lane-track .seg:not(.gap):active {
+  transform: translateY(0) scale(.985);
+  transition-duration: .06s;
+}
+
+/* ---- 5. Case ZIP + 1-page PDF export confirmation glow (ONLY on confirmed data-export-state="ready") ---- */
+.export-ready[data-export-state="preparing"],
+.case-bar[data-export-state="preparing"] .export-ready-badge {
+  opacity: 0;
+  animation: none;
+  pointer-events: none;
+}
+
+.export-ready[data-export-state="ready"] {
+  position: relative;
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--ek-green), 0 12px 26px -10px rgb(20 122 76 / .34);
+  animation: ek-ready-confirm calc(.45s * var(--ek-t)) var(--ek-settle) both;
+}
+
+.export-ready[data-export-state="ready"]::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 0 3px var(--ek-aurora), 0 0 36px 6px rgb(125 255 196 / .62);
+  opacity: 0;
+  animation: ek-emerald-pulse calc(1.2s * var(--ek-t)) calc(.08s * var(--ek-t)) var(--ek-out) 1 both;
+}
+
+.export-ready[data-export-state="ready"] .tick {
+  animation: ek-tick-pop calc(.45s * var(--ek-t)) calc(.1s * var(--ek-t)) var(--ek-spring) both;
+}
+
+.export-ready[data-export-state="ready"] .tick .draw {
+  stroke-dasharray: 1;
+  animation: ek-stroke-draw calc(.26s * var(--ek-t)) calc(.2s * var(--ek-t)) ease-out both;
+}
+
+.case-bar[data-export-state="ready"] .export-ready-badge {
+  opacity: 1;
+  animation: ek-ready-confirm calc(.4s * var(--ek-t)) var(--ek-settle) both;
+}
+
+@keyframes ek-ready-confirm {
+  from { transform: translateY(8px) scale(.985); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+/* ---- 6. Tactile button & card polish aligned with components.css ---- */
+.btn > span {
+  transition: transform calc(.22s * var(--ek-t)) var(--ek-settle), filter calc(.16s * var(--ek-t));
+}
+
+.btn:active > span {
+  transform: none;
+  transition: transform .05s ease-out;
+}
+
+@media (hover: hover) {
+  .btn:hover > span {
+    transform: translateY(-7px);
+    filter: brightness(1.06);
+  }
+  .btn:hover:active > span {
+    transform: none;
+  }
+  .clip:not(.gap):hover {
+    transform: translateY(-4px);
+  }
+}
+
+/* ---- 7. Reduced motion: ZERO animations, ZERO transitions, ZERO pointer movement.
+   Full selector specificity + !important guarantees zero leaks on every hook and pseudo-element. ---- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+
+  .hero.is-live .hero-art .aurora,
+  .hero.is-live .live .beat::after,
+  .clip.is-just-saved,
+  .clip.is-just-saved::after,
+  .clip.is-just-saved .tick,
+  .clip.is-just-saved .tick .draw,
+  .results:has(.pick input:checked) .bulk,
+  .bulk[data-visible="true"],
+  .export-ready[data-export-state="ready"],
+  .export-ready[data-export-state="ready"]::after,
+  .export-ready[data-export-state="ready"] .tick,
+  .export-ready[data-export-state="ready"] .tick .draw,
+  .case-bar[data-export-state="ready"] .export-ready-badge {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+
+  .clip.is-just-saved::after,
+  .export-ready[data-export-state="ready"]::after {
+    opacity: 0 !important;
+  }
+
+  .clip:not(.gap):hover,
+  .clip:not(.gap):active,
+  .timeline .seg:not(.gap):hover,
+  .lane-track .seg:not(.gap):hover,
+  .timeline .seg:not(.gap):active,
+  .lane-track .seg:not(.gap):active,
+  .inc-card:hover {
+    transform: none !important;
+  }
+
+  .btn > span,
+  .btn:hover > span,
+  .btn:active > span,
+  .btn:hover:active > span {
+    transform: translateY(-5px) !important;
+  }
+
+  .btn.small > span,
+  .btn.small:hover > span,
+  .btn.small:active > span,
+  .btn.small:hover:active > span {
+    transform: translateY(-4px) !important;
+  }
+}

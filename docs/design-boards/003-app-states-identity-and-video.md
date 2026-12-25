@@ -139,8 +139,8 @@ Ring asks for this 10 to 12 business days before publishing. We plan to send it 
 | 0:00 to 0:05 | [Own your footage.](pine-v4-full/png/video-1-own.png) | A gloved hand sets down a parcel and presses a real Ring doorbell. Ring Appstore badge | "It happened at your door. The footage should be yours." |
 | 0:05 to 0:13 | [Saves itself.](pine-v4-full/png/video-2-saves.png) | That clip lands in Everkeep. Its check draws and the aurora lifts | "Everkeep saves new clips by itself. To your own PC, and your Google Drive." |
 | 0:13 to 0:19 | [Plain video files.](pine-v4-full/png/video-3-files.png) | Open the folder. Double-click. It plays | "They're plain video files. Open them anywhere, with or without us." |
-| 0:19 to 0:26 | [Outlives 180 days.](pine-v4-full/png/video-4-outlives.png) | Scroll back past the 180-day line. Open the old clip | "Ring keeps clips for up to 180 days. Yours stay as long as you want them." |
-| 0:26 to 0:36 | [One tap. Whole case.](pine-v4-full/png/video-5-case.png) | Tap Download case. Clips hop into the folder and the page slides out | "Parcel gone? One tap gives you the clips, the timeline and a one-page summary, ready to share." |
+| 0:19 to 0:26 | [Outlives 180 days.](pine-v4-full/png/video-4-outlives.png) | Scroll the dated folders in Drive. Open a saved clip | "Ring keeps clips for up to 180 days. Yours stay as long as you want them." |
+| 0:26 to 0:36 | [One tap. Whole case.](pine-v4-full/png/video-5-case.png) | Tap Download case. Clips hop into the folder and the page slides out | "Parcel gone? One tap gives you the clips, the timeline and a clear summary, ready to share." |
 | 0:36 to 0:42 | [$2.99 per camera, per month](pine-v4-full/png/video-6-price.png) | The price holds. Aurora breathing, nothing else | "Two ninety-nine per camera, per month. Cancel any time. Keep your files." |
 | 0:42 to 0:48 | [Everkeep](pine-v4-full/png/video-7-close.png) | Name and Ring Appstore badge | "Everkeep. Your footage, kept. Available in the Ring Appstore." |
 
