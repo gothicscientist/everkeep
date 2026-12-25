@@ -120,7 +120,9 @@ export async function readLiveStatus(
 function cameraState(
   camera: CameraRecord & { online?: boolean },
   paid: boolean,
-  signedOut = false,
+  signedOut: boolean,
+  /** False when Ring did not answer the latest check. */
+  current: boolean,
 ): string {
   const [mark, look, words] = camera.encrypted
     ? ['!', 'gap', 'Encrypted · Cannot save while encryption is on']
@@ -128,16 +130,20 @@ function cameraState(
       ? ['·', 'muted', 'Not saving while Ring is signed out']
       : !paid
         ? ['·', 'muted', 'Not in your plan · Not saved']
-        : camera.motionOff
+        : current && camera.motionOff
           ? ['!', 'gap', 'In your plan · Motion detection is off in Ring']
-          : camera.online === false
+          : current && camera.online === false
             ? ['!', 'gap', 'In your plan']
             : camera.encrypted === undefined
               ? ['·', 'muted', 'In your plan · Ring did not say whether it is encrypted']
               : ['✓', '', 'In your plan'];
-  // While Ring is signed out, what it said last may no longer be true.
+  // While Ring is signed out or not answering, what it said last may no longer be true.
   const connection =
-    signedOut || camera.online === undefined ? '' : camera.online ? ' · Online' : ' · Offline now';
+    signedOut || !current || camera.online === undefined
+      ? ''
+      : camera.online
+        ? ' · Online'
+        : ' · Offline now';
   return `<span class="tick ${look}" aria-hidden="true">${mark}</span><div class="grow"><strong>${escapeHtml(camera.name)}</strong><div class="sub">${words}${connection}</div></div>`;
 }
 
@@ -214,8 +220,10 @@ ${NEW_HERE}
     let status = await readLiveStatus(deps, accountIds, now());
     const checked = req.query.checked === '1';
     let answered = true;
-    if (!status.planActive || checked) {
+    const known = await stores.cameras.list(accountIds);
+    if (!status.planActive || checked || known.every((c) => c.removedAt)) {
       // "Check my plan" leads here, often right after paying: ask Ring now.
+      // And only Ring can say that it shares no cameras.
       answered = await askRing(accountIds);
       status = await readLiveStatus(deps, accountIds, now());
     }
@@ -228,6 +236,7 @@ ${NEW_HERE}
     );
     const paid = (camera: CameraRecord) => isPaid(camera, billing.get(camera.accountId), now());
     const paidCount = cameras.filter(paid).length;
+    const current = (camera: CameraRecord) => deps.coverage.isCurrent(camera.accountId);
 
     // Billing status: "Paid through [date]" (never "Renews").
     let planCopy: string;
@@ -280,11 +289,15 @@ ${NEW_HERE}
         ? `<ul class="rows">${cameras
             .map(
               (c) =>
-                `<li>${cameraState(c, paid(c), signedOut)}<a href="/ring/linked">Details</a></li>`,
+                `<li>${cameraState(c, paid(c), signedOut, current(c))}<a href="/ring/linked">Details</a></li>`,
             )
             .join('')}</ul>${
-            !signedOut && cameras.some((c) => c.online === false)
+            !signedOut && cameras.some((c) => current(c) && c.online === false)
               ? `<p class="sub">${OFFLINE_MEANS}</p>`
+              : ''
+          }${
+            !signedOut && !cameras.every(current)
+              ? '<p class="sub">Ring did not answer the last time we asked, so camera details may be out of date.</p>'
               : ''
           }`
         : signedOut

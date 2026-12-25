@@ -92,6 +92,8 @@ function cameraLine(
   accountId: string,
   planMode: CameraPlanMode,
   signedOut: boolean,
+  /** Ring answered just now. */
+  answered: boolean,
 ): string {
   const missed = camera.missed === 1 ? '1 event was' : `${camera.missed} events were`;
   const status =
@@ -109,9 +111,9 @@ function cameraLine(
               ? 'In your plan.'
               : 'In your plan. Ring did not say whether video encryption is on.';
   // The label carries the meaning; its color only repeats it.
-  // While Ring is signed out, what it said last may no longer be true.
+  // While Ring is signed out or not answering, what it said last may no longer be true.
   const connection =
-    signedOut || camera.online === undefined
+    signedOut || !answered || camera.online === undefined
       ? ''
       : camera.online
         ? '<span class="chip">Online</span>'
@@ -267,8 +269,8 @@ ${timeZoneSelect(savedZone)}
     const html = [
       old ? `<p>Ring is not answering. This is from ${old.date}, ${old.time}.</p>` : '',
       planLine,
-      `<ul>${cameras.map((camera) => cameraLine(camera, accountId, planMode, signedOut)).join('')}</ul>`,
-      !signedOut && cameras.some((camera) => camera.online === false)
+      `<ul>${cameras.map((camera) => cameraLine(camera, accountId, planMode, signedOut, answered)).join('')}</ul>`,
+      !signedOut && answered && cameras.some((camera) => camera.online === false)
         ? `<p>${OFFLINE_MEANS}</p>`
         : '',
       // Only what Ring said just now, and only for cameras Everkeep saves.

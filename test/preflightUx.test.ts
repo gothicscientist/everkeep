@@ -146,6 +146,80 @@ describe('camera status', () => {
   });
 });
 
+describe('when Ring does not answer', () => {
+  const DEVICES = 'GET /v1/devices';
+  const SUBSCRIPTIONS = 'GET /v1/accounts/me/subscriptions';
+  const STALE = 'Ring did not answer the last time we asked';
+
+  it('never says Ring shared no cameras when the camera list was never read', async () => {
+    const context = setup();
+    const cookie = cookieOf(await link(context, alice));
+    const read = async (path: string) =>
+      (await request(context.app).get(path).set('Cookie', cookie).expect(200)).text;
+    context.fake.setDevices(alice.accountId, [DOOR]);
+    context.fake.setSubscriptions(alice.accountId, [
+      { devices: ['d1'], expiresAt: NOW + 30 * DAY },
+    ]);
+    // The plan is known, so Settings would not need to ask Ring for that.
+    await context.billing.reconcile(alice.accountId);
+    expect(await context.stores.cameras.list([alice.accountId])).toEqual([]);
+
+    for (const path of ['/settings', '/settings?checked=1', '/ring/linked']) {
+      context.fake.failNext(DEVICES, 400);
+      const text = await read(path);
+      expect(text, path).not.toContain('Ring shared no cameras');
+      expect(text, path).toContain('We could not read your cameras from Ring.');
+    }
+    // Ring answers again: a plain visit to Settings finds the camera.
+    const text = await read('/settings');
+    expect(text).toContain('<strong>Front Door</strong>');
+    expect(text).not.toContain('Ring shared no cameras');
+  });
+
+  it('asks Ring before Settings says that none are shared any more', async () => {
+    const context = await customer([DOOR]);
+    context.fake.setDevices(alice.accountId, []);
+    await context.maintain();
+    context.fake.failNext(DEVICES, 400);
+    expect(await context.read('/settings')).not.toContain('Ring shared no cameras');
+    expect(await context.read('/settings')).toContain('Ring shared no cameras');
+  });
+
+  it('shows no status from before as if it were true now', async () => {
+    const devices = [{ ...DOOR, motion: 'off' as const }, { ...GARAGE, offline: true }];
+    for (const operation of [DEVICES, SUBSCRIPTIONS]) {
+      for (const path of ['/ring/linked', '/ring/linked?checked=1', '/settings?checked=1']) {
+        const label = `${operation} ${path}`;
+        const context = await customer(devices);
+        context.fake.failNext(operation, 400);
+        const text = await context.read(path);
+        expect(text, label).toContain('<strong>Garage</strong>');
+        expect(text, label).not.toMatch(/Online|Offline now|An offline camera sends/);
+        expect(text, label).not.toContain('Motion detection is off');
+        expect(text, label).toMatch(/Ring is not answering\. This is from|Ring did not answer the last/);
+      }
+    }
+  });
+
+  it('remembers a failed check on a page that does not ask, until Ring answers', async () => {
+    const context = await customer([DOOR, { ...GARAGE, offline: true }]);
+    expect(await context.read('/settings')).not.toContain(STALE);
+    // The scheduled check fails too, with no customer looking.
+    for (const check of [() => context.read('/ring/linked'), () => context.maintain()]) {
+      context.fake.failNext(DEVICES, 400);
+      await check();
+      const text = await context.read('/settings');
+      expect(text).toContain(STALE);
+      expect(text).not.toMatch(/Online|Offline now|An offline camera sends/);
+
+      await context.maintain();
+      expect(await context.row('/settings', 'Front Door')).toContain('Online');
+      expect(await context.row('/settings', 'Garage')).toContain('Offline now');
+      expect(await context.read('/settings')).not.toContain(STALE);
+    }
+  });
+});
+
 describe('Ring settings that stop clips', () => {
   const OFF = 'Motion detection is off';
 
