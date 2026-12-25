@@ -557,7 +557,7 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
       });
   } else {
     for (const item of timeline.gaps) {
-      const text = `• ${wrapLongTokens(shown(item.cameraName), 32)} offline ${gapTimes(item.gap, timeline.timeZone)}`;
+      const text = `• ${wrapLongTokens(shown(item.cameraName), 32)} offline ${gapTimes(item.gap, timeline.timeZone, item.current)}`;
       const h = doc.font(fontRegular).fontSize(8.2).heightOfString(text, { width: pageWidth - 8 });
       ensureSpace(Math.ceil(h) + 4);
       doc
