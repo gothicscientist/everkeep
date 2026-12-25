@@ -178,6 +178,50 @@ describe('offline gaps', () => {
     expect(await shown(context)).toEqual(['Garage offline since 3:10 PM']);
   });
 
+  it('uses a check that ran long before a late event arrived', async () => {
+    const context = await customer(); // Ring's list says that it is online
+    later(30 * MINUTE);
+    await context.maintain();
+    later(MINUTE);
+    await status(context, 'device_offline', NOW + 10 * MINUTE);
+    expect(await shown(context)).toEqual(['Garage offline from 3:10 PM to 3:30 PM or earlier']);
+  });
+
+  it('does not end a late gap with a check made a minute after it began', async () => {
+    const context = await customer([DOOR]);
+    later(30 * MINUTE);
+    context.fake.setDevices(alice.accountId, [DOOR, GARAGE]); // first seen online at 3:30
+    await context.maintain();
+    later(MINUTE);
+    await status(context, 'device_offline', NOW + 29 * MINUTE);
+    expect(await shown(context)).toEqual(['Garage offline since 3:29 PM']);
+  });
+
+  it('keeps an event from after Ring confirmed the link but before we stored it', async () => {
+    const context = await customer();
+    later(5 * MINUTE);
+    const removed = Date.now();
+    later(MINUTE);
+    const confirmedAt = Date.now();
+    later(2 * MINUTE);
+    const relinked = await link(context, alice, 'code-2');
+    context.cookie = relinked.headers['set-cookie']![0]!.split(';')[0]!;
+    const { connections } = context.stores;
+    const connection = (await connections.get(alice.accountId))!;
+    await connections.replace({ ...connection, confirmedAt }, connection.version);
+    later(MINUTE);
+    await context.maintain();
+    await status(context, 'device_offline', confirmedAt + MINUTE);
+    const body = ringPayload({
+      accountId: alice.accountId,
+      type: 'app_integration_removed',
+      attributes: { timestamp: removed },
+    });
+    await deliver(context.app, body).expect(200);
+    await context.queue.idle();
+    expect(await shown(context)).toEqual(['Garage offline since 3:07 PM']);
+  });
+
   it('keeps nothing from before the current link', async () => {
     const context = await customer();
     await status(context, 'device_offline', FROM);
