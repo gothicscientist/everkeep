@@ -63,8 +63,13 @@ jobs:
           } | tee why.log
           # One annotation on the pull request: %, CR and LF have to be coded.
           echo "::error title=Release check failed::$(tail -c 6000 why.log | sed 's/%/%25/g; s/\r/%0D/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+      - name: Check the server template
+        run: pipx run cfn-lint==1.64.0 --region us-east-1 --template deploy/cloudformation.yaml
+  companion-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
       - name: Check the NAS companion container
         shell: bash
         run: sudo --preserve-env=CI bash companion/test/container.test.sh
-      - name: Check the server template
-        run: pipx run cfn-lint==1.64.0 --region us-east-1 --template deploy/cloudformation.yaml
