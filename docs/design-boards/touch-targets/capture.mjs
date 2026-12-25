@@ -68,6 +68,8 @@ async function newHouse(ready) {
   ctx.fake.setSubscriptions(customer.accountId, ready
     ? [{ devices: ['front', 'drive', 'garage', 'longcam'], expiresAt: now + 30 * DAY }] : []);
   const cookie = (await link(ctx, customer)).headers['set-cookie'][0].split(';')[0];
+  // The first-visit tour would cover /ring/linked. It has its own board: ../first-tour.
+  await ctx.stores.users.setTourSeen((await ctx.stores.users.findByEmail(customer.email)).id);
   await ctx.maintain();
   const post = (path, body = {}) =>
     request(ctx.app).post(path).set('Cookie', cookie).set('Origin', ORIGIN).type('form').send(body);
