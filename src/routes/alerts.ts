@@ -75,7 +75,7 @@ export function alertsRouter(deps: AlertsRouterDeps): Router {
 <p><label class="check"><input type="checkbox" name="savingStopped" value="yes"${prefs.savingStopped ? ' checked' : ''}> Saving stopped (immediate alert if Ring or Google Drive disconnects, or Drive fills up)</label></p>
 <p><label class="check"><input type="checkbox" name="cameraOffline" value="yes"${prefs.cameraOffline ? ' checked' : ''}> Camera offline &amp; back online (sent only after 15 minutes offline)</label></p>
 <p><label>Camera offline emails, at most <select name="offlineEvery"><option value="day"${prefs.offlineEvery === 'day' ? ' selected' : ''}>once a day</option><option value="week"${prefs.offlineEvery === 'week' ? ' selected' : ''}>once a week</option></select></label></p>
-<p class="sub">With once a week, you may hear about an offline camera up to 7 days later. Saving stopped alerts always come right away.</p>
+<p class="sub">With once a week, you may hear about an offline camera up to 7 days later. If it comes back before that email is sent, no email goes out. Saving stopped alerts always come right away.</p>
 <p><label class="check"><input type="checkbox" name="monthlyDigest" value="yes"${prefs.monthlyDigest ? ' checked' : ''}> Monthly backup summary</label></p>
 <button class="btn" type="submit"><span>Save email preferences</span></button>
 </form>

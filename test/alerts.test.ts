@@ -492,6 +492,8 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     clock += HOUR;
     expect(await run()).toEqual(['Front Door is offline']);
     expect(mail.sent[0]!.text).toContain('Since 3:00 PM.');
+    const firstBody = mail.sent[0]!.html.slice(mail.sent[0]!.html.indexOf('<table'));
+    expect(firstBody.split('Since 3:00 PM.').length - 1).toBe(1);
 
     // Two more go offline on different days. A day later is too soon to say so.
     await turn('b', 'offline');
@@ -513,10 +515,13 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect(await run()).toEqual([]);
     clock += 60_000;
     expect(await run()).toEqual(['2 cameras are offline']);
-    const { text } = mail.sent.at(-1)!;
+    const { text, html } = mail.sent.at(-1)!;
     expect(text).toContain(
       "Garage since Dec 20, 2026, 4:00 PM; Backyard since Dec 22, 2026, 4:00 PM. New clips can't be saved until they reconnect.",
     );
+    const weeklyBody = html.slice(html.indexOf('<table'));
+    expect(weeklyBody.split('Dec 20, 2026, 4:00 PM').length - 1).toBe(1);
+    expect(weeklyBody.split('Dec 22, 2026, 4:00 PM').length - 1).toBe(1);
     expect(text).toContain('1. Check your Wi-Fi.\n');
     expect(text).not.toContain('dropped together');
     expect(text).not.toContain('Front Door');
@@ -654,6 +659,7 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     const weekly = await request(ctx.app).get('/settings/emails').set('Cookie', cookie).expect(200);
     expect(weekly.text).toContain('<option value="week" selected>once a week</option>');
     expect(weekly.text).not.toContain('<option value="day" selected>');
+    expect(weekly.text).toContain('If it comes back before that email is sent, no email goes out.');
     expect(weekly.text).toContain('Saving stopped alerts always come right away.');
 
     // A missing or unknown choice changes nothing.

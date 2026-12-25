@@ -288,7 +288,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   </div>
   ${newIncidentForm('Create incident')}
 </section>
-<p class="sub"><a href="/clips">Clips</a> · <a href="/ring/linked">Your cameras</a></p>
+<p class="clip-links"><a href="/clips">Clips</a><a href="/ring/linked">Your cameras</a></p>
 </div>`;
     } else {
       const summaries = await Promise.all(
@@ -359,7 +359,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   </div>
 </details>
 <ul class="inc-list">${cards}</ul>
-<p class="sub"><a href="/clips">Clips</a> · <a href="/ring/linked">Your cameras</a></p>
+<p class="clip-links"><a href="/clips">Clips</a><a href="/ring/linked">Your cameras</a></p>
 </div>`;
     }
 
@@ -863,7 +863,7 @@ ${notesPreviewHtml}
   ${editSection}
 </div>
 ${deleteSection}
-<p class="sub"><a href="/incidents">All incidents</a> · <a href="/clips">Clips</a></p>
+<p class="clip-links"><a href="/incidents">All incidents</a><a href="/clips">Clips</a></p>
 </div>`,
       { nav: 'incidents' },
     );

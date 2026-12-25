@@ -72,13 +72,13 @@ function wrapHtml(options: {
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(options.preview)}</div>
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F4F1E8;padding:24px 12px;">
 <tr><td align="center">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#FFFFFF;border-radius:14px;overflow:hidden;border:1px solid #E3DEC9;">
-<tr><td style="background:${bannerBg};padding:24px 28px;border-bottom:4px solid ${accentBar};">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;table-layout:fixed;background:#FFFFFF;border-radius:14px;overflow:hidden;border:1px solid #E3DEC9;">
+<tr><td style="background:${bannerBg};padding:24px 28px;border-bottom:4px solid ${accentBar};overflow-wrap:anywhere;word-break:break-word;">
 <p style="margin:0 0 8px 0;font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:#B8DEC9;font-weight:600;">EVERKEEP</p>
-<h1 style="margin:0;font-size:24px;line-height:1.25;color:#F7F5EE;font-weight:700;">${escapeHtml(options.headline)}</h1>
-${options.subline ? `<p style="margin:8px 0 0 0;font-size:15px;line-height:1.45;color:#D6E5DC;">${escapeHtml(options.subline)}</p>` : ''}
+<h1 style="margin:0;font-size:24px;line-height:1.25;color:#F7F5EE;font-weight:700;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(options.headline)}</h1>
+${options.subline ? `<p style="margin:8px 0 0 0;font-size:15px;line-height:1.45;color:#D6E5DC;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(options.subline)}</p>` : ''}
 </td></tr>
-<tr><td style="padding:24px 28px;font-size:15px;line-height:1.55;color:#14211B;">
+<tr><td style="padding:24px 28px;font-size:15px;line-height:1.55;color:#14211B;overflow-wrap:anywhere;word-break:break-word;">
 ${options.bodyHtml}
 ${
   options.cta
@@ -424,7 +424,15 @@ export function renderOfflineGapEmail(input: {
   const stepsHtml = `<ol style="margin:14px 0 16px 0;padding-left:20px;">${steps
     .map((s) => `<li style="margin:6px 0;">${escapeHtml(s)}</li>`)
     .join('')}</ol>`;
-  const bodyHtml = `<p style="margin:0 0 8px 0;">${escapeHtml(since)} ${escapeHtml(effect)}</p>
+  const listHtml = sinceEach
+    ? `<ul style="margin:0 0 14px 0;padding:0;list-style:none;">${sinceEach
+        .map(
+          (time, index) =>
+            `<li style="padding:8px 0;border-bottom:1px solid #EAE5D5;"><strong>${escapeHtml(input.cameras[index] ?? 'Camera')}</strong><br><span style="color:#55665E;">Since ${escapeHtml(time)}</span></li>`,
+        )
+        .join('')}</ul>`
+    : `<p style="margin:0 0 8px 0;">${escapeHtml(effect)}</p>`;
+  const bodyHtml = `${listHtml}
 ${stepsHtml}
 ${others ? `<p style="margin:0 0 6px 0;">${escapeHtml(others)}</p>` : ''}
 <p style="margin:0;color:#55665E;">${escapeHtml(safeLine)}</p>`;
@@ -434,7 +442,7 @@ ${others ? `<p style="margin:0 0 6px 0;">${escapeHtml(others)}</p>` : ''}
     preview: `${since} ${effect}`,
     bannerTone: 'quiet',
     headline: title,
-    subline: since,
+    subline: sinceEach ? effect : since,
     bodyHtml,
     cta: { label: 'Open Everkeep', url: input.openUrl },
     footer: {
