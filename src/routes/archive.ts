@@ -113,11 +113,14 @@ export function clipTick(status: ClipRecord['status']): string {
   return `<span class="tick${cls}" aria-hidden="true">${mark}</span>`;
 }
 
-/** Says "or earlier" when we only found out later. */
-export function gapTimes(gap: OfflineGap, timeZone: string): string {
+/**
+ * Says "or earlier" when we only found out later. Without `current`, Ring cannot tell
+ * whether a gap that has no end yet is over, so it is not said to go on.
+ */
+export function gapTimes(gap: OfflineGap, timeZone: string, current = true): string {
   const start = dateAndTime(gap.startedAt, timeZone);
   const from = `${start.time}${gap.startExact ? '' : ' or earlier'}`;
-  if (gap.endedAt === undefined) return `since ${from}`;
+  if (gap.endedAt === undefined) return current ? `since ${from}` : `from ${from}, end not known`;
   const end = dateAndTime(gap.endedAt, timeZone);
   const day = end.date === start.date ? '' : `${end.date}, `;
   return `from ${from} to ${day}${end.time}${gap.endExact ? '' : ' or earlier'}`;
@@ -340,12 +343,13 @@ ${active}
     timeZone: string,
     incidents: OpenIncident[],
     moreIncidents: boolean,
+    current: (accountId: string) => boolean,
   ): string {
     const deviceId = (item.clip ?? item.gap).deviceId;
     const camera = cameras.get(deviceId);
     const name = escapeHtml(camera?.name ?? item.clip?.deviceName ?? 'Camera');
     if (item.gap) {
-      const times = gapTimes(item.gap, timeZone).replace(/ (?=[AP]M)/g, '&nbsp;');
+      const times = gapTimes(item.gap, timeZone, current(item.gap.accountId)).replace(/ (?=[AP]M)/g, '&nbsp;');
       return `<li class="clip-row"><span class="thumb off"><span class="tick gap" aria-hidden="true">!</span></span><div class="clip-body"><p class="clip-top"><strong class="bad">Offline</strong> ${times}</p><p class="clip-where">${name}</p></div></li>`;
     }
     const { clip } = item;
@@ -459,6 +463,7 @@ ${active}
     const signedOut = new Set(
       connections.filter(({ status }) => status === 'needs_relink').map((c) => c.accountId),
     );
+    const current = (accountId: string) => deps.isCurrent(accountId) && !signedOut.has(accountId);
     const offline = savable.filter(
       (camera) => camera.online === false && !signedOut.has(camera.accountId),
     );
@@ -504,7 +509,7 @@ ${active}
     const byId = new Map(cameras.map((camera) => [camera.deviceId, camera]));
     const list = [...days].map(
       ([date, group]) =>
-        `<section class="stack-sm">${heading(date)}<ul class="rows clip-list">${group.map((item) => line(item, byId, timeZone, incidents, allIncidents.length > incidents.length)).join('')}</ul></section>`,
+        `<section class="stack-sm">${heading(date)}<ul class="rows clip-list">${group.map((item) => line(item, byId, timeZone, incidents, allIncidents.length > incidents.length, current)).join('')}</ul></section>`,
     );
     const filtered = ['camera', 'type', 'show', 'from', 'to', 'view'].some((name) => params[name]);
     if (list.length === 0) {
