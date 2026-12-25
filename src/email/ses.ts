@@ -62,6 +62,7 @@ export function createEmailTransport(
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
         if (!res.ok) {
+          await res.body?.cancel();
           throw new EmailSendError(`Email simulator returned ${res.status}`, res.status);
         }
         const parsed = (await res.json().catch(() => ({}))) as { messageId?: string };
@@ -120,15 +121,15 @@ export function createEmailTransport(
           return { messageId: parsed.MessageId ?? 'ses-ok' };
         }
         const retryable = res.status === 429 || res.status >= 500;
+        const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'), current.getTime());
+        await res.body?.cancel();
         if (!retryable || attempt >= MAX_ATTEMPTS) {
           throw new EmailSendError(`AWS SES returned ${res.status}`, res.status);
         }
-        const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'), current.getTime());
         const waitMs = retryAfterMs ?? 500 * 2 ** (attempt - 1);
         if (waitMs > MAX_RETRY_WAIT_MS) {
           throw new EmailSendError(`AWS SES returned ${res.status}`, res.status);
         }
-        await res.body?.cancel();
         await sleep(waitMs);
       }
     },

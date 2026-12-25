@@ -18,9 +18,14 @@ const PRIVATE_FIELD =
 const PRIVATE_TEXT: [RegExp, string][] = [
   // Pre-signed links and sign-in links carry their secret after the "?".
   [/(https?:\/\/[^\s?#"']+)[?#][^\s"']*/gi, `$1?${HIDDEN}`],
-  [/\b(Bearer|Basic)\s+[^\s"',]+/gi, `$1 ${HIDDEN}`],
+  // Relative URLs or query fragments can also carry codes, nonces or tokens.
+  [
+    /([?&](?:token|code|nonce|secret|sig|signature|state|email|password|key|access_token|refresh_token)=)[^&\s"'#]+/gi,
+    `$1${HIDDEN}`,
+  ],
+  [/\b(Bearer|Basic|AWS4-HMAC-SHA256)\s+[^\s"',]+/gi, `$1 ${HIDDEN}`],
   [/[^\s@"'<>:=]+@[^\s@"'<>]+\.[a-z]{2,}/gi, HIDDEN],
-  [/\bv1(\.[\w-]+){3}/g, HIDDEN], // our own encrypted values
+  [/\bv1(\.[\w-]+){2,3}/g, HIDDEN], // our own signed or encrypted values
   [/\beyJ[\w-]+(\.[\w-]+)*/g, HIDDEN], // JSON web tokens
   [/\b(AKIA|ASIA)[A-Z0-9]{16}\b/g, HIDDEN],
   [/\b(ya29\.|GOCSPX-|1\/\/)[\w-]+/g, HIDDEN], // Google tokens and client secrets
@@ -49,9 +54,11 @@ export function createLogger({
   write = (line, level) => (level === 'error' ? console.error(line) : console.log(line)),
   now = () => new Date(),
 }: LoggerOptions = {}): Logger {
+  const orderedSecrets = [...secrets].sort((a, b) => b.length - a.length);
+
   function clean(text: string, name = ''): string {
     let result = text;
-    for (const secret of secrets) result = result.replaceAll(secret, HIDDEN);
+    for (const secret of orderedSecrets) result = result.replaceAll(secret, HIDDEN);
     for (const [pattern, replacement] of PRIVATE_TEXT) {
       result = result.replace(pattern, replacement);
     }

@@ -13,7 +13,7 @@ import { createTokenCipher } from '../src/crypto.js';
 import { silentLogger } from '../src/log.js';
 import { createDatabaseBackup } from '../src/ops/databaseBackup.js';
 import { createRingClient } from '../src/ring/client.js';
-import { createRingHttp } from '../src/ring/http.js';
+import { createRingHttp, RingApiError } from '../src/ring/http.js';
 import { openSqliteStores } from '../src/store/sqlite.js';
 import type { Stores } from '../src/store/types.js';
 import { link, ORIGIN, setup } from './helpers/setup.js';
@@ -386,6 +386,10 @@ describe('Ring HTTP resilience, SSRF redirect guard, and picture deduplication',
       'https://localhost/secret',
       'https://sub.localhost/secret',
       'https://[::1]/secret',
+      'https://[::169.254.169.254]/latest/meta-data/',
+      'https://[64:ff9b::169.254.169.254]/latest/meta-data/',
+      'https://[100::1]/internal',
+      'https://[2001:db8::1]/internal',
       'https://10.0.0.5/internal',
       'https://172.16.0.1/internal',
       'https://192.168.1.1/router',
@@ -616,5 +620,52 @@ describe('AWS resilience and restart-safe database backup uploads', () => {
     await restarted.runIfDue();
     expect(uploaded).toEqual(['everkeep-20261225T120000Z.db.enc']);
     expect(readdirSync(folder).sort()).toEqual(['everkeep-20261225T120000Z.db.enc']);
+  });
+});
+
+describe('Ring token rotation concurrency', () => {
+  it('reuses an already-rotated token when a second caller receives a staggered 401', async () => {
+    const context = setup();
+    await link(context, alice);
+    const initial = await context.connections.authFor(alice.accountId);
+    const refreshesBefore = context.fake.calls('POST', '/oauth/token').length;
+
+    let releaseSecond = () => {};
+    const secondBlocked = new Promise<void>((done) => (releaseSecond = done));
+    let secondStarted = () => {};
+    const secondReady = new Promise<void>((done) => (secondStarted = done));
+
+    // Caller B starts with the old token, waits until Caller A has finished refreshing,
+    // and only then receives its staggered 401.
+    const seenByB: string[] = [];
+    const callB = context.connections.withAuth(alice.accountId, async (auth) => {
+      seenByB.push(auth.accessToken);
+      if (auth.accessToken === initial.accessToken) {
+        secondStarted();
+        await secondBlocked;
+        throw new RingApiError('device list', 401);
+      }
+      return 'b-ok';
+    });
+    await secondReady;
+
+    const seenByA: string[] = [];
+    const callA = context.connections.withAuth(alice.accountId, async (auth) => {
+      seenByA.push(auth.accessToken);
+      if (auth.accessToken === initial.accessToken) {
+        throw new RingApiError('device list', 401);
+      }
+      return 'a-ok';
+    });
+
+    expect(await callA).toBe('a-ok');
+    expect(context.fake.calls('POST', '/oauth/token')).toHaveLength(refreshesBefore + 1);
+
+    releaseSecond();
+    expect(await callB).toBe('b-ok');
+    // Caller B reused the token Caller A already stored: Ring was NOT refreshed a second time.
+    expect(context.fake.calls('POST', '/oauth/token')).toHaveLength(refreshesBefore + 1);
+    expect(seenByA[1]).not.toBe(initial.accessToken);
+    expect(seenByB[1]).toBe(seenByA[1]);
   });
 });

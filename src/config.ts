@@ -1,5 +1,28 @@
 import { dirname, join } from 'node:path';
-import { normalizeEmail } from './auth/emailAuth.js';
+
+/** Lowercase public DNS domain with at least two valid labels and an alphabetic TLD. */
+const DOMAIN_RE = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
+/** RFC 5322 dot-atom local-part characters (no spaces, quotes, angle brackets or commas). */
+const EMAIL_LOCAL_RE = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+$/;
+
+/** Strict single-address check: no display names, angle brackets, or malformed/double-dot domains. */
+function isPlainEmail(value: string): boolean {
+  if (value.length < 3 || value.length > 254) return false;
+  const parts = value.split('@');
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts as [string, string];
+  if (
+    !local ||
+    local.length > 64 ||
+    local.startsWith('.') ||
+    local.endsWith('.') ||
+    local.includes('..') ||
+    !EMAIL_LOCAL_RE.test(local)
+  ) {
+    return false;
+  }
+  return domain.length <= 253 && DOMAIN_RE.test(domain.toLowerCase());
+}
 
 export interface Config {
   nodeEnv: 'development' | 'test' | 'production';
@@ -189,9 +212,7 @@ export function loadCompanyDetails(env: Env): { company?: CompanyDetails; missin
     COMPANY_POSTAL_ADDRESS: read('COMPANY_POSTAL_ADDRESS'),
     COMPANY_STATE: read('COMPANY_STATE'),
     COMPANY_SINCE_YEAR: read('COMPANY_SINCE_YEAR', (value) => /^(19|20)\d\d$/.test(value)),
-    CONTACT_EMAIL_DOMAIN: read('CONTACT_EMAIL_DOMAIN', (value) =>
-      /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(value),
-    ),
+    CONTACT_EMAIL_DOMAIN: read('CONTACT_EMAIL_DOMAIN', (value) => DOMAIN_RE.test(value)),
     PAGES_EFFECTIVE_DATE: read('PAGES_EFFECTIVE_DATE', isDay),
   };
   const missing = Object.entries(settings).flatMap(([name, value]) => (value ? [] : [name]));
@@ -291,7 +312,7 @@ export function loadEmailConfig(env: Env): EmailConfig | undefined {
     }
     return undefined;
   }
-  if (!normalizeEmail(fromEmail)) {
+  if (!isPlainEmail(fromEmail)) {
     throw new Error('SES_FROM_EMAIL must be one email address, such as hello@example.com');
   }
 

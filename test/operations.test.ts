@@ -75,6 +75,24 @@ describe('logs', () => {
     expect(text).toContain('https://media.ring.test/clip.mp4?[redacted]');
   });
 
+  it('redacts relative query secrets, 3-part v1 tokens, SigV4 headers, and overlapping secrets', () => {
+    const { logger, lines } = capture(['short-sec', 'short-sec-extended-tail']);
+    logger.info('failed on /auth/magic?token=short123&code=654321&nonce=abc999');
+    logger.error('bad token v1.payload123.sig456', {
+      reason: 'AWS4-HMAC-SHA256 Credential=EXAMPLE/20261225/us-east-1/ses/aws4_request',
+      detail: 'saw short-sec-extended-tail here',
+    });
+    const text = lines.join('\n');
+    expect(text).not.toContain('short123');
+    expect(text).not.toContain('654321');
+    expect(text).not.toContain('abc999');
+    expect(text).not.toContain('payload123');
+    expect(text).not.toContain('sig456');
+    expect(text).not.toContain('Credential=EXAMPLE');
+    expect(text).not.toContain('extended-tail');
+    expect(text).toContain('/auth/magic?token=[redacted]&code=[redacted]&nonce=[redacted]');
+  });
+
   it('keep the identifiers that support needs', () => {
     const { logger, lines } = capture();
     const accountId = `ava1.ring.account.${'A'.repeat(60)}`;
@@ -184,6 +202,52 @@ describe('stopping', () => {
     await context.backup.runDue();
     expect(context.fake.requests).toHaveLength(calls);
     expect(await due()).toBe(1); // the next start does it
+  });
+
+  it('waits for an in-flight alert pass to finish before idle() resolves', async () => {
+    let releaseSend = () => {};
+    let sendStarted = () => {};
+    const started = new Promise<void>((done) => (sendStarted = done));
+    const gate = new Promise<void>((done) => (releaseSend = done));
+    const sent: string[] = [];
+    const context = setup({
+      emailTransport: {
+        async send(message) {
+          sendStarted();
+          await gate;
+          sent.push(message.subject);
+          return { messageId: 'msg-1' };
+        },
+      },
+    });
+    const account = { accountId: 'account-alice', email: 'alice@example.com' };
+    await link(context, account);
+    await context.stores.billing.put({
+      accountId: account.accountId,
+      coverage: [{ deviceIds: ['d1'], locationIds: [], expiresAt: Date.now() + 60_000 }],
+      updatedAt: Date.now(),
+    });
+    await context.stores.drive.put({
+      accountId: account.accountId,
+      sealedTokens: 'sealed',
+      status: 'needs_reconnect',
+      connectedAt: Date.now() - 10_000,
+    });
+
+    const first = context.alerts.runDue();
+    await started;
+    // A second concurrent runDue skips immediately while the first is in flight.
+    expect(await context.alerts.runDue()).toEqual({ sent: 0 });
+    let drained = false;
+    const idling = context.alerts.idle().then(() => {
+      drained = true;
+    });
+    await new Promise((done) => setTimeout(done, 15));
+    expect(drained).toBe(false);
+    releaseSend();
+    await Promise.all([first, idling]);
+    expect(drained).toBe(true);
+    expect(sent).toHaveLength(1);
   });
 });
 

@@ -106,6 +106,21 @@ export function createRingConnections(options: ConnectionsOptions) {
     return { accessToken: tokens.accessToken, hardwareId: connection.hardwareId };
   }
 
+  /**
+   * Re-reads after a 401 before rotating: if another caller (or a fresh link) already
+   * rotated the token while our request was in flight, reuse it instead of burning a second refresh.
+   */
+  async function refreshAfter401(accountId: string, failedAccessToken: string): Promise<RingAuth> {
+    const running = inFlight.get(accountId);
+    if (running) return running;
+    const connection = await load(accountId);
+    const tokens = openTokens(cipher, accountId, connection.sealedTokens);
+    if (tokens.accessToken !== failedAccessToken) {
+      return { accessToken: tokens.accessToken, hardwareId: connection.hardwareId };
+    }
+    return refresh(accountId);
+  }
+
   return {
     authFor,
 
@@ -116,11 +131,12 @@ export function createRingConnections(options: ConnectionsOptions) {
 
     /** Runs a Ring call, refreshing once if Ring says the token is no longer valid. */
     async withAuth<T>(accountId: string, call: (auth: RingAuth) => Promise<T>): Promise<T> {
+      const auth = await authFor(accountId);
       try {
-        return await call(await authFor(accountId));
+        return await call(auth);
       } catch (error) {
         if (!(error instanceof RingApiError) || error.httpStatus !== 401) throw error;
-        return call(await refresh(accountId));
+        return call(await refreshAfter401(accountId, auth.accessToken));
       }
     },
 

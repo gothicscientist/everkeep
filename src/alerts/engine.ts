@@ -156,7 +156,7 @@ function explainFailure(clips: ClipRecord[], timeZone: string): string | undefin
 
 export function createAlertEngine(deps: AlertEngineDeps) {
   const now = deps.now ?? Date.now;
-  let running = false;
+  let running: Promise<AlertRunResult> | undefined;
 
   function stopUrlFor(userId: string, category: UnsubscribeCategory): string {
     const token = deps.unsubscribe.issue(userId, category);
@@ -590,33 +590,41 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     return sent;
   }
 
+  async function runPass(): Promise<AlertRunResult> {
+    let totalSent = 0;
+    const at = now();
+    const connections = await deps.stores.connections.list();
+    for (const connection of connections) {
+      const user = await deps.stores.users.findById(connection.userId);
+      if (!user) continue;
+      try {
+        totalSent +=
+          connection.status === 'active'
+            ? await processAccount(connection, user, at)
+            : await processEndedLink(connection, user, at);
+      } catch (error) {
+        deps.logger.error('alert processing failed', {
+          accountId: connection.accountId,
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+      }
+    }
+    return { sent: totalSent };
+  }
+
   return {
     async runDue(): Promise<AlertRunResult> {
       if (!deps.email || running) return { sent: 0 };
-      running = true;
-      let totalSent = 0;
-      try {
-        const at = now();
-        const connections = await deps.stores.connections.list();
-        for (const connection of connections) {
-          const user = await deps.stores.users.findById(connection.userId);
-          if (!user) continue;
-          try {
-            totalSent +=
-              connection.status === 'active'
-                ? await processAccount(connection, user, at)
-                : await processEndedLink(connection, user, at);
-          } catch (error) {
-            deps.logger.error('alert processing failed', {
-              accountId: connection.accountId,
-              error: error instanceof Error ? error.name : 'unknown',
-            });
-          }
-        }
-      } finally {
-        running = false;
-      }
-      return { sent: totalSent };
+      const pass = runPass().finally(() => {
+        running = undefined;
+      });
+      running = pass;
+      return pass;
+    },
+
+    /** Resolves once an in-flight alert pass, if any, has finished writing deliveries. */
+    async idle(): Promise<void> {
+      await running?.catch(() => {});
     },
   };
 }

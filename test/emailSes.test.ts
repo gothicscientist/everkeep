@@ -53,13 +53,36 @@ describe('email config and SES v2 transport', () => {
   });
 
   it('does not start with a sender that is not one email address', () => {
-    for (const SES_FROM_EMAIL of ['nonsense', 'a@b', 'Everkeep <hello@example.com>', 'a@example.com, b@example.com']) {
+    for (const SES_FROM_EMAIL of [
+      'nonsense',
+      'a@b',
+      'Everkeep <hello@example.com>',
+      'Everkeep<hello@example.com>',
+      '<hello@example.com>',
+      'a@example.com, b@example.com',
+      'hello@example..com',
+      'hello@.example.com',
+      'hello@example.com.',
+      'hello@-example.com',
+      'hello@example-.com',
+      'hello@example.123',
+      '.hello@example.com',
+      'hello.@example.com',
+      'he..llo@example.com',
+      '"hello"@example.com',
+    ]) {
       for (const NODE_ENV of ['development', 'production']) {
         expect(() => loadEmailConfig({ NODE_ENV, SES_FROM_EMAIL })).toThrow(
           'SES_FROM_EMAIL must be one email address',
         );
       }
     }
+
+    const valid = loadEmailConfig({
+      SES_FROM_EMAIL: '  Hello+alerts@Sub.Example.com  ',
+      EMAIL_SIMULATOR_URL: 'http://127.0.0.1:4999',
+    });
+    expect(valid?.fromEmail).toBe('Hello+alerts@Sub.Example.com');
   });
 
   it('signs AWS SES v2 requests with deterministic Signature Version 4 headers', async () => {
@@ -160,8 +183,19 @@ describe('email config and SES v2 transport', () => {
     });
   });
 
-  it('throws EmailSendError on SES failure and works with local simulator', async () => {
-    const failFetch: typeof fetch = async () => new Response('throttled', { status: 429 });
+  it('throws EmailSendError on SES failure, cancels error bodies, and works with local simulator', async () => {
+    let sesCancelled = false;
+    const failFetch: typeof fetch = async () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array([1, 2, 3]));
+        },
+        cancel() {
+          sesCancelled = true;
+        },
+      });
+      return new Response(body, { status: 400 });
+    };
     const sesCfg = loadEmailConfig({
       SES_FROM_EMAIL: 'alerts@everkeep.example',
       AWS_REGION: 'us-east-1',
@@ -176,13 +210,36 @@ describe('email config and SES v2 transport', () => {
         text: 't',
       }),
     ).rejects.toBeInstanceOf(EmailSendError);
+    expect(sesCancelled).toBe(true);
 
-    const simFetch: typeof fetch = async () =>
-      new Response(JSON.stringify({ messageId: 'sim-1' }), { status: 200 });
+    let simCancelled = false;
+    const simFailFetch: typeof fetch = async () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array([4, 5]));
+        },
+        cancel() {
+          simCancelled = true;
+        },
+      });
+      return new Response(body, { status: 500 });
+    };
     const simCfg = loadEmailConfig({
       SES_FROM_EMAIL: 'alerts@everkeep.example',
       EMAIL_SIMULATOR_URL: 'http://127.0.0.1:4999',
     })!;
+    await expect(
+      createEmailTransport(simCfg, simFailFetch).send({
+        to: 'a@b.com',
+        subject: 's',
+        html: 'h',
+        text: 't',
+      }),
+    ).rejects.toBeInstanceOf(EmailSendError);
+    expect(simCancelled).toBe(true);
+
+    const simFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ messageId: 'sim-1' }), { status: 200 });
     const out = await createEmailTransport(simCfg, simFetch).send({
       to: 'a@b.com',
       subject: 's',
