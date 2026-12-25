@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { offlineNotes } from '../src/alerts/offlineNotes.js';
+import { renderMonthlyDigestEmail } from '../src/email/templates.js';
 
 const zone = 'America/New_York';
 const EST = '-05:00';
@@ -95,20 +96,41 @@ describe('offline lines in the monthly summary', () => {
     const night = gap(at('2026-11-09T22:00'), at('2026-11-10T08:00'), 'Garage');
     expect(notes([...days, night]).slice(2)).toEqual([
       'Garage was offline for 2 hr on Nov 9, 2026.',
-      'This outage continued into Nov 10, 2026.',
+      'Garage stayed offline into Nov 10, 2026.',
     ]);
     // Several hidden days: only the last one is named. Another outage is still counted.
     const week = gap(at('2026-11-09T22:00'), at('2026-11-14T08:00'), 'Garage');
     const other = gap(at('2026-11-20T10:00'), at('2026-11-20T11:00'));
     expect(notes([...days, week, other]).slice(3)).toEqual([
-      'This outage continued into Nov 14, 2026.',
+      'Garage stayed offline into Nov 14, 2026.',
       'There was 1 more offline time.',
     ]);
-    // Two outages on the third line: "this outage" would not say which.
+    // Two outages on the third line.
     const evening = gap(at('2026-11-09T18:00'), at('2026-11-09T19:00'), 'Garage');
     expect(notes([...days, evening, night]).slice(2)).toEqual([
       'Garage was offline 2 times on Nov 9, 2026, 3 hr in total.',
       'Garage stayed offline into Nov 10, 2026.',
     ]);
+  });
+
+  it('names the camera on every line about an outage that went on', () => {
+    const day = gap(at('2026-11-03T10:00'), at('2026-11-03T11:00'));
+    const garage = gap(at('2026-11-09T21:00'), at('2026-11-10T08:00'), 'Garage');
+    const door = gap(at('2026-11-09T22:00'), at('2026-11-11T08:00'));
+    const lines = notes([day, garage, door]);
+    expect(lines).toEqual([
+      'Front Door was offline for 1 hr on Nov 3, 2026.',
+      'Garage was offline for 3 hr on Nov 9, 2026.',
+      'Front Door was offline for 2 hr on Nov 9, 2026.',
+      'Garage stayed offline into Nov 10, 2026.',
+      'Front Door stayed offline into Nov 11, 2026.',
+    ]);
+    const url = 'https://everkeep.test';
+    const { html, text } = renderMonthlyDigestEmail({
+      monthLabel: 'November 2026', monthCount: 1, totalSaved: 1, past180Days: 0, activeCameras: 2, failedCount: 0,
+      cameraCounts: [], notes: lines, openUrl: url, failedUrl: url, emailsUrl: url, stopUrl: url,
+      companyName: 'Company', postalAddress: 'Address', pc: false,
+    });
+    for (const line of lines.slice(3)) for (const body of [html, text]) expect(body).toContain(line);
   });
 });

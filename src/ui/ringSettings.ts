@@ -9,6 +9,10 @@ import { START_IN_RING } from './plan.js';
 export const OFFLINE_MEANS =
   'An offline camera sends no live video or motion events, so Everkeep gets no new clips from it. Check its power and Wi-Fi.';
 
+/** Said before anything about paying. It takes no side: keeping encryption on is fine. */
+export const ALL_ENCRYPTED =
+  'Everkeep cannot save any of your cameras while video encryption is on.';
+
 /**
  * Ring shared no camera: why, and how to connect one. `page` is where "Check again" leads.
  * Leave it out where the page already says how to start the plan: those are the same steps.

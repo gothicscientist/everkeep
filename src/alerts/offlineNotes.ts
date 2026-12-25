@@ -106,10 +106,8 @@ export function offlineNotes(
   const later = new Map(inOrder.slice(SHOWN).flatMap((line) => line.gaps.map((gap) => [gap, line.last])));
   for (const [gap, last] of later) {
     if (!named.has(gap)) continue;
-    // "This outage" is only clear right after a line about that one outage.
-    const above = shown.at(-1)!.gaps;
-    const who = above.length === 1 && above[0] === gap ? 'This outage continued' : `${nameOf(gap.deviceId)} stayed offline`;
-    notes.push(`${who} into ${dateOf(last)}.`);
+    // Always with the name: the line above can be about another camera.
+    notes.push(`${nameOf(gap.deviceId)} stayed offline into ${dateOf(last)}.`);
   }
   const more = [...later.keys()].filter((gap) => !named.has(gap)).length;
   if (more > 0) {

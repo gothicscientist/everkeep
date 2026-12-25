@@ -19,6 +19,8 @@ export interface Billing {
   isEntitled(accountId: string, device: DeviceRef): Promise<boolean>;
   /** Re-reads Ring, in case a webhook was missed. */
   reconcile(accountId: string): Promise<void>;
+  /** Whether Ring answered the latest question about this plan. Undefined after a restart. */
+  answered(accountId: string): boolean | undefined;
   onSubscriptionEvent(
     accountId: string,
     type: 'subscription_activated' | 'subscription_deactivated',
@@ -52,6 +54,15 @@ export function createRingBilling(options: RingBillingOptions): Billing {
   const asking = new Map<string, { questions: number; latest: number }>();
   let order = 0;
 
+  /** How the latest question about each plan ended, so a silent Ring is not taken for "no plan". */
+  const answers = new Map<string, { ok: boolean; asked: number }>();
+  connections.onRemoval(async (accountId) => {
+    answers.delete(accountId);
+  });
+  function note(accountId: string, asked: number, ok: boolean): void {
+    if ((answers.get(accountId)?.asked ?? 0) <= asked) answers.set(accountId, { ok, asked });
+  }
+
   async function reconcile(accountId: string): Promise<BillingRecord> {
     const asked = ++order;
     const account = asking.get(accountId) ?? { questions: 0, latest: 0 };
@@ -63,7 +74,11 @@ export function createRingBilling(options: RingBillingOptions): Billing {
       if (newer) return newer;
       account.latest = asked;
       await store.put(record);
+      note(accountId, asked, true);
       return record;
+    } catch (error) {
+      note(accountId, asked, false);
+      throw error;
     } finally {
       account.questions -= 1;
       if (account.questions === 0) asking.delete(accountId);
@@ -118,6 +133,8 @@ export function createRingBilling(options: RingBillingOptions): Billing {
     async reconcile(accountId) {
       await reconcile(accountId);
     },
+
+    answered: (accountId) => answers.get(accountId)?.ok,
 
     async onSubscriptionEvent(accountId, type, deviceIds) {
       // Revoke first so a failed read cannot leave access open; the read then

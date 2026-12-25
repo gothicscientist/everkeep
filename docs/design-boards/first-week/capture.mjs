@@ -41,7 +41,8 @@ const vite = await createVite({
   server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
 });
 const { setup, link, linkParams, ORIGIN } = await vite.ssrLoadModule('/test/helpers/setup.ts');
-const { renderFirstClipSavedEmail } = await vite.ssrLoadModule('/src/email/templates.ts');
+const { renderFirstClipSavedEmail, renderMonthlyDigestEmail } = await vite.ssrLoadModule('/src/email/templates.ts');
+const { offlineNotes } = await vite.ssrLoadModule('/src/alerts/offlineNotes.ts');
 const { deliver, ringPayload } = await vite.ssrLoadModule('/test/helpers/webhooks.ts');
 
 const SECOND = 1000;
@@ -112,6 +113,23 @@ async function firstDays() {
     await house.ctx.backup.runDue();
   }
   return house;
+}
+
+const SUBSCRIPTIONS = 'GET /v1/accounts/me/subscriptions';
+/** Paid a minute ago, but Ring does not answer "Check my plan". One refusal for each screen size, and spares. */
+async function unanswered(path) {
+  const house = await connected({ plan: false });
+  house.ctx.fake.setSubscriptions(customer.accountId, [{ devices: CAMERAS.map(({ id }) => id), expiresAt: planEnds }]);
+  house.ctx.fake.failNext(SUBSCRIPTIONS, ...Array(12).fill(403));
+  await request(house.ctx.app).get('/ring/linked?checked=1').set('Cookie', house.cookie).expect(200);
+  return { ...house, path };
+}
+/** No plan, and video encryption is on for every camera. */
+async function encrypted(path) {
+  const house = await linked({ plan: false });
+  house.ctx.fake.setDevices(customer.accountId, CAMERAS.map((camera) => ({ ...camera, encrypted: true })));
+  await house.ctx.maintain();
+  return { ...house, path };
 }
 
 const letter = { emailsUrl: `${ORIGIN}/settings/emails`, stopUrl: `${ORIGIN}/alerts/unsubscribe`, companyName: 'Company name', postalAddress: 'Postal address' };
@@ -277,9 +295,42 @@ const scenes = {
     house.ctx.fake.setSubscriptions(customer.accountId, [{ devices: CAMERAS.map(({ id }) => id), expiresAt: planEnds + 31 * 24 * 60 * MINUTE }]);
     return { ...house, path: '/ring/linked?checked=1' };
   },
+  // Ring did not answer: the plan stays unknown on every page.
+  '42-no-answer-cameras': () => unanswered('/ring/linked?checked=1'),
+  '43-no-answer-clips': () => unanswered('/clips'),
+  '44-no-answer-settings': () => unanswered('/settings'),
+  '45-no-answer-setup': () => unanswered('/onboarding'),
+  // Every camera is encrypted: that comes before anything about paying.
+  '46-encrypted-cameras': () => encrypted('/ring/linked'),
+  '47-encrypted-clips': () => encrypted('/clips'),
+  '48-encrypted-settings': () => encrypted('/settings'),
+  '49-encrypted-setup': () => encrypted('/onboarding'),
+  '50-two-accounts-no-plan': async () => {
+    const house = await linked({ plan: false });
+    const second = { accountId: 'ava1.ring.account.second', email: customer.email };
+    await link(house.ctx, second, 'code-2');
+    house.ctx.fake.setDevices(second.accountId, [{ id: 'barn', name: 'Barn' }, { id: 'gate', name: 'Gate' }]);
+    await house.ctx.maintain();
+    return { ...house, path: '/ring/linked' };
+  },
   // The first-clip email. The template is real; the values are samples.
   '41-email-first-clip': async () =>
     email(renderFirstClipSavedEmail({ ...letter, camera: 'Front Door', timeText: 'Dec 1, 2026, 9:12 AM', openUrl: `${ORIGIN}/clips` })),
+  // Two cameras went offline on one night and came back on different days.
+  '51-email-monthly-offline': async () => {
+    const gap = (deviceId, startedAt, endedAt) => ({ accountId: customer.accountId, deviceId, startedAt, startExact: true, endedAt, endExact: true });
+    const november = (day, time) => RealDate.parse(`2026-11-${day}T${time}:00-05:00`);
+    const notes = offlineNotes([
+      gap('Front Door', november('03', '10:00'), november('03', '11:00')),
+      gap('Garage', november('09', '21:00'), november('10', '08:00')),
+      gap('Front Door', november('09', '22:00'), november('11', '08:00')),
+    ], { from: RealDate.parse('2026-11-01T00:00:00-04:00'), before: at('01', '00:00:00') }, 'America/New_York', (id) => id);
+    return email(renderMonthlyDigestEmail({
+      ...letter, notes, monthLabel: 'November 2026', monthCount: 42, totalSaved: 118, past180Days: 0, activeCameras: 2, failedCount: 0, pc: false,
+      cameraCounts: [{ camera: 'Front Door', clips: 27 }, { camera: 'Garage', clips: 15 }],
+      openUrl: `${ORIGIN}/clips`, failedUrl: `${ORIGIN}/clips?show=failed`,
+    }));
+  },
 };
 
 // ---- Chrome ----

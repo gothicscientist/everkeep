@@ -21,7 +21,7 @@ import type {
   Stores,
 } from '../store/types.js';
 import { dateAndTime, intersect, timeRanges } from '../time.js';
-import { isPaid, nextStep } from '../ui/nextStep.js';
+import { allEncrypted, isPaid, nextStep } from '../ui/nextStep.js';
 import { auroraBannerSvg } from '../ui/pine.js';
 import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
 import { readLiveStatus } from './ui.js';
@@ -35,7 +35,7 @@ export interface ArchiveRouterDeps {
   drive?: DriveDestination;
   /** The PC and NAS program is switched on. */
   pc: boolean;
-  coverage: Pick<Coverage, 'isCurrent' | 'checkFirst'>;
+  coverage: Pick<Coverage, 'isCurrent' | 'isPlanCurrent' | 'checkFirst'>;
   now?: () => number;
 }
 
@@ -550,12 +550,14 @@ ${active}
     const lastSeen = lastClip && dateAndTime(lastClip.eventTime, timeZone);
     const step = nextStep({
       ...liveStatus,
+      planUnknown: !accountIds.every((id) => deps.coverage.isPlanCurrent(id)),
       planEnded:
         !liveStatus.planActive && liveStatus.paidThrough !== undefined
           ? dateAndTime(liveStatus.paidThrough, timeZone).date
           : undefined,
       ringSignedOut: connections.some(({ status }) => status === 'needs_relink'),
       nothingToSave: savable.length === 0,
+      allEncrypted: allEncrypted(present),
       noCameras: present.length === 0,
       allOffline: offline.length > 0 && offline.length === savable.length,
       offlineUnsure: offlineBefore.length > 0,

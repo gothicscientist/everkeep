@@ -17,6 +17,10 @@ Ring takes the payment, there is no trial, and customers pay from day one. So th
 | Plan ended | What they still own was a footnote, or missing | "Your 5 saved clips stay where they are." comes first, then three steps |
 | Payment problem | Not mentioned | "If a payment failed or your Ring subscription ended, fix that in the Ring app first." |
 | Active again | "Your plan is active.", and the way on was far below | Says that new clips are saved from now on, with **Go to Clips** beside it |
+| Ring did not answer | Clips still said "No active plan" and "Start your plan", even to someone who had paid | "Plan not confirmed" on every page, "If you already paid, do not pay again.", and **Check again** |
+| Every camera encrypted | The price and the steps to pay, before saying that no camera can be saved | "No camera to save" first, with no price. Then **Review cameras** |
+| Two Ring accounts, no plan | The same panel twice, with no names | One panel that names the cameras of each account |
+| Monthly email, two cameras offline overnight | "This outage continued", without saying which camera | Every line names its camera |
 
 Not changed, because they already had one clear next step: connecting Drive, waiting for the first clip, first clip saved.
 
@@ -42,7 +46,19 @@ Not changed, because they already had one clear next step: connecting Drive, wai
 
 ## After paying
 
-![Paid and Drive next, setup finished, waiting for the first clip, first clip saved, Ring did not answer](png/5-saving.png)
+![Paid and Drive next, setup finished, waiting for the first clip, first clip saved](png/5-saving.png)
+
+## Ring did not answer
+
+![Your cameras, Clips, Settings and Setup, all saying that the plan is not confirmed, each with one Check again button](png/6-no-answer.png)
+
+## Every camera encrypted, no plan
+
+![Your cameras, Clips, Settings and Setup, all saying first that no camera can be saved](png/7-encrypted.png)
+
+## Two Ring accounts, and the monthly email
+
+![One plan panel that names the cameras of two Ring accounts, and a monthly email that names the camera on every offline line](png/8-accounts-and-email.png)
 
 ## What Ring does not tell us
 

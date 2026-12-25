@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPaid, nextStep, type Situation } from '../src/ui/nextStep.js';
+import { allEncrypted, isPaid, nextStep, type Situation } from '../src/ui/nextStep.js';
 
 const fine: Situation = {
   live: true,
@@ -22,6 +22,9 @@ describe('the one next step on Clips', () => {
       ['Ring signed out, although the rest is fine', { ringSignedOut: true }, 'Ring is signed out', undefined],
       ['no plan', { ...stopped, planActive: false }, 'No active plan', 'How to start'],
       ['plan over', { ...stopped, planActive: false, planEnded: 'Dec 15, 2026' }, 'Your plan ended Dec 15, 2026', 'How to restart'],
+      ['plan not known', { ...stopped, planActive: false, planUnknown: true }, 'Plan not confirmed', 'Check again'],
+      ['plan over, or renewed while Ring was silent', { ...stopped, planActive: false, planUnknown: true, planEnded: 'Dec 15, 2026' }, 'Plan not confirmed', 'Check again'],
+      ['no plan, and none could save anything', { ...stopped, planActive: false, nothingToSave: true, allEncrypted: true }, 'No camera to save', 'Review cameras'],
       ['no Drive yet', { ...stopped, driveStatus: 'none' }, 'Not saving yet', 'Connect Google Drive'],
       ['Drive signed out', { ...stopped, driveStatus: 'needs_reconnect' }, 'Google Drive signed out', 'Reconnect Drive'],
       ['Drive full', { ...stopped, driveFull: true }, 'Google Drive is full', 'See what fills it'],
@@ -54,6 +57,26 @@ describe('the one next step on Clips', () => {
     expect(nextStep({ ...fine, nothingToSave: true, noCameras: true }).detail).toBe(
       'Everkeep has no camera from Ring right now.',
     );
+  });
+
+  it('says nothing about paying while Ring is silent or no camera could be saved', () => {
+    for (const change of [{ planUnknown: true }, { allEncrypted: true }]) {
+      for (const planEnded of [undefined, 'Dec 15, 2026']) {
+        const step = nextStep({ ...fine, ...stopped, planActive: false, nothingToSave: true, planEnded, ...change });
+        expect(JSON.stringify(step)).not.toMatch(/\$|start your plan|restart|no active plan/i);
+      }
+    }
+    // An old doubt does not matter once the plan is active.
+    expect(nextStep({ ...fine, planUnknown: true }).live).toBe(true);
+  });
+
+  it('counts a camera as encrypted only when Ring said so', () => {
+    const camera = (encrypted?: boolean, isCamera = true) => ({ isCamera, encrypted });
+    expect(allEncrypted([camera(true), camera(true)])).toBe(true);
+    expect(allEncrypted([camera(true), camera(undefined, false)])).toBe(true); // perhaps a sensor
+    expect(allEncrypted([camera(true), camera(undefined)])).toBe(false);
+    expect(allEncrypted([camera(true), camera(false)])).toBe(false);
+    expect(allEncrypted([])).toBe(false);
   });
 
   it('asks for Google Drive first when clips already wait for it', () => {

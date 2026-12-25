@@ -19,9 +19,17 @@ import { tour } from '../ui/tour.js';
 import type { Sessions } from '../session.js';
 import type { CameraRecord, Stores } from '../store/types.js';
 import { dateAndTime, timeRanges } from '../time.js';
-import { GOOGLE_STORAGE, isPaid } from '../ui/nextStep.js';
-import { checkedNotice, clipsStay, NEW_HERE, planSteps, PRICE } from '../ui/plan.js';
-import { MISSING_CLIPS, noCameras, OFFLINE_MEANS } from '../ui/ringSettings.js';
+import { allEncrypted, GOOGLE_STORAGE, isPaid } from '../ui/nextStep.js';
+import {
+  checkedNotice,
+  clipsStay,
+  NEW_HERE,
+  planLater,
+  planSteps,
+  planUnknown,
+  PRICE,
+} from '../ui/plan.js';
+import { ALL_ENCRYPTED, MISSING_CLIPS, noCameras, OFFLINE_MEANS } from '../ui/ringSettings.js';
 import {
   CANCEL_STEPS,
   DEFAULT_TIME_ZONE,
@@ -125,13 +133,15 @@ function cameraState(
   signedOut: boolean,
   /** False when Ring did not answer the latest check. */
   current: boolean,
+  /** False when Ring did not say whether there is a plan. */
+  planKnown: boolean,
 ): string {
   const [mark, look, words] = camera.encrypted
     ? ['!', 'gap', 'Encrypted · Cannot save while encryption is on']
     : signedOut
       ? ['·', 'muted', 'Not saving while Ring is signed out']
       : !paid
-        ? ['·', 'muted', 'Not in your plan · Not saved']
+        ? ['·', 'muted', planKnown ? 'Not in your plan · Not saved' : 'Plan not confirmed']
         : current && camera.motionOff
           ? ['!', 'gap', 'In your plan · Motion detection is off in Ring']
           : current && camera.online === false
@@ -249,6 +259,15 @@ ${NEW_HERE}
     const paid = (camera: CameraRecord) => isPaid(camera, billing.get(camera.accountId), now());
     const paidCount = cameras.filter(paid).length;
     const current = (camera: CameraRecord) => deps.coverage.isCurrent(camera.accountId);
+    const planKnown = (camera: CameraRecord) =>
+      status.planActive || deps.coverage.isPlanCurrent(camera.accountId);
+    const unknown =
+      !signedOut && !status.planActive && !accountIds.every((id) => deps.coverage.isPlanCurrent(id));
+    const blocked = !signedOut && !status.planActive && !unknown && allEncrypted(cameras);
+    const ended =
+      !status.planActive && status.paidThrough !== undefined
+        ? dateAndTime(status.paidThrough, timeZone).date
+        : undefined;
 
     // Billing status: "Paid through [date]" (never "Renews").
     let planCopy: string;
@@ -262,25 +281,23 @@ ${NEW_HERE}
       planCopy = `<span class="chip">Active</span> <strong>Paid through ${escapeHtml(until)}</strong>`;
     } else if (status.planActive) {
       planCopy = '<span class="chip">Active</span>';
-    } else if (status.paidThrough && status.paidThrough <= now()) {
-      const ended = dateAndTime(status.paidThrough, timeZone).date;
+    } else if (unknown) {
+      planCopy = '<span class="chip warn">Plan not confirmed</span>';
+      steps = `${planUnknown('/settings', ended, !allEncrypted(cameras))}
+  ${steps}`;
+    } else if (blocked) {
+      planCopy = `<span class="chip off">No camera to save</span> ${ALL_ENCRYPTED}`;
+      steps = `${planLater(ended)}
+  <div class="act"><a class="btn gold" href="/ring/linked"><span>Review cameras</span></a></div>`;
+    } else if (ended) {
       const counts = await stores.archive.counts(accountIds, 0);
-      planCopy = `<span class="chip warn">Saving is paused</span> Your plan ended ${escapeHtml(ended)}. ${clipsStay(counts.kept)}${
-        !answered && !checked ? ' Ring did not answer, so a restart may be missing here.' : ''
-      }`;
+      planCopy = `<span class="chip warn">Saving is paused</span> Your plan ended ${escapeHtml(ended)}. ${clipsStay(counts.kept)}`;
       steps = `<h3>Restart your plan in Ring My Apps</h3>
-  ${planSteps(true, '/settings', checked || !answered)}`;
+  ${planSteps(true, '/settings', checked)}`;
     } else {
-      planCopy = `<span class="chip off">Not saving yet</span>${
-        checked
-          ? ''
-          : answered
-            ? ' Ring shows no active plan.'
-            : ' Ring did not answer, so your plan may be missing here.'
-      }`;
+      planCopy = `<span class="chip off">Not saving yet</span>${checked ? '' : ' Ring shows no active plan.'}`;
       steps = `<h3>Start your plan in the Ring Appstore</h3>
-  ${planSteps(false, '/settings', checked || !answered)}
-  ${answered ? '' : steps}`;
+  ${planSteps(false, '/settings', checked)}`;
     }
 
     const driveRow =
@@ -301,7 +318,7 @@ ${NEW_HERE}
         ? `<ul class="rows">${cameras
             .map(
               (c) =>
-                `<li>${cameraState(c, paid(c), signedOut, current(c))}<a href="/ring/linked">Details</a></li>`,
+                `<li>${cameraState(c, paid(c), signedOut, current(c), planKnown(c))}<a href="/ring/linked">Details</a></li>`,
             )
             .join('')}</ul>${
             !signedOut && cameras.some((c) => current(c) && c.online === false)
@@ -322,9 +339,9 @@ ${NEW_HERE}
     const body = `${signedOut ? RING_SIGNED_OUT : ''}
 <section class="panel">
   <h2>Plan · Automatic backup</h2>
-  ${checked && !signedOut ? checkedNotice(!answered ? 'no_answer' : status.planActive ? 'active' : 'none') : ''}
+  ${checked && !signedOut && !unknown ? checkedNotice(status.planActive ? (answered ? 'active' : 'no_answer') : 'none') : ''}
   <p>${planCopy}</p>
-  <p class="sub">${!signedOut && paidCount ? `${paidCount} ${paidCount === 1 ? 'camera' : 'cameras'} in your plan. ` : ''}${PRICE}. Billed by Ring.</p>
+  <p class="sub">${!signedOut && paidCount ? `${paidCount} ${paidCount === 1 ? 'camera' : 'cameras'} in your plan. ` : ''}${unknown || blocked ? '' : `${PRICE}. Billed by Ring.`}</p>
   ${steps}
 </section>
 
@@ -561,9 +578,8 @@ ${tour({ pc })}`;
     }
     const accountIds = (await stores.connections.listByUser(user.id)).map((c) => c.accountId);
     let status = await readLiveStatus(deps, accountIds, now());
-    let answered = true;
     if (!status.planActive) {
-      answered = await askRing(accountIds);
+      await askRing(accountIds);
       status = await readLiveStatus(deps, accountIds, now());
     }
     // Asking Ring is what tells us whether it still accepts us.
@@ -575,7 +591,10 @@ ${tour({ pc })}`;
     const savable = cameras.filter(
       (c) => c.encrypted !== true && isPaid(c, billing.get(c.accountId), now()),
     );
-    const noSavableCamera = status.planActive && savable.length === 0;
+    const unknown =
+      !status.planActive && !accountIds.every((id) => deps.coverage.isPlanCurrent(id));
+    const blocked = !status.planActive && !unknown && allEncrypted(cameras);
+    const noSavableCamera = blocked || (status.planActive && savable.length === 0);
     const until =
       status.paidThrough === undefined
         ? undefined
@@ -597,12 +616,16 @@ ${tour({ pc })}`;
           ? `Paid through ${until}.`
           : !linked
             ? 'Your plan can be checked after Ring is linked again.'
-            : !answered
-              ? until
-                ? `Your plan ended ${until}. Ring did not answer, so a restart may be missing here.`
-                : 'Ring did not answer. Try again in a few minutes.'
-              : `${until ? `Your plan ended ${until}. ` : ''}${PRICE}, billed by Ring.`,
-        action: [until ? 'How to restart' : 'How to start', '/settings'],
+            : unknown
+              ? `Ring did not answer, so your plan is not confirmed.${until ? ` Ring last showed a plan that ended ${until}.` : ''}`
+              : blocked
+                ? `${ALL_ENCRYPTED} A plan would not save anything now.`
+                : `${until ? `Your plan ended ${until}. ` : ''}${PRICE}, billed by Ring.`,
+        action: unknown
+          ? ['Check again', '/settings?checked=1']
+          : blocked
+            ? ['Review cameras', '/ring/linked']
+            : [until ? 'How to restart' : 'How to start', '/settings'],
       },
       {
         title: pc ? 'Google Drive or your PC connected' : 'Google Drive connected',

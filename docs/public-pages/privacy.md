@@ -9,7 +9,7 @@ Plain English about what Everkeep collects, what stays on your side, and how you
 - **No video library on our servers.** New clips pass through server memory straight to your own Google Drive and are not stored on our disk.
 - **No ads, no data sales, no AI training, no biometrics.** We never build profiles, sell data, run facial recognition, or train AI models on your footage.
 - **Narrow Google Drive access.** We ask Google only for the files and folders that Everkeep creates, so we cannot see the rest of your Drive.
-- **Delete anytime.** Delete your account in Settings. If you have one linked Ring account, removing Everkeep in the Ring app under **My Apps** deletes it too.
+- **Delete anytime.** Delete your account in Settings. If you have one linked Ring account, removing Everkeep in the Ring app under **My Apps** also deletes your Everkeep account.
 
 ## 1. Who we are
 
