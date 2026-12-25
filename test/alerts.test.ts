@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EmailMessage, EmailTransport } from '../src/email/ses.js';
 import { link, ORIGIN, setup } from './helpers/setup.js';
 
@@ -17,9 +17,15 @@ function createMemoryMail(): { sent: EmailMessage[]; transport: EmailTransport }
 }
 
 describe('calm email alert engine, preferences, and one-click unsubscribe', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('sends immediate saving-stopped alerts once when Drive disconnects or fills up', async () => {
     let clock = Date.parse('2026-12-25T15:00:00Z');
     const mail = createMemoryMail();
+    // Ring's link time comes from Date, and clips from before the link are not kept.
+    vi.useFakeTimers({ toFake: ['Date'], now: clock });
     const ctx = setup({ emailTransport: mail.transport, now: () => clock });
     await link(ctx, { accountId: 'acct-save', email: 'save@example.com' });
 
