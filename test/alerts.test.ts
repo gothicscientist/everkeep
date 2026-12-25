@@ -674,6 +674,24 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
       expect(body).toContain('Front Door was offline for 45 min on Dec 10, 2027.');
       expect(body).not.toContain('more offline time');
     }
+
+    // An outage over midnight at the end of a month: each summary counts only its own hours.
+    await offline('cam-a', Date.parse('2028-11-30T05:00:00-05:00'), 16 * 60);
+    await offline('cam-a', Date.parse('2028-11-30T22:00:00-05:00'), 10 * 60);
+    clock = Date.parse('2028-12-02T15:00:00Z');
+    await ctx.alerts.runDue();
+    const before = mail.sent.at(-1)!;
+    expect(before.subject).toBe('No clips saved in November');
+    clock = Date.parse('2029-01-02T15:00:00Z');
+    await ctx.alerts.runDue();
+    const after = mail.sent.at(-1)!;
+    expect(after.subject).toBe('No clips saved in December');
+    for (const kind of ['html', 'text'] as const) {
+      expect(before[kind].split('Front Door was offline')).toHaveLength(2);
+      expect(before[kind]).toContain('Front Door was offline 2 times on Nov 30, 2028, 18 hr in total.');
+      expect(after[kind].split('Front Door was offline')).toHaveLength(2);
+      expect(after[kind]).toContain('Front Door was offline for 8 hr on Dec 1, 2028, continuing from the day before.');
+    }
   });
 
   it('supports granular email preferences and scanner-safe / RFC 8058 one-click unsubscribe', async () => {

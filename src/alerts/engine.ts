@@ -32,6 +32,7 @@ import type {
   User,
 } from '../store/types.js';
 import { dateAndTime, timeRanges } from '../time.js';
+import { formatDuration, offlineNotes } from './offlineNotes.js';
 import type { UnsubscribeCategory, UnsubscribeTokens } from './unsubscribe.js';
 
 const MINUTE_MS = 60_000;
@@ -59,14 +60,6 @@ export interface AlertEngineDeps {
 
 export interface AlertRunResult {
   sent: number;
-}
-
-function formatDuration(ms: number): string {
-  const totalMin = Math.max(1, Math.round(ms / MINUTE_MS));
-  if (totalMin < 60) return `${totalMin} min`;
-  const hours = Math.floor(totalMin / 60);
-  const mins = totalMin % 60;
-  return mins > 0 ? `${hours} hr ${mins} min` : `${hours} hr`;
 }
 
 function formatGapWindow(gap: OfflineGap, timeZone: string): string {
@@ -529,36 +522,16 @@ export function createAlertEngine(deps: AlertEngineDeps) {
             ? dateAndTime(earliestSaved + RING_KEEPS_MS, timeZone).date
             : undefined;
 
-        // Notable offline gaps (>= 15 min) during that month.
-        const monthGaps = await deps.stores.archive.gaps(accountId, monthStart, monthEnd);
-        const longGaps = monthGaps.filter(
-          (g) => (g.endedAt ?? monthEnd) - g.startedAt >= OFFLINE_CONFIRM_MS,
+        // Offline times of 15 minutes or more. One can begin before the month or end after it.
+        const longGaps = (await deps.stores.archive.gaps(accountId, monthStart, monthEnd)).filter(
+          (g) => (g.endedAt ?? at) - g.startedAt >= OFFLINE_CONFIRM_MS,
         );
-        // One line per camera and day: a flaky camera would fill the list with the same line.
-        const gapDays = new Map<string, { name: string; date: string; times: number; ms: number }>();
-        for (const g of longGaps) {
-          const { date } = dateAndTime(g.startedAt, timeZone);
-          const key = `${g.deviceId} ${date}`;
-          const day = gapDays.get(key) ?? {
-            name: byId.get(g.deviceId)?.name ?? 'Camera',
-            date,
-            times: 0,
-            ms: 0,
-          };
-          day.times += 1;
-          day.ms += (g.endedAt ?? monthEnd) - g.startedAt;
-          gapDays.set(key, day);
-        }
-        const namedDays = [...gapDays.values()].slice(0, 3);
-        const gapNotes = namedDays.map(({ name, date, times, ms }) =>
-          times === 1
-            ? `${name} was offline for ${formatDuration(ms)} on ${date}.`
-            : `${name} was offline ${times} times on ${date}, ${formatDuration(ms)} in total.`,
+        const gapNotes = offlineNotes(
+          longGaps,
+          { from: monthStart, before: monthEnd },
+          timeZone,
+          (deviceId) => byId.get(deviceId)?.name ?? 'Camera',
         );
-        const moreGaps = longGaps.length - namedDays.reduce((sum, { times }) => sum + times, 0);
-        if (moreGaps > 0) {
-          gapNotes.push(`There ${moreGaps === 1 ? 'was 1 more offline time' : `were ${moreGaps} more offline times`}.`);
-        }
 
         if (savedMonth.length > 0 || failedMonth.length > 0 || counts.kept > 0) {
           const activeCameras = cameras.filter((c) => isCameraInPlan(c, activeCoverage, at)).length;
