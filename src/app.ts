@@ -1,0 +1,47 @@
+import express, { type ErrorRequestHandler, type Express, type Router } from 'express';
+import type { Logger } from './log.js';
+
+export interface AppDeps {
+  logger: Logger;
+  /** Feature routers. Each one declares its own body parser. */
+  routers?: Router[];
+}
+
+export function createApp({ logger, routers = [] }: AppDeps): Express {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.set({
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+      'Referrer-Policy': 'no-referrer',
+      'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    next();
+  });
+
+  app.get('/healthz', (_req, res) => {
+    res.json({ status: 'ok' });
+  });
+
+  for (const router of routers) app.use(router);
+
+  app.use((_req, res) => {
+    res.status(404).json({ error: 'not_found' });
+  });
+
+  // Never echo error details to the caller: they can carry upstream data.
+  const onError: ErrorRequestHandler = (error, req, res, _next) => {
+    const status = typeof error?.status === 'number' && error.status < 500 ? error.status : 500;
+    logger.error('request failed', {
+      path: req.path,
+      status,
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+    res.status(status).json({ error: status === 500 ? 'internal_error' : 'bad_request' });
+  };
+  app.use(onError);
+
+  return app;
+}
