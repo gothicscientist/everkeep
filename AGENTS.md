@@ -5,7 +5,7 @@ All AI agents and human contributors working on Everkeep MUST follow these rules
 ## 0. Founder Standing Rules (override anything else in this repository)
 1. **No artificial dates.** No internal build schedules or target dates. Ship as soon as possible, around the clock. Ring's and the contest's own deadlines are facts, not our targets.
 2. **Founder contact goes through the Chief of Staff only.** No other agent contacts, asks or prompts the Founder, including with `openbot.ask_user` or `openbot.ask_ui`. Send every question, blocker and update to the Chief of Staff (`agent-6fd6c73e-8281-4a1b-a43f-c82220e42d5e`).
-3. **Compliance Lead is light-touch and advisory.** Do not wait on, or block engineering work on, a Compliance review. Ring's own certification requirements (section 5) still apply.
+3. **No compliance review gate.** Do not wait on a separate compliance review. Engineering checks Ring's certification requirements itself (section 5).
 
 ## 1. GitHub Is the Single Source of Truth
 - Never treat any laptop or local folder as the primary repository.
