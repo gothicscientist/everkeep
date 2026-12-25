@@ -385,6 +385,8 @@ function joinList(items: string[]): string {
 export function renderOfflineGapEmail(input: {
   cameras: string[];
   sinceText: string;
+  /** For cameras that did not drop together: the time of each one. */
+  sinceEach?: string[];
   activeOthers: string[];
   openUrl: string;
   emailsUrl: string;
@@ -397,12 +399,19 @@ export function renderOfflineGapEmail(input: {
   const title = several
     ? `${input.cameras.length} cameras are offline`
     : `${input.cameras[0] ?? 'Camera'} is offline`;
-  const since = several
-    ? `${joinList(input.cameras)}, since ${input.sinceText}.`
-    : `Since ${input.sinceText}.`;
-  const effect = "New clips can't be saved until it reconnects.";
+  const { sinceEach } = input;
+  const since = sinceEach
+    ? `${sinceEach.map((time, index) => `${input.cameras[index]} since ${time}`).join('; ')}.`
+    : several
+      ? `${joinList(input.cameras)}, since ${input.sinceText}.`
+      : `Since ${input.sinceText}.`;
+  const effect = `New clips can't be saved until ${several ? 'they reconnect' : 'it reconnects'}.`;
   const steps = several
-    ? ['Check your Wi-Fi. They dropped together.', 'Check their power.', 'Open the Ring app, then Device Health.']
+    ? [
+        sinceEach ? 'Check your Wi-Fi.' : 'Check your Wi-Fi. They dropped together.',
+        'Check their power.',
+        'Open the Ring app, then Device Health.',
+      ]
     : ['Check its power or battery.', 'Check your Wi-Fi.', 'Open the Ring app, then Device Health.'];
   const others =
     input.activeOthers.length > 0

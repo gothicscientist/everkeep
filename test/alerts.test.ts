@@ -265,6 +265,7 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
       expect(await c.stores.alerts.getPrefs(c.user.id)).toEqual({
         savingStopped: false,
         cameraOffline: false,
+        offlineEvery: 'day',
         monthlyDigest: false,
       });
     });
@@ -457,6 +458,80 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect((await ctx.alerts.runDue()).sent).toBe(0);
   });
 
+  it('sends offline alerts at most once a week when asked to, with every camera in it', async () => {
+    const HOUR = 60 * 60_000;
+    let clock = Date.parse('2026-12-20T20:00:00Z'); // 3 PM in New York
+    vi.useFakeTimers({ toFake: ['Date'], now: clock });
+    const mail = createMemoryMail();
+    const ctx = setup({ emailTransport: mail.transport, now: () => clock });
+    const accountId = 'acct-week';
+    await link(ctx, { accountId, email: 'week@example.com' });
+    const user = (await ctx.stores.users.findByEmail('week@example.com'))!;
+    await ctx.stores.users.setTimeZone(user.id, 'America/New_York');
+    await ctx.stores.alerts.setPrefs(user.id, { offlineEvery: 'week' }, clock);
+    await ctx.stores.billing.put({
+      accountId,
+      coverage: [
+        { deviceIds: ['a', 'b', 'c'], locationIds: [], expiresAt: clock + 60 * 24 * HOUR },
+      ],
+      updatedAt: clock,
+    });
+    const names = { a: 'Front Door', b: 'Garage', c: 'Backyard' };
+    for (const [deviceId, name] of Object.entries(names)) {
+      await ctx.stores.cameras.put({ accountId, deviceId, name, isCamera: true, checkedAt: clock });
+    }
+    const turn = (deviceId: string, state: 'online' | 'offline') =>
+      ctx.stores.cameras.observe({ accountId, deviceId, at: clock, state, source: 'event' });
+    const run = async () => {
+      const before = mail.sent.length;
+      await ctx.alerts.runDue();
+      return mail.sent.slice(before).map((message) => message.subject);
+    };
+
+    await turn('a', 'offline');
+    clock += HOUR;
+    expect(await run()).toEqual(['Front Door is offline']);
+    expect(mail.sent[0]!.text).toContain('Since 3:00 PM.');
+
+    // Two more go offline on different days. A day later is too soon to say so.
+    await turn('b', 'offline');
+    clock += 48 * HOUR;
+    await turn('c', 'offline');
+    clock += HOUR;
+    expect(await run()).toEqual([]);
+
+    // Saving stopped does not wait.
+    await ctx.stores.drive.put({
+      accountId,
+      sealedTokens: 'sealed',
+      status: 'needs_reconnect',
+      connectedAt: clock,
+    });
+    expect(await run()).toEqual(['Everkeep: Reconnect Google Drive to keep saving clips']);
+
+    clock = Date.parse('2026-12-27T20:59:00Z');
+    expect(await run()).toEqual([]);
+    clock += 60_000;
+    expect(await run()).toEqual(['2 cameras are offline']);
+    const { text } = mail.sent.at(-1)!;
+    expect(text).toContain(
+      "Garage since Dec 20, 2026, 4:00 PM; Backyard since Dec 22, 2026, 4:00 PM. New clips can't be saved until they reconnect.",
+    );
+    expect(text).toContain('1. Check your Wi-Fi.\n');
+    expect(text).not.toContain('dropped together');
+    expect(text).not.toContain('Front Door');
+
+    // Once a day again: nothing holds the next one back for a week.
+    await turn('a', 'online');
+    expect(await run()).toEqual([expect.stringContaining('back online')]);
+    await ctx.stores.alerts.setPrefs(user.id, { offlineEvery: 'day' }, clock);
+    clock += HOUR;
+    await turn('a', 'offline');
+    clock += 23 * HOUR;
+    expect(await run()).toEqual(['Front Door is offline']);
+    expect(mail.sent.at(-1)!.text).toContain('Since Dec 27, 2026, 5:00 PM.');
+  });
+
   it('builds accurate first-month and mature monthly digests without duplicates', async () => {
     // Run on May 2, 2027 (evaluates April 2027).
     let clock = Date.parse('2027-05-02T14:00:00Z');
@@ -568,13 +643,29 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
       .set('Origin', ORIGIN)
       .set('Cookie', cookie)
       .type('form')
-      .send({ savingStopped: 'yes', cameraOffline: 'yes' })
+      .send({ savingStopped: 'yes', cameraOffline: 'yes', offlineEvery: 'week' })
       .expect(303);
     expect(await ctx.stores.alerts.getPrefs(user.id)).toEqual({
       savingStopped: true,
       cameraOffline: true,
+      offlineEvery: 'week',
       monthlyDigest: false,
     });
+    const weekly = await request(ctx.app).get('/settings/emails').set('Cookie', cookie).expect(200);
+    expect(weekly.text).toContain('<option value="week" selected>once a week</option>');
+    expect(weekly.text).not.toContain('<option value="day" selected>');
+    expect(weekly.text).toContain('Saving stopped alerts always come right away.');
+
+    // A missing or unknown choice changes nothing.
+    for (const offlineEvery of [undefined, 'never']) {
+      const kept = await request(ctx.app)
+        .post('/api/alerts/preferences')
+        .set({ Origin: ORIGIN, Cookie: cookie, Accept: 'application/json' })
+        .type('form')
+        .send({ savingStopped: 'yes', cameraOffline: 'yes', ...(offlineEvery && { offlineEvery }) })
+        .expect(200);
+      expect(kept.body.offlineEvery).toBe('week');
+    }
 
     // Issue unsubscribe token for camera_offline.
     const token = ctx.unsubscribe.issue(user.id, 'camera_offline');
@@ -593,6 +684,7 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect(await ctx.stores.alerts.getPrefs(user.id)).toEqual({
       savingStopped: true,
       cameraOffline: false,
+      offlineEvery: 'week',
       monthlyDigest: false,
     });
 

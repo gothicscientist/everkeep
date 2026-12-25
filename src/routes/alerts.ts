@@ -70,10 +70,12 @@ export function alertsRouter(deps: AlertsRouterDeps): Router {
       200,
       'Email alerts',
       `<div class="panel">${savedBanner}
-<p>Offline alerts come at most once a day. Emails go to <strong>${escapeHtml(user.email)}</strong>.</p>
+<p>Emails go to <strong>${escapeHtml(user.email)}</strong>.</p>
 <form class="stack-sm" method="post" action="/api/alerts/preferences">
 <p><label class="check"><input type="checkbox" name="savingStopped" value="yes"${prefs.savingStopped ? ' checked' : ''}> Saving stopped (immediate alert if Ring or Google Drive disconnects, or Drive fills up)</label></p>
 <p><label class="check"><input type="checkbox" name="cameraOffline" value="yes"${prefs.cameraOffline ? ' checked' : ''}> Camera offline &amp; back online (sent only after 15 minutes offline)</label></p>
+<p><label>Camera offline emails, at most <select name="offlineEvery"><option value="day"${prefs.offlineEvery === 'day' ? ' selected' : ''}>once a day</option><option value="week"${prefs.offlineEvery === 'week' ? ' selected' : ''}>once a week</option></select></label></p>
+<p class="sub">With once a week, you may hear about an offline camera up to 7 days later. Saving stopped alerts always come right away.</p>
 <p><label class="check"><input type="checkbox" name="monthlyDigest" value="yes"${prefs.monthlyDigest ? ' checked' : ''}> Monthly backup summary</label></p>
 <button class="btn" type="submit"><span>Save email preferences</span></button>
 </form>
@@ -89,14 +91,17 @@ export function alertsRouter(deps: AlertsRouterDeps): Router {
       send(res, 403, 'Request refused', SIGN_IN);
       return;
     }
-    const next: AlertPreferences = {
+    const every = req.body?.offlineEvery;
+    const patch: Partial<AlertPreferences> = {
       savingStopped: req.body?.savingStopped === 'yes' || req.body?.savingStopped === true,
       cameraOffline: req.body?.cameraOffline === 'yes' || req.body?.cameraOffline === true,
       monthlyDigest: req.body?.monthlyDigest === 'yes' || req.body?.monthlyDigest === true,
+      // A page opened before this choice existed does not send it.
+      ...((every === 'day' || every === 'week') && { offlineEvery: every }),
     };
-    await stores.alerts.setPrefs(user.id, next, now());
+    await stores.alerts.setPrefs(user.id, patch, now());
     if (req.get('accept')?.includes('application/json')) {
-      res.status(200).json(next);
+      res.status(200).json(await stores.alerts.getPrefs(user.id));
       return;
     }
     res.redirect(303, '/settings/emails?saved=1');
