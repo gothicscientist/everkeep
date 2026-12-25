@@ -1,0 +1,19 @@
+{
+	# Addresses can carry sign-in codes after the "?", so they stay out of the log.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers delete
+			}
+		}
+	}
+}
+
+{$PUBLIC_BASE_URL} {
+	reverse_proxy app:3000 {
+		# A release restarts the app: hold requests for a moment instead of failing them.
+		lb_try_duration 30s
+	}
+}

@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Puts the checked-out commit live, and goes back to the one before it if that fails.
+# Do not run it directly: `sudo everkeep-release [commit]` checks out the commit first.
+set -euo pipefail
+
+say() { echo "==> $*"; }
+fail() {
+  echo "FAILED: $*" >&2
+  exit 1
+}
+
+write_env() {
+  printf 'IMAGE=everkeep:%s\nPUBLIC_BASE_URL=%s\nAWS_REGION=%s\n' \
+    "$1" "$PUBLIC_BASE_URL" "$AWS_REGION" >.env
+}
+
+start() {
+  docker compose up -d --remove-orphans --wait --wait-timeout 300 &&
+    docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+}
+
+main() {
+  cd "$(dirname "$0")"
+  umask 077
+  local etc=/etc/everkeep commit previous
+  # AWS_REGION, PUBLIC_BASE_URL and SETTINGS_PARAMETER
+  . "$etc/server.env"
+  commit=$(git rev-parse HEAD)
+  previous=$(sed -n 's/^IMAGE=everkeep://p' .env 2>/dev/null || true)
+
+  say "Reading the settings"
+  aws ssm get-parameter --region "$AWS_REGION" --name "$SETTINGS_PARAMETER" --with-decryption \
+    --query Parameter.Value --output text | tr -d '\r' >"$etc/settings.env.new"
+
+  say "Building $commit"
+  docker build --pull --tag "everkeep:$commit" ..
+
+  if [ -n "$previous" ] && [ -f /srv/everkeep/everkeep.db ] && [ -z "${SKIP_BACKUP:-}" ]; then
+    say "Backing up the database"
+    docker compose run --rm --no-deps -T app node dist/ops/db.js backup ||
+      fail "No backup, so nothing was changed. SKIP_BACKUP=1 releases without one."
+  fi
+
+  if [ -f "$etc/settings.env" ]; then mv "$etc/settings.env" "$etc/settings.env.previous"; fi
+  mv "$etc/settings.env.new" "$etc/settings.env"
+  write_env "$commit"
+
+  say "Starting (a clip on its way is finished first, up to 2 minutes)"
+  if start; then
+    docker image prune --all --force --filter until=336h >/dev/null
+    say "Live: $commit"
+    return
+  fi
+
+  docker compose logs --no-log-prefix --tail 20 app || true
+  [ -n "$previous" ] || fail "The first release did not start. The reason is above."
+  say "Going back to $previous"
+  git checkout --quiet --detach "$previous"
+  mv "$etc/settings.env.previous" "$etc/settings.env"
+  write_env "$previous"
+  start || fail "The release before does not start either. See 'Restore' in deploy/README.md."
+  fail "$commit did not start, the reason is above. $previous is live again."
+}
+
+main "$@"
+exit

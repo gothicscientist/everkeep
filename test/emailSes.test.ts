@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadEmailConfig } from '../src/config.js';
-import { createEmailTransport, EmailSendError, signAwsV4 } from '../src/email/ses.js';
+import { signAwsV4 } from '../src/aws/sign.js';
+import { createEmailTransport, EmailSendError } from '../src/email/ses.js';
 import {
   renderBackOnlineEmail,
   renderMonthlyDigestEmail,

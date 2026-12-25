@@ -26,6 +26,7 @@ export interface SetupOptions {
   emailTransport?: EmailTransport;
   trustedProxies?: number;
   now?: () => number;
+  notReady?: () => string | undefined;
   /** Pass the database, key and fakes of an earlier setup to play a restart. */
   stores?: SqliteStores;
   encryptionKey?: string;
@@ -57,12 +58,12 @@ export function setup({
     RING_CLIENT_ID: 'client',
     RING_CLIENT_SECRET: 'client-secret',
     RING_HMAC_KEY: HMAC_KEY,
-    TOKEN_ENCRYPTION_KEY: encryptionKey,
     SESSION_SECRET: 'session-secret-for-tests-only-0123456789',
   })!;
   const services = compose({
     config,
     ring,
+    tokenKey: Buffer.from(encryptionKey, 'base64'),
     billing: loadBillingConfig(env),
     stores,
     logger: silentLogger,
