@@ -18,6 +18,7 @@ export function createFakeRing() {
   const requests: Recorded[] = [];
   /** Operations that should fail next, by "METHOD path". */
   const failures = new Map<string, number[]>();
+  const subscriptions = new Map<string, object[]>();
   let serial = 0;
 
   const json = (status: number, body: unknown) => Response.json(body, { status });
@@ -60,6 +61,9 @@ export function createFakeRing() {
         data: { type: 'users', id: account.accountId, attributes: { email: account.email } },
       });
     }
+    if (url.pathname === '/v1/accounts/me/subscriptions') {
+      return json(200, { data: subscriptions.get(account.accountId) ?? [] });
+    }
     if (url.pathname === '/v1/accounts/me/app-integrations') {
       return json(200, { status: method === 'PATCH' ? 'completed' : 'awaiting' });
     }
@@ -69,6 +73,27 @@ export function createFakeRing() {
   return {
     fetch: fakeFetch as typeof fetch,
     requests,
+    /** Shaped like the documented Subscriptions API response. */
+    setSubscriptions(
+      accountId: string,
+      list: { devices?: string[]; locations?: string[]; status?: string; expiresAt?: number }[],
+    ) {
+      subscriptions.set(
+        accountId,
+        list.map((item, index) => ({
+          type: 'subscriptions',
+          id: `subscription-${index}`,
+          attributes: {
+            status: item.status ?? 'active',
+            expires_at: new Date(item.expiresAt ?? Date.now() + 86_400_000).toISOString(),
+          },
+          relationships: {
+            devices: { data: (item.devices ?? []).map((id) => ({ type: 'devices', id })) },
+            locations: { data: (item.locations ?? []).map((id) => ({ type: 'location', id })) },
+          },
+        })),
+      );
+    },
     addCode(code: string, account: FakeAccount) {
       codes.set(code, account);
     },

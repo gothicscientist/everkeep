@@ -58,7 +58,30 @@ export interface ConnectionStore {
   delete(accountId: string): Promise<void>;
 }
 
+/** What we last learned from Ring about a customer's payment. */
+export interface BillingRecord {
+  accountId: string;
+  /** What each active Ring subscription covers. */
+  coverage: { deviceIds: string[]; locationIds: string[]; expiresAt: number }[];
+  updatedAt: number;
+}
+
+export interface BillingStore {
+  get(accountId: string): Promise<BillingRecord | undefined>;
+  put(record: BillingRecord): Promise<void>;
+  delete(accountId: string): Promise<void>;
+}
+
+/** Remembers webhook request ids so a redelivery is not processed twice. */
+export interface ReceiptStore {
+  /** False if this id was already claimed. */
+  claim(requestId: string, now: number): Promise<boolean>;
+  release(requestId: string): Promise<void>;
+}
+
 export interface Stores {
+  billing: BillingStore;
+  receipts: ReceiptStore;
   users: UserStore;
   pendingLinks: PendingLinkStore;
   connections: ConnectionStore;

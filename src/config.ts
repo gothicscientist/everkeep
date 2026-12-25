@@ -64,3 +64,22 @@ export function loadRingConfig(env: Env): RingConfig | undefined {
     sessionSecret: required(env, 'SESSION_SECRET'),
   };
 }
+
+export interface BillingConfig {
+  testAccountIds: string[];
+}
+
+export function loadBillingConfig(env: Env): BillingConfig {
+  // APP_STAGE=staging marks a hosted test server that runs with NODE_ENV=production.
+  const live = env.NODE_ENV === 'production' && env.APP_STAGE !== 'staging';
+
+  const testAccountIds = (env.BILLING_TEST_ACCOUNT_IDS ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean);
+  if (live && testAccountIds.length > 0) {
+    throw new Error('BILLING_TEST_ACCOUNT_IDS is for staging only');
+  }
+
+  return { testAccountIds };
+}

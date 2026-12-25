@@ -1,6 +1,6 @@
 import { createApp } from './app.js';
 import { compose } from './compose.js';
-import { loadConfig, loadRingConfig } from './config.js';
+import { loadBillingConfig, loadConfig, loadRingConfig } from './config.js';
 import { consoleLogger } from './log.js';
 import { createMemoryStores } from './store/memory.js';
 
@@ -17,11 +17,17 @@ if (ring) {
   const services = compose({
     config,
     ring,
+    billing: loadBillingConfig(process.env),
     stores: createMemoryStores(),
     logger: consoleLogger,
   });
   app = services.app;
-  setInterval(() => void services.connections.refreshStale(), 60 * 60_000).unref();
+  setInterval(
+    () => {
+      services.maintain().catch(() => consoleLogger.error('scheduled work failed'));
+    },
+    6 * 60 * 60_000,
+  ).unref();
 } else {
   consoleLogger.info('ring is not configured: only the health check is served');
   app = createApp({ logger: consoleLogger });
