@@ -10,6 +10,8 @@ export interface FakeDevice {
   locationId?: string;
   encrypted?: boolean;
   offline?: boolean;
+  /** Ring says "on" or "off", and null for sensors. */
+  motion?: 'on' | 'off' | null;
   /** Ring lists sensors next to cameras, with empty video fields. */
   sensor?: boolean;
   /** Details that Ring leaves out of its answers. */
@@ -118,7 +120,10 @@ export function createFakeRing() {
       });
       const details = (device: FakeDevice) => ({
         status: { online: !device.offline },
-        configurations: { e2e_encryption: { enabled: device.encrypted === true } },
+        configurations: {
+          e2e_encryption: { enabled: device.encrypted === true },
+          motion_detection: { enabled: device.motion ?? (device.sensor ? null : 'on') },
+        },
         capabilities: {
           video: device.sensor
             ? { codecs: null, max_resolution: null }
