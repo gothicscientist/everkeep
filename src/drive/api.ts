@@ -277,6 +277,7 @@ export function createDriveApi(
         { idempotent: false },
       );
       const session = validateUploadSession(start.headers.get('location'));
+      await start.body?.cancel();
 
       let offset = 0;
       for (let attempt = 0; ; attempt++) {
@@ -322,7 +323,10 @@ export function createDriveApi(
             if (response) throw await failure(response, now());
             throw new DriveError(0, 'upload_incomplete');
           }
+          await response?.body?.cancel();
           await sleep(waitMs);
+        } else {
+          await response.body?.cancel();
         }
 
         // Ask how far it got.
@@ -349,13 +353,18 @@ export function createDriveApi(
         }
         if (status.status !== 308) throw await failure(status, now());
         const received = /bytes=0-(\d+)/.exec(status.headers.get('range') ?? '');
-        offset = received ? Number(received[1]) + 1 : 0;
+        await status.body?.cancel();
+        const nextOffset = received ? Number(received[1]) + 1 : 0;
+        if (!Number.isSafeInteger(nextOffset) || (total > 0 && nextOffset >= total)) {
+          throw new DriveError(status.status, 'upload_incomplete');
+        }
+        offset = nextOffset;
       }
     },
 
     /** Google empties the trash after 30 days. Until then the customer can restore it. */
     async trash(accessToken: string, fileId: string): Promise<void> {
-      await request(
+      const response = await request(
         accessToken,
         `${apiBaseUrl}/drive/v3/files/${encodeURIComponent(fileId)}`,
         {
@@ -365,6 +374,7 @@ export function createDriveApi(
         },
         { idempotent: false, accept404: true },
       );
+      await response.body?.cancel();
     },
 
     /** Undefined when the file is gone (404). */
@@ -375,7 +385,10 @@ export function createDriveApi(
         {},
         { accept404: true },
       );
-      if (response.status === 404) return undefined;
+      if (response.status === 404) {
+        await response.body?.cancel();
+        return undefined;
+      }
       const { size, sha256Checksum } = (await response.json()) as {
         size?: unknown;
         sha256Checksum?: unknown;
@@ -420,12 +433,13 @@ export function createDriveApi(
 
     /** Permanent, and only possible for files we created. Already gone counts as done. */
     async delete(accessToken: string, fileId: string): Promise<void> {
-      await request(
+      const response = await request(
         accessToken,
         `${apiBaseUrl}/drive/v3/files/${encodeURIComponent(fileId)}`,
         { method: 'DELETE' },
         { accept404: true },
       );
+      await response.body?.cancel();
     },
   };
 }

@@ -102,7 +102,9 @@ export function createDatabaseBackup(options: DatabaseBackupOptions) {
       const pending = PENDING_NAME.exec(name);
       if (pending) {
         const backupFile = name.slice(0, -'.pending'.length);
-        if (tooOld(pending[1]!) || !entrySet.has(backupFile)) await rm(join(folder, name));
+        if (tooOld(pending[1]!) || !entrySet.has(backupFile)) {
+          await rm(join(folder, name), { force: true });
+        }
         continue;
       }
       const made = (BACKUP_NAME.exec(name) ?? DELETION_NAME.exec(name))?.[1];
@@ -118,11 +120,14 @@ export function createDatabaseBackup(options: DatabaseBackupOptions) {
         }
       }
     }
-    // Restoring keeps the database that it replaced.
-    const replaced = `${basename(databasePath)}.replaced-`;
+    // Restoring keeps the database that it replaced. Match only our stamped backups (and WAL/SHM siblings).
+    const replacedPrefix = `${basename(databasePath)}.replaced-`;
+    const replacedSuffix = /^(\d{8}T\d{6})Z(?:-(?:wal|shm|journal))?$/;
     for (const name of await readdir(dirname(databasePath))) {
-      if (name.startsWith(replaced) && tooOld(name.slice(replaced.length, replaced.length + 15))) {
-        await rm(join(dirname(databasePath), name));
+      if (!name.startsWith(replacedPrefix)) continue;
+      const stamped = replacedSuffix.exec(name.slice(replacedPrefix.length));
+      if (stamped && tooOld(stamped[1]!)) {
+        await rm(join(dirname(databasePath), name), { force: true });
       }
     }
   }
