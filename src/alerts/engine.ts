@@ -32,6 +32,7 @@ import type {
   User,
 } from '../store/types.js';
 import { dateAndTime, timeRanges } from '../time.js';
+import { noPlace, readPlace } from '../ui/cameraSaving.js';
 import { formatDuration, offlineNotes } from './offlineNotes.js';
 import type { UnsubscribeCategory, UnsubscribeTokens } from './unsubscribe.js';
 
@@ -500,10 +501,35 @@ export function createAlertEngine(deps: AlertEngineDeps) {
           before: monthEnd,
         });
         const savedMonth = monthClips.filter((c) => c.status === 'saved');
-        const failedMonth = monthClips.filter((c) => c.status === 'not_saved');
+
         const counts = await deps.stores.archive.counts([accountId], at - RING_KEEPS_MS);
         const cameras = (await deps.stores.cameras.list([accountId])).filter((c) => !c.removedAt);
         const byId = new Map(cameras.map((c) => [c.deviceId, c]));
+
+        // Clips of a camera that is still not in the plan are no failure: the email names that camera.
+        const notInPlan = new Set(
+          hasActivePlan
+            ? cameras.filter((c) => !isCameraInPlan(c, activeCoverage, at)).map((c) => c.deviceId)
+            : [],
+        );
+        const failedMonth = monthClips.filter(
+          (c) =>
+            c.status === 'not_saved' &&
+            !(c.reason === 'not_subscribed' && notInPlan.has(c.deviceId)),
+        );
+        // Only what Ring confirmed, and only with a plan: without one, nothing is saved at all.
+        const notSaving = hasActivePlan
+          ? cameras
+              .filter((c) => c.isCamera && (c.encrypted || notInPlan.has(c.deviceId)))
+              .map((c) => ({
+                camera: c.name,
+                why: c.encrypted ? ('encrypted' as const) : ('not_in_plan' as const),
+              }))
+          : [];
+
+        const place = await readPlace(deps, accountId, at);
+        const nothingSaves =
+          hasActivePlan && place !== 'ready' ? noPlace(place, deps.pc) : undefined;
 
         // Per-camera counts for the month.
         const perCam = new Map<string, number>();
@@ -533,7 +559,8 @@ export function createAlertEngine(deps: AlertEngineDeps) {
           (deviceId) => byId.get(deviceId)?.name ?? 'Camera',
         );
 
-        if (savedMonth.length > 0 || failedMonth.length > 0 || counts.kept > 0) {
+        const anyFailed = monthClips.some((c) => c.status === 'not_saved');
+        if (savedMonth.length > 0 || anyFailed || counts.kept > 0) {
           const activeCameras = cameras.filter((c) => isCameraInPlan(c, activeCoverage, at)).length;
           const rendered = renderMonthlyDigestEmail({
             monthLabel: prev.label,
@@ -546,6 +573,9 @@ export function createAlertEngine(deps: AlertEngineDeps) {
             failedNote: explainFailure(failedMonth, timeZone),
             cameraCounts,
             notes: gapNotes,
+            notSaving,
+            nothingSaves,
+            camerasUrl: `${deps.publicBaseUrl}/ring/linked`,
             openUrl,
             failedUrl: `${deps.publicBaseUrl}/clips?show=not_saved`,
             emailsUrl,

@@ -165,7 +165,7 @@ Configure both **Staging settings** and **Production settings** tabs under `Conf
 
 **Key in-app web routes (all on `main`):**
 - `GET /`: public start page; a signed-in customer goes to `/clips`. `GET /how-it-works`: public (`src/routes/ui.ts`)
-- `GET /clips`: saving status, clips by day with a picture, time, camera and length, closed "Search clips" filters, camera offline rows, and a card for cameras that are not backed up. `GET /clips/:id/picture.jpg`: the small picture, fetched from Ring when the page is opened (`src/routes/archive.ts`)
+- `GET /clips`: saving status, clips by day with a picture, time, camera and length, closed "Search clips" filters, camera offline rows, and a note that names cameras that are not being saved. `GET /clips/:id/picture.jpg`: the small picture, fetched from Ring when the page is opened (`src/routes/archive.ts`)
 - `POST /api/cameras/check`, `POST /api/drive/connect`, `POST /api/drive/disconnect`, `POST /api/tour/seen`: camera check, Google Drive connection, and remembering that the first-visit tour opened (`src/routes/account.ts`)
 - `GET /account/delete`, `POST /api/account/delete`, `GET /account/deleted`: two-step in-app deletion with a clear notice that Ring billing is cancelled in Ring `My Apps` (`src/routes/deletion.ts`)
 - `GET /incidents`, `GET /incidents/:id`, `POST /api/incidents`, `POST /api/incidents/:id` (title and notes), and under `POST /api/incidents/:id`: `/delete`, `/clips`, `/clips/:clipId/remove`, `/upload`, `/manual/:manualId/remove`; downloads `GET /incidents/:id/summary.pdf` and `/export.zip`. Folders, timeline, owner-added MP4s ("Added by you"), case bundle and summary PDF (`src/routes/incidents.ts`)

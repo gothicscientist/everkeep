@@ -171,9 +171,17 @@ There is no free trial, so a new customer has already paid when they first open 
 7. **Quiet is a state.** Show when the last clip came, so silence does not look like a fault.
 8. **The panel that needs them goes first,** with a gold edge. When it is done, it goes back to its place.
 9. **Tools wait.** Search stays closed until someone opens it, and is not there before the first clip.
-10. **Check marks are earned.** No check beside a camera that is not in the plan.
+10. **Check marks are earned.** A check beside a camera means that its clips are being saved now: in the plan, readable, online, and with a place to save to. See [which cameras are saving](design-boards/camera-coverage/README.md).
 11. **Cancelling is in plain sight.** Under "Change or cancel" in Settings, with "Saved clips stay where they are."
 12. **A picture that fails becomes a plain green tile,** never a broken icon.
+
+### Adding a camera
+
+1. **Say which camera, and why.** "Garage is not in your plan", not "2 of 3 covered".
+2. **One step, once per page:** Ring My Apps in the Ring app, the price, and that Ring bills it. No button, because only Ring can change the plan.
+3. **Offer only what would work.** Never a sensor, an encrypted camera, or any camera while there is no place to save to.
+4. **We see only shared cameras.** Say so. Never guess how many cameras a home has.
+5. **The monthly email reports, it does not sell.** Name the cameras that are not saved. No price.
 
 ### The Clips page: find it, open it, use it
 
@@ -244,6 +252,7 @@ When a design choice is about to be made or a result comes in, add one line belo
 | 2026-12-25 | A growing tree and earned badges felt like a gimmick. The golden trunk looked out of place and matched the moon | Founder review of Pine v3 | No gamification, no growing tree, no earned badges. White moon, dark trunk, one intentional glow. Rules 1, 2 and 4 and sections 1, 4, 5 and 7 rewritten |
 | 2026-12-25 | With Ring signed out, the Clips page still said "Copying new clip". Before Drive was connected, it said "0 clips kept" and gave no next step | Captures of 16 states on phone and desktop | First-week rules in section 7, and a new line in the screen checklist |
 | 2026-12-25 | Without a plan, pages sent new customers to Ring My Apps, where there is nothing to start, and going back to the page looked the same after paying | Captures of the path from landing to a paid camera | The paid-camera rules in section 7 |
+| 2026-12-25 | "2 of 3 cameras covered" and check marks also showed when no Google Drive was connected, and the monthly email counted clips of an unpaid camera as failures | Captures of mixed households on Cameras, Clips, Settings and the email | "Adding a camera" in section 7, and rule 10 of the first week |
 | 2026-12-25 | Live SVG blur filters dropped hero frame rate to 52 fps, and companion pairing uses an 8-character `XXXX-XXXX` device code approved in the signed-in web app | Local Chrome measurement & `src/routes/companion.ts` | Pre-rendered 3-layer WebP hero for 60 fps compositor motion; added zero-gamification tactile rules for timeline scrubbing, export completion, and first-session activation |
 | 2026-12-25 | On a phone, the open search form pushed the results below the first screen, and each clip was one long sentence | Captures of `/clips` in 8 states | The Clips page rules in section 7 |
 | 2026-12-25 | Ring Appstore catalog reached 110 apps: a `$1.99` Drive-only backup rival (`Save To Google Drive`) sits alongside `Vault` (`$1.99`) and `Footage Forever` (`$2.99`, 7.22% link rate), while uptime alerts (`Cam Uptime Alerts`, 7,392 clicks) remain the top click driver | Live check of `pubstoop.com/index.md` | Keep `$2.99/camera/mo` locked; emphasize what bare Drive uploaders lack (incident ZIP + PDF clear record, offline-gap tracking and alerts, searchable clip library) |

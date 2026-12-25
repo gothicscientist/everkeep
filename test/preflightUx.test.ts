@@ -71,8 +71,8 @@ describe('camera status', () => {
       [{ ...DOOR, encrypted: true }, { ...GARAGE, offline: true }],
       ['d1'],
     );
-    expect(await context.row('/settings', 'Front Door')).toMatch(/Encrypted .* Online/);
-    expect(await context.row('/settings', 'Garage')).toMatch(/Not in your plan .* Offline now/);
+    expect(await context.row('/settings', 'Front Door')).toMatch(/Not saving · Video encryption is on · Online/);
+    expect(await context.row('/settings', 'Garage')).toMatch(/Not saving · Not in your plan · Offline now/);
   });
 
   it('claims nothing when Ring did not say, or signed Everkeep out', async () => {
@@ -119,7 +119,9 @@ describe('camera status', () => {
     }
     // The link asks Ring again, so a camera shared meanwhile appears.
     context.fake.setDevices(alice.accountId, [DOOR]);
-    expect(await context.row('/settings?checked=1', 'Front Door')).toContain('In your plan');
+    expect(await context.row('/settings?checked=1', 'Front Door')).toContain(
+      'Not saving · Google Drive is not connected · Online',
+    );
   });
 
   it('gives the Ring Appstore steps once when there is no plan either', async () => {
@@ -396,7 +398,7 @@ describe('Ring settings that stop clips', () => {
   it('says in Settings that motion is off for a camera that is offline too', async () => {
     const context = await customer([{ ...DOOR, motion: 'off', offline: true }]);
     expect(await context.row('/settings', 'Front Door')).toMatch(
-      /In your plan · Motion detection is off in Ring · Offline now/,
+      /Google Drive is not connected · Motion detection is off in Ring · Offline now/,
     );
   });
 

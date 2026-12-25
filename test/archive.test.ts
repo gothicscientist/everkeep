@@ -616,7 +616,7 @@ describe('camera coverage', () => {
       .type('form')
       .send({ accountId: alice.accountId, deviceId });
 
-  it('counts covered cameras and shows what an uncovered one missed', async () => {
+  it('says that no camera is saved without a place to save to, and sells nothing', async () => {
     const context = await customer();
     await addClip(context, { deviceId: 'd2', status: 'not_saved', reason: 'not_subscribed' });
     await addClip(context, {
@@ -626,9 +626,10 @@ describe('camera coverage', () => {
       eventTime: NOW - 8 * DAY,
     });
     const text = await linked(context);
-    expect(text).toContain('1 of 2 cameras covered.');
+    expect(text).toContain('No camera is being saved right now.</strong> No Google Drive or computer is connected.');
     expect(text).toContain('1 event was not saved in the past 7 days.');
-    expect(text).toContain('To add a camera, open Ring My Apps');
+    expect(text).not.toContain('Add a camera');
+    expect(text).not.toContain('Everkeep is saving');
     expect(text).not.toContain('Pause TAKE');
   });
 
@@ -636,7 +637,8 @@ describe('camera coverage', () => {
     const context = await customer([DOOR, YARD]);
     const text = await linked(context);
     expect(text).toContain('Pause TAKE');
-    expect(text).not.toContain('To add a camera');
+    expect(text).not.toContain('To add it');
+    expect(text).not.toContain('$2.99');
   });
 
   it('checks a camera again right after the customer changed it', async () => {
@@ -648,7 +650,7 @@ describe('camera coverage', () => {
     context.fake.setDevices(alice.accountId, [DOOR, { ...YARD, encrypted: false }]);
     expect((await check(context, 'd1').expect(200)).text).toContain('New clips will be saved.');
     expect((await check(context, 'd3').expect(200)).text).toContain(
-      'not in your Everkeep plan yet',
+      'Yard is not in your plan. To add it, open Ring My Apps in the Ring app',
     );
     const [door] = await context.stores.cameras.list([alice.accountId]);
     expect(door?.encrypted).toBe(false);
@@ -670,9 +672,10 @@ describe('camera coverage', () => {
       { id: 'u1', name: 'Maybe Sensor', missing: ['capabilities'] },
     ]);
     const text = await linked(context);
-    expect(text).toContain('0 of 2 cameras covered.');
+    expect(text).toContain('Everkeep is saving 0 of 2 cameras.');
     expect(text).toContain('Ring did not say whether this is a camera.');
-    expect(text).not.toContain('To add a camera');
+    expect(text).not.toContain('To add it');
+    expect(text).not.toContain('$2.99');
     expect((await check(context, 'd2').expect(200)).text).toContain(
       'Ring did not say whether Garage is encrypted',
     );
@@ -730,6 +733,9 @@ describe('camera coverage', () => {
     context.fake.failNext('GET /v1/devices', 400);
     const text = await linked(context);
     expect(text).toContain('Ring is not answering. This is from Dec 25, 2026, 3:00 PM.');
-    expect(text).toContain('1 of 2 cameras covered.');
+    expect(text).toContain('In your plan: 1 of 2 cameras.');
+    expect(text).not.toContain('Everkeep is saving');
+    expect(text).not.toContain('Add a camera');
+    expect(text).not.toMatch(/class="chip( off)?">(Not s|S)aving/);
   });
 });

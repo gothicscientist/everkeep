@@ -56,7 +56,8 @@ const links = {
   stopUrl: `${ORIGIN}/alerts/unsubscribe?token=${token}`, failedUrl: `${ORIGIN}/clips?show=not_saved`,
 };
 const month = (values) => mail.renderMonthlyDigestEmail({
-  ...links, monthLabel: 'November', past180Days: 0, activeCameras: 3, failedCount: 0, notes: [],
+  ...links, monthLabel: 'November', past180Days: 0, activeCameras: 3, failedCount: 0, notes: [], notSaving: [],
+  camerasUrl: `${ORIGIN}/ring/linked`,
   cameraCounts: [], ...values,
 });
 const four = [

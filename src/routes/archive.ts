@@ -21,6 +21,7 @@ import type {
   Stores,
 } from '../store/types.js';
 import { dateAndTime, intersect, timeRanges } from '../time.js';
+import { howToAdd, isWorthAdding } from '../ui/cameraSaving.js';
 import { isPaid, nextStep } from '../ui/nextStep.js';
 import { auroraBannerSvg } from '../ui/pine.js';
 import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
@@ -297,6 +298,13 @@ ${active}
     return `<aside class="notice">${lines.join('')}<p>Ring did not answer the last time we asked, so this may have changed. <a href="/ring/linked">Check again</a></p></aside>`;
   }
 
+  /** Paid cameras that are encrypted. Neutral: keeping encryption on is a fair choice. */
+  function encryptedNotice(names: string[]): string {
+    if (names.length === 0) return '';
+    const list = escapeHtml(new Intl.ListFormat('en-US').format(names));
+    return `<aside class="notice"><strong>${list} ${names.length === 1 ? 'is' : 'are'} not being saved</strong><p>In your plan, but video encryption is on. <a href="/ring/linked">See your cameras</a></p></aside>`;
+  }
+
   /** Paid cameras that are offline right now. Only those cost the customer clips. */
   async function offlineNotice(
     offline: CameraRecord[],
@@ -514,6 +522,18 @@ ${active}
     );
     const filtered = ['camera', 'type', 'show', 'from', 'to', 'view'].some((name) => params[name]);
     if (list.length === 0) {
+      // Older clips can exist, so this says only what is true now.
+      const searched = params.camera
+        ? present.find(({ deviceId }) => deviceId === params.camera)
+        : undefined;
+      const why =
+        !searched || !current(searched.accountId) || !(searched.isCamera || paid(searched))
+          ? ''
+          : searched.encrypted
+            ? `${escapeHtml(searched.name)} is not being saved now: video encryption is on.`
+            : liveStatus.planActive && !paid(searched)
+              ? `${escapeHtml(searched.name)} is not being saved now: it is not in your plan.`
+              : '';
       const [words, link] = filtered
         ? [
             params.show === 'offline'
@@ -525,7 +545,7 @@ ${active}
           ? ['No earlier clips.', 'Newest clips']
           : ['No clips yet.', ''];
       list.push(
-        `<div class="panel clip-empty"><p>${words}</p>${link ? `<a class="btn soft" href="/clips"><span>${link}</span></a>` : ''}</div>`,
+        `<div class="panel clip-empty"><p>${words}</p>${why ? `<p class="sub">${why}</p>` : ''}${link ? `<a class="btn soft" href="/clips"><span>${link}</span></a>` : ''}</div>`,
       );
     } else if (filtered && !params.after && found.length <= PAGE_SIZE) {
       list.unshift(
@@ -586,18 +606,17 @@ ${active}
     // and not in the way of someone who is looking for a clip).
     const uncoveredCameras = step.live && !filtered
       ? present
-          .filter((camera) => camera.isCamera && camera.encrypted === false && !paid(camera))
+          .filter((camera) => isWorthAdding(camera, paid(camera)) && current(camera.accountId))
           .map((camera) => camera.name)
       : [];
     const nudgeHtml =
       uncoveredCameras.length > 0
         ? `<aside class="nudge" data-coverage-nudge data-coverage-key="${escapeHtml(uncoveredCameras.join(','))}">
   <div class="stack-sm">
-    <strong>${uncoveredCameras.length} ${uncoveredCameras.length === 1 ? 'camera is' : 'cameras are'} not backed up yet</strong>
-    <p class="sub">${escapeHtml(uncoveredCameras.join(', '))} · $2.99 ${uncoveredCameras.length === 1 ? '' : 'each '}per month in Ring My Apps.</p>
+    <strong>${uncoveredCameras.length === 1 ? `${escapeHtml(uncoveredCameras[0]!)} is` : `${uncoveredCameras.length} cameras are`} not being saved</strong>
+    <p class="sub">${howToAdd(uncoveredCameras)}</p>
   </div>
   <div class="row">
-    <a class="btn gold" href="/ring/linked"><span>Review cameras</span></a>
     <button class="btn soft" type="button" data-dismiss-nudge><span>Dismiss</span></button>
   </div>
 </aside>`
@@ -622,8 +641,17 @@ ${active}
     ${action}
   </div>
 </section>`;
+    // They pay for it, so they must hear it. An encrypted camera that is not in the plan is their choice.
+    const paidEncrypted =
+      step.live && !filtered
+        ? present
+            .filter((c) => c.encrypted && paid(c) && current(c.accountId))
+            .map(({ name }) => name)
+        : [];
     const offlineHtml =
-      (await offlineNotice(offlineNow, accountIds, timeZone)) + unsureNotice(offlineBefore);
+      (await offlineNotice(offlineNow, accountIds, timeZone)) +
+      unsureNotice(offlineBefore) +
+      encryptedNotice(paidEncrypted);
     const notice = `<div data-live-notice${offlineHtml ? '' : ' hidden'}>${offlineHtml}</div>`;
     // An open page swaps these parts, so its version is made from every word in them.
     const offer = `<div data-live-offer${nudgeHtml ? '' : ' hidden'}>${nudgeHtml}</div>`;

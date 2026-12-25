@@ -572,6 +572,22 @@ export function renderBackOnlineEmail(input: {
   return { subject: title, html, text, headers: unsubscribeHeaders(input.stopUrl) };
 }
 
+const NOT_SAVING_WHY = {
+  not_in_plan: 'not in your plan',
+  encrypted: 'video encryption is on',
+};
+
+/** One plain sentence. No price and no offer: this email reports, it does not sell. */
+function notSavingLine(
+  cameras: { camera: string; why: keyof typeof NOT_SAVING_WHY }[],
+  nothingSaves: string | undefined,
+): string {
+  if (nothingSaves) return `No camera is being saved now: ${nothingSaves}.`;
+  if (cameras.length === 0) return '';
+  const list = cameras.map(({ camera, why }) => `${camera} (${NOT_SAVING_WHY[why]})`);
+  return `Not being saved now: ${new Intl.ListFormat('en-US').format(list)}.`;
+}
+
 export function renderMonthlyDigestEmail(input: {
   monthLabel: string;
   monthCount: number;
@@ -583,6 +599,11 @@ export function renderMonthlyDigestEmail(input: {
   failedNote?: string;
   cameraCounts: { camera: string; clips: number }[];
   notes: string[];
+  /** Cameras that Everkeep does not save now, so that nobody counts on them. */
+  notSaving: { camera: string; why: 'not_in_plan' | 'encrypted' }[];
+  /** Why no camera at all is saved now, such as "Google Drive is not connected". */
+  nothingSaves?: string;
+  camerasUrl: string;
   openUrl: string;
   failedUrl: string;
   emailsUrl: string;
@@ -618,7 +639,9 @@ export function renderMonthlyDigestEmail(input: {
       input.activeCameras === 1 ? 'camera in your plan' : 'cameras in your plan',
     ]);
   }
-  if (!failed) stats.push(['0', 'not saved']);
+  // The plain line says which cameras are not saved. A big "0 not saved" would deny it.
+  const notSaving = notSavingLine(input.notSaving, input.nothingSaves);
+  if (!failed && !notSaving) stats.push(['0', 'not saved']);
   if (stats.length === 1 && !hasTotal) stats.length = 0;
 
   const notes = [...input.notes];
@@ -667,6 +690,10 @@ export function renderMonthlyDigestEmail(input: {
     .map((n) => `<p style="margin:6px 0;color:#55665E;font-size:14px;">${escapeHtml(n)}</p>`)
     .join('');
 
+  const notSavingHtml = notSaving
+    ? `<p style="margin:14px 0 6px 0;font-size:14px;">${escapeHtml(notSaving)} <a href="${escapeHtml(input.camerasUrl)}" style="color:#1B6B4F;">See your cameras</a></p>`
+    : '';
+
   const html = wrapHtml({
     title: subject,
     preview,
@@ -674,7 +701,7 @@ export function renderMonthlyDigestEmail(input: {
     bannerTone: input.monthCount > 0 ? 'live' : failed ? 'warn' : 'quiet',
     headline: subject,
     subline,
-    bodyHtml: `${statsHtml}${failedHtml}${camerasHtml}${notesHtml}`,
+    bodyHtml: `${statsHtml}${failedHtml}${camerasHtml}${notSavingHtml}${notesHtml}`,
     cta: { label: 'Open Everkeep', url: input.openUrl },
     footer: {
       emailsUrl: input.emailsUrl,
@@ -702,6 +729,7 @@ export function renderMonthlyDigestEmail(input: {
     ...(cameraCounts.length > 0
       ? ['', ...cameraCounts.map((c) => `${c.camera}: ${number(c.clips)}`)]
       : []),
+    ...(notSaving ? ['', notSaving, `See your cameras: ${input.camerasUrl}`] : []),
     ...(notes.length > 0 ? ['', ...notes] : []),
     '',
     `Open Everkeep: ${input.openUrl}`,

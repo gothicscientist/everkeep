@@ -12,6 +12,15 @@ import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
 import type { RingConnection, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
+import {
+  howToAdd,
+  isWorthAdding,
+  noPlace,
+  NOT_SHARED,
+  readPlace,
+  savingState,
+  type Place,
+} from '../ui/cameraSaving.js';
 import { GOOGLE_STORAGE } from '../ui/nextStep.js';
 import { checkedNotice, NEW_HERE, planSteps, PRICE, type PlanAnswer } from '../ui/plan.js';
 import { MISSING_CLIPS, motionOffNotice, noCameras, OFFLINE_MEANS } from '../ui/ringSettings.js';
@@ -95,6 +104,7 @@ function cameraLine(
   signedOut: boolean,
   /** Ring answered just now. */
   answered: boolean,
+  place: Place,
 ): string {
   const missed = camera.missed === 1 ? '1 event was' : `${camera.missed} events were`;
   const status =
@@ -105,12 +115,25 @@ function cameraLine(
         : planMode === 'unknown'
           ? ''
           : !camera.inPlan
-            ? `${planMode === 'none' ? 'Not saved.' : 'Not in your Everkeep plan, so it is not being saved.'}${
+            ? `${planMode === 'none' ? 'Not saved.' : 'Not in your plan.'}${
                 camera.missed ? ` ${missed} not saved in the past 7 days.` : ''
               }`
             : camera.encrypted === false
               ? 'In your plan.'
               : 'In your plan. Ring did not say whether video encryption is on.';
+  // Without a plan or an answer, the page says why above the list.
+  const state =
+    planMode === 'active' && answered && (camera.inPlan || camera.isCamera)
+      ? savingState(camera, camera.inPlan, answered, place)
+      : undefined;
+  const saving =
+    state === 'saving'
+      ? '<span class="chip">Saving</span>'
+      : state === 'encrypted' || state === 'not_in_plan' || state === 'no_place'
+        ? '<span class="chip off">Not saving</span>'
+        : state === 'motion_off'
+          ? '<span class="chip off">Motion off</span>'
+          : '';
   // The label carries the meaning; its color only repeats it.
   // While Ring is signed out or not answering, what it said last may no longer be true.
   const connection =
@@ -119,7 +142,7 @@ function cameraLine(
       : camera.online
         ? '<span class="chip">Online</span>'
         : '<span class="chip off">Offline now</span>';
-  const detail = [status, connection].filter(Boolean).join(' ');
+  const detail = [status, saving, connection].filter(Boolean).join(' ');
   const check =
     signedOut || camera.encrypted === false
       ? ''
@@ -130,10 +153,6 @@ function cameraLine(
 </form>`;
   return `<li><strong>${escapeHtml(camera.name)}</strong>${detail ? `: ${detail}` : ''}${check}</li>`;
 }
-
-/** Never suggest paying for a sensor, or for a camera that may turn out to be encrypted. */
-const isWorthAdding = (camera: Pick<Camera, 'inPlan' | 'isCamera' | 'encrypted'>) =>
-  !camera.inPlan && camera.isCamera && camera.encrypted === false;
 
 const ENCRYPTION_STEPS = `<p>To save an encrypted camera:</p>
 <ol><li>Open the Ring app.</li><li>Pause TAKE, or turn off end-to-end encryption.</li><li>Come back and check the camera again.</li></ol>
@@ -205,6 +224,8 @@ ${timeZoneSelect(savedZone)}
   async function cameraSection(
     accountId: string,
     timeZone: string,
+    /** Settings links to this part, so it is on the page once. */
+    anchor: boolean,
   ): Promise<{
     html: string;
     plan: PlanAnswer;
@@ -258,7 +279,18 @@ ${timeZoneSelect(savedZone)}
     const covered = cameras.filter((camera) => camera.inPlan && camera.encrypted === false).length;
     const total = cameras.filter((camera) => camera.inPlan || camera.isCamera).length;
     // Without a confirmed active plan, the panel above (or the signed-out banner) says what to do.
-    const canAdd = planMode === 'active' && cameras.some(isWorthAdding);
+    const place = await readPlace(
+      { stores: deps.stores, drive: deps.drive?.destination, pc: deps.companionSection !== undefined },
+      accountId,
+      now(),
+    );
+    // An answer from before may miss what was added since. With no place to save to, that comes
+    // first: one more paid camera would not be saved either.
+    const canAdd = planMode === 'active' && answered && place === 'ready';
+    const addable = cameras.filter((camera) => isWorthAdding(camera, camera.inPlan));
+    const saving = cameras.filter(
+      (camera) => savingState(camera, camera.inPlan, answered, place) === 'saving',
+    ).length;
     const paidButUnsavable =
       planMode === 'active' && cameras.some((camera) => camera.inPlan && camera.encrypted);
     // Before a plan, every camera that could be in it counts.
@@ -277,12 +309,16 @@ ${timeZoneSelect(savedZone)}
       : planMode === 'unknown'
         ? '<p>We could not check your plan.</p>'
         : total > 0 && planMode === 'active'
-          ? `<p>${covered} of ${total} cameras covered.</p>`
+          ? answered && place !== 'ready' && covered > 0
+            ? `<p><strong>No camera is being saved right now.</strong> ${noPlace(place, deps.companionSection !== undefined)}.</p>`
+            : answered
+              ? `<p>Everkeep is saving ${saving} of ${total} ${total === 1 ? 'camera' : 'cameras'}.</p>`
+              : `<p>In your plan: ${cameras.filter((camera) => camera.inPlan).length} of ${total} ${total === 1 ? 'camera' : 'cameras'}.</p>`
           : '';
     const html = [
       old ? `<p>Ring is not answering. This is from ${old.date}, ${old.time}.</p>` : '',
       planLine,
-      `<ul>${cameras.map((camera) => cameraLine(camera, accountId, planMode, signedOut, answered)).join('')}</ul>`,
+      `<ul>${cameras.map((camera) => cameraLine(camera, accountId, planMode, signedOut, answered, place)).join('')}</ul>`,
       !signedOut && answered && cameras.some((camera) => camera.online === false)
         ? `<p>${OFFLINE_MEANS}</p>`
         : '',
@@ -294,9 +330,6 @@ ${timeZoneSelect(savedZone)}
               .map((camera) => camera.name),
           )
         : '',
-      canAdd
-        ? '<p>To add a camera, open Ring My Apps in the Ring app and change your Everkeep plan.</p>'
-        : '',
       cameras.some((camera) => camera.encrypted) ? ENCRYPTION_STEPS : '',
       paidButUnsavable
         ? `<p><strong>You are paying for a camera that cannot be saved.</strong> ${CANCEL_STEPS}</p>`
@@ -304,6 +337,11 @@ ${timeZoneSelect(savedZone)}
       // Without a plan, or signed out of Ring, those are the reason and not the camera's settings.
       planMode === 'active'
         ? `<details><summary>Is a clip missing?</summary><p>${MISSING_CLIPS}</p></details>`
+        : '',
+      canAdd
+        ? `<h3${anchor ? ' id="add-camera"' : ''}>Add a camera</h3>${
+            addable.length > 0 ? `<p>${howToAdd(addable.map(({ name }) => name))}</p>` : ''
+          }<p>${NOT_SHARED}</p>`
         : '',
       '<p class="sub"><a href="/help">Is a camera missing here?</a></p>',
     ].join('');
@@ -341,11 +379,13 @@ ${planSteps(ended !== undefined, '/ring/linked')}</div>`;
     let signedOut = false;
     // The page says that something is wrong. The tour must not say "Saved" over that.
     let trouble = connections.length === 0;
+    let anchored = false;
     let showedPlanPanel = false;
     let answer: PlanAnswer = 'active';
     let paidUntil: number | undefined;
     for (const connection of connections) {
-      const cameras = await cameraSection(connection.accountId, timeZone);
+      const cameras = await cameraSection(connection.accountId, timeZone, !anchored);
+      anchored ||= cameras.html.includes('id="add-camera"');
       signedOut ||= cameras.signedOut;
       const needsPlan = !cameras.signedOut && !cameras.planActive;
       const noSavableCamera = !cameras.signedOut && cameras.planActive && !cameras.savable;
@@ -472,8 +512,8 @@ ${user.tourSeen || trouble ? '' : tour({ auto: true, pc: deps.companionSection !
     } else {
       const next = camera.inPlan
         ? 'New clips will be saved.'
-        : isWorthAdding(camera)
-          ? 'It is not in your Everkeep plan yet. To add it, open Ring My Apps in the Ring app and change your plan.'
+        : isWorthAdding(camera, camera.inPlan)
+          ? howToAdd([camera.name])
           : 'Ring did not say whether it is a camera.';
       send(res, 200, `${camera.name} is not encrypted`, `<p>${next}</p>${back}`);
     }

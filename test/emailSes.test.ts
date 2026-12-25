@@ -308,6 +308,8 @@ describe('email config and SES v2 transport', () => {
         cameraCounts: [{ camera: xss, clips: 12 }],
         notes: [xss],
         openUrl: 'https://everkeep.test/clips',
+        notSaving: [],
+        camerasUrl: 'https://everkeep.test/ring/linked',
         failedUrl: 'https://everkeep.test/clips?show=not_saved',
         emailsUrl: 'https://everkeep.test/settings/emails',
         stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
@@ -353,6 +355,8 @@ describe('email config and SES v2 transport', () => {
         failedCount: 0,
         cameraCounts: [{ camera: 'Front Door', clips: 412 }],
         notes: [],
+        notSaving: [],
+        camerasUrl: 'https://everkeep.test/ring/linked',
         failedUrl: 'https://everkeep.test/clips?show=not_saved',
         ...more,
       });

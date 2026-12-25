@@ -146,8 +146,14 @@ describe('Pine v4 Aurora live state, billing wording and Drive-only compliance',
     expect(liveClips.text).toContain('class="vault m-live is-live"');
     expect(liveClips.text).toContain('Saving new clips');
     expect(liveClips.text).toContain('data-coverage-nudge');
-    expect(liveClips.text).toContain('Garage · $2.99 per month in Ring My Apps.');
-    expect(liveClips.text).not.toContain('Encrypted Shed · $2.99');
+    const nudge = /<aside class="nudge"[\s\S]*?<\/aside>/.exec(liveClips.text)![0];
+    expect(nudge).toContain('Garage is not being saved');
+    expect(nudge).toContain(
+      'Garage is not in your plan. To add it, open Ring My Apps in the Ring app and change your Everkeep plan. $2.99 per camera, per month. Billed by Ring.',
+    );
+    // Only Ring can change the plan, so there is no button that looks like it could.
+    expect(nudge).not.toContain('btn gold');
+    expect(nudge).not.toContain('Encrypted Shed');
   });
 
   it('shows "Paid through" (never "Renews") in Settings, and stays strictly Drive-only when PC/NAS is off', async () => {
@@ -929,7 +935,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const context = await linked(false);
     const before = await read(context, '/ring/linked');
     expect(before).toContain('<h1>One step left</h1>');
-    expect(before.indexOf('Connect Google Drive')).toBeLessThan(before.indexOf('cameras covered'));
+    expect(before.indexOf('Connect Google Drive')).toBeLessThan(before.indexOf('No camera is being saved right now.'));
     expect(before).toContain('<select name="timeZone" data-guess-zone>');
     await connectDrive(context);
     const after = await read(context, '/ring/linked');
@@ -1306,9 +1312,9 @@ describe('from first opening the app to a paid camera', () => {
     expect(start).toContain('Ring did not answer. Try again in a few minutes.');
     expect(start).toContain('href="/ring/linked?checked=1"');
     expect(start).toContain('We could not check your plan.');
-    expect(start).not.toContain('cameras covered');
-    expect(start).not.toContain('Not in your Everkeep plan');
-    expect(start).not.toContain('To add a camera, open Ring My Apps');
+    expect(start).not.toContain('Everkeep is saving');
+    expect(start).not.toContain('Not in your plan');
+    expect(start).not.toContain('Add a camera');
 
     const lapsed = await linked(false);
     await connectDrive(lapsed);
@@ -1319,9 +1325,9 @@ describe('from first opening the app to a paid camera', () => {
     expect(restart).toContain('Ring did not answer. Try again in a few minutes.');
     expect(restart).toContain('href="/ring/linked?checked=1"');
     expect(restart).toContain('We could not check your plan.');
-    expect(restart).not.toContain('cameras covered');
-    expect(restart).not.toContain('Not in your Everkeep plan');
-    expect(restart).not.toContain('To add a camera, open Ring My Apps');
+    expect(restart).not.toContain('Everkeep is saving');
+    expect(restart).not.toContain('Not in your plan');
+    expect(restart).not.toContain('Add a camera');
 
     // Setup also notes that Ring did not answer alongside the ended date.
     lapsed.fake.failNext(SUBSCRIPTIONS, 403);
@@ -1352,9 +1358,8 @@ describe('from first opening the app to a paid camera', () => {
       expect(text, path).not.toContain('Restart your plan');
       expect(text, path).not.toContain('Check again');
       expect(text, path).not.toContain('Ring did not answer');
-      expect(text, path).not.toContain('Not in your Everkeep plan');
       expect(text, path).not.toContain('Not in your plan');
-      expect(text, path).not.toContain('cameras covered');
+      expect(text, path).not.toContain('Everkeep is saving');
     }
 
     // Ended plan and signed out: never claim the plan ended when it may have renewed.
@@ -1369,7 +1374,7 @@ describe('from first opening the app to a paid camera', () => {
       expect(text, path).not.toContain('Your plan ended');
       expect(text, path).not.toContain('Restart your plan');
       expect(text, path).not.toContain('Check again');
-      expect(text, path).not.toContain('Not in your Everkeep plan');
+      expect(text, path).not.toContain('Not in your plan');
     }
   });
 

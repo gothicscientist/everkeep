@@ -19,6 +19,7 @@ import { tour } from '../ui/tour.js';
 import type { Sessions } from '../session.js';
 import type { CameraRecord, Stores } from '../store/types.js';
 import { dateAndTime, timeRanges } from '../time.js';
+import { noPlace, readPlace, savingState, type Place } from '../ui/cameraSaving.js';
 import { GOOGLE_STORAGE, isPaid } from '../ui/nextStep.js';
 import { checkedNotice, NEW_HERE, planSteps, PRICE } from '../ui/plan.js';
 import { MISSING_CLIPS, noCameras, OFFLINE_MEANS } from '../ui/ringSettings.js';
@@ -125,20 +126,28 @@ function cameraState(
   signedOut: boolean,
   /** False when Ring did not answer the latest check. */
   current: boolean,
+  place: Place,
+  pc: boolean,
 ): string {
+  const state = savingState(camera, paid, current, place);
+  const motionOff = current && camera.motionOff ? ' · Motion detection is off in Ring' : '';
   const [mark, look, words] = camera.encrypted
-    ? ['!', 'gap', 'Encrypted · Cannot save while encryption is on']
+    ? ['!', 'gap', 'Not saving · Video encryption is on']
     : signedOut
       ? ['·', 'muted', 'Not saving while Ring is signed out']
-      : !paid
-        ? ['·', 'muted', 'Not in your plan · Not saved']
-        : current && camera.motionOff
-          ? ['!', 'gap', 'In your plan · Motion detection is off in Ring']
-          : current && camera.online === false
-            ? ['!', 'gap', 'In your plan']
-            : camera.encrypted === undefined
-              ? ['·', 'muted', 'In your plan · Ring did not say whether it is encrypted']
-              : ['✓', '', 'In your plan'];
+      : state === 'not_in_plan'
+        ? ['·', 'muted', 'Not saving · Not in your plan']
+        : state === 'no_place' && place !== 'ready'
+          ? ['·', 'muted', `Not saving · ${noPlace(place, pc)}${motionOff}`]
+          : motionOff
+            ? ['!', 'gap', `In your plan${motionOff}`]
+            : state === 'offline'
+              ? ['!', 'gap', 'In your plan']
+              : camera.encrypted === undefined
+                ? ['·', 'muted', 'In your plan · Ring did not say whether it is encrypted']
+                : state === 'saving'
+                  ? ['✓', '', 'Saving · In your plan']
+                  : ['·', 'muted', 'In your plan'];
   // While Ring is signed out or not answering, what it said last may no longer be true.
   const connection =
     signedOut || !current || camera.online === undefined
@@ -247,6 +256,14 @@ ${NEW_HERE}
       await Promise.all(accountIds.map(async (id) => [id, await stores.billing.get(id)] as const)),
     );
     const paid = (camera: CameraRecord) => isPaid(camera, billing.get(camera.accountId), now());
+    const places = new Map(
+      await Promise.all(
+        accountIds.map(
+          async (id) =>
+            [id, await readPlace({ stores, drive: deps.drive, pc: Boolean(pc) }, id, now())] as const,
+        ),
+      ),
+    );
     const paidCount = cameras.filter(paid).length;
     const current = (camera: CameraRecord) => deps.coverage.isCurrent(camera.accountId);
 
@@ -301,7 +318,7 @@ ${NEW_HERE}
         ? `<ul class="rows">${cameras
             .map(
               (c) =>
-                `<li>${cameraState(c, paid(c), signedOut, current(c))}<a href="/ring/linked">Details</a></li>`,
+                `<li>${cameraState(c, paid(c), signedOut, current(c), places.get(c.accountId) ?? 'none', Boolean(pc))}<a href="/ring/linked">Details</a></li>`,
             )
             .join('')}</ul>${
             !signedOut && cameras.some((c) => current(c) && c.online === false)
@@ -339,7 +356,7 @@ ${NEW_HERE}
 <section class="stack-sm">
   <div class="spread">
     <h2>Cameras</h2>
-    <a href="/ring/linked">Add another camera</a>
+    <a href="/ring/linked#add-camera">Add another camera</a>
   </div>
   ${cameraListHtml}
 </section>
@@ -477,7 +494,7 @@ ${NEW_HERE}
       }
       <li><span class="tick" aria-hidden="true">${pc ? '3' : '2'}</span><div class="grow"><strong>A quiet camera or a missing clip</strong><div class="sub">${MISSING_CLIPS} Also check in Ring My Apps that the camera is in your Everkeep plan.</div></div><a href="/ring/linked">Cameras</a></li>
       <li><span class="tick" aria-hidden="true">${pc ? '4' : '3'}</span><div class="grow"><strong>Encrypted camera</strong><div class="sub">Pause TAKE or turn off video encryption in the Ring app, then tap Check again. Or drop your own MP4 into an Incident.</div></div><a href="/incidents">Incidents</a></li>
-      <li><span class="tick" aria-hidden="true">${pc ? '5' : '4'}</span><div class="grow"><strong>A camera is not in the list</strong><div class="sub">Ring does not share cameras with end-to-end encryption. Turn it off for that camera in the Ring app, then check again.</div></div><a href="/ring/linked">Cameras</a></li>
+      <li><span class="tick" aria-hidden="true">${pc ? '5' : '4'}</span><div class="grow"><strong>A camera is not in the list</strong><div class="sub">Everkeep sees only the cameras you share with it in Ring My Apps. Ring does not share cameras with end-to-end encryption.</div></div><a href="/ring/linked">Cameras</a></li>
     </ul>
   </div>
   <div class="panel">
