@@ -33,9 +33,10 @@ const entries = [
   ['app/', ''],
   ['app/package.json', '{"type":"module"}'],
   ...readdirSync(program)
-    .filter((name) => name.endsWith('.js'))
+    .filter((name) => name.endsWith('.js') && name !== 'packages.js')
+    .sort()
     .map((name) => [`app/dist/companion/${name}`, readFileSync(join(program, name))]),
-].map(([name, data]) => ({ name: `Everkeep/${name}`, data: Buffer.from(data) }));
+].map(([name, data]) => ({ name: `Everkeep/${name}`, data: Buffer.from(data), mtime: 0 }));
 
 const zip = createZip(entries);
 const path = join(resolve(values.out), `Everkeep-${version}-nas.zip`);

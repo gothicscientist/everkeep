@@ -24,6 +24,7 @@ export interface SetupOptions {
   env?: Env;
   onDeviceEvent?: DeviceEventHandler;
   companion?: boolean;
+  companionPackagesDir?: string;
   emailTransport?: EmailTransport;
   trustedProxies?: number;
   now?: () => number;

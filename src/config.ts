@@ -249,12 +249,15 @@ export function loadBillingConfig(env: Env): BillingConfig {
   return { testAccountIds };
 }
 
-/**
- * The PC and NAS program. Off until Ring confirms that a certified app may have
- * one, so it has to be switched on deliberately.
- */
+/** Pairing and package delivery are opt-in. */
 export function loadCompanionEnabled(env: Env): boolean {
   return env.COMPANION_ENABLED === 'true';
+}
+
+/** Optional folder containing prebuilt companion saver zips and `manifest.json`. */
+export function loadCompanionPackagesDir(env: Env): string | undefined {
+  const dir = env.COMPANION_PACKAGES_DIR?.trim();
+  return dir || undefined;
 }
 
 export interface DriveConfig {

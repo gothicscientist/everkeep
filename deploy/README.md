@@ -52,12 +52,29 @@ All in the `Terminal`.
 | Release or go back to one commit | `sudo everkeep-release <commit>` |
 | Change a setting | Edit [`/everkeep/settings`](https://us-east-1.console.aws.amazon.com/systems-manager/parameters/everkeep/settings/description?region=us-east-1), then release |
 | Check Ring | `cd /opt/everkeep/deploy && sudo docker compose exec app node dist/ops/smokeRing.js` |
+| Run HTTP smoke tests | `node deploy/smoke-test.mjs --base-url https://<host>` (see below) |
 | Back up now | `cd /opt/everkeep/deploy && sudo docker compose exec app node dist/ops/db.js backup` |
+| Serve companion downloads (optional) | [Prepare a read-only release folder](#saver-downloads-and-smoke-checks) |
 | Read the logs | [CloudWatch, `everkeep`](https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#logsV2:log-groups/log-group/everkeep) (kept 14 days). `app/` is Everkeep, `caddy/` is the web server. The server keeps no copy, so `docker compose logs` shows nothing |
 
 A release backs up the database, waits for a clip on its way to be saved, and starts the new version. If that does not start, the version and settings from before come back by themselves. Requests wait for a moment meanwhile, and Ring repeats any webhook that was missed.
 
 If the new version already changed the database's structure, the older one refuses it. Restore the backup that the release made.
+
+## Saver downloads and smoke checks
+
+1. On a build machine, [build and verify the packages](../companion/README.md#building-all-packages-at-once-with-manifestjson) for the exact public origin. Use a fresh folder per release. Place the verified files in a dedicated directory on the host outside the database volume, for example `/srv/saver-packages/r1`. The app user (UID 1000) needs read access. Keep older folders available for rollback.
+2. Set `COMPANION_PACKAGES_DIR=/srv/saver-packages/r1` in `/etc/everkeep/server.env`. Use an absolute path without spaces or symlinks. Set `COMPANION_ENABLED=true` in the settings parameter and release normally. Compose mounts this folder read-only. Omitting the folder keeps pairing available without downloads. Removing the flag disables both.
+3. Run `node deploy/smoke-test.mjs --base-url https://<host> --json` from the repository, or set `BASE_URL`. Only loopback permits HTTP. The CLI checks health, readiness, security headers, rejection of invalid Ring signatures and unauthenticated access. Each request has a 60 second timeout including the body, adjustable with `--timeout-ms`. A failure exits nonzero.
+4. Supply credentials through the process environment only. `RING_HMAC_KEY` enables a signed synthetic webhook for an unlinked account. It creates a queue entry without camera or billing actions. `EVERKEEP_COOKIE` takes a signed-in test session cookie and enables streamed hash checks. With no credentials these probes report skips. Use `--expect-signed --expect-companion` to require both probes and all four packages.
+
+For a restore drill inside the deployed app, run from `/opt/everkeep/deploy`:
+
+```bash
+sudo docker compose exec -T app node deploy/smoke-test.mjs --base-url https://<host> --expect-signed --backup-dir /data/backups
+```
+
+This checks the newest local encrypted backup, including deletion replay, using the app's key settings (KMS in production). Alternatively `--db-path /data/everkeep.db` snapshots the running database and tests a fresh backup. Both restore into private temporary storage and remove it afterwards. Ensure enough temporary space for several database copies. The HTTP checks need only Node. Local drills also use Everkeep's compiled modules, already in the image. No remote database access or restore endpoint is provided.
 
 ## Restore
 

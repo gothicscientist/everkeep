@@ -12,6 +12,7 @@ import { pipeline } from 'node:stream/promises';
 import express, { type Request, type Response, Router } from 'express';
 import { clipPath, clipRanges } from '../backup/naming.js';
 import type { Billing } from '../billing/ring.js';
+import { createPackageStore } from '../companion/packages.js';
 import {
   type ClipDone,
   type ClipJob,
@@ -35,6 +36,9 @@ const POLL_WINDOW_MS = 60_000;
 const MAX_WAITING_PAIRINGS = 500;
 const MAX_PAIR_STARTS_PER_IP = 20;
 const MAX_PAIR_POLLS_PER_IP = 60;
+const MAX_PACKAGE_LISTS_PER_USER = 60;
+const MAX_PACKAGE_DOWNLOADS_PER_USER = 20;
+const DOWNLOAD_WINDOW_MS = 10 * 60_000;
 const MAX_TRACKED_KEYS = 5_000;
 const MAX_COMPUTERS = 5;
 /** Wrong codes one customer may type per pairing lifetime. */
@@ -59,6 +63,8 @@ export interface CompanionDeps {
   billing: Billing;
   logger: Logger;
   publicBaseUrl: string;
+  /** Optional directory containing built companion saver zips and `manifest.json`. */
+  packagesDir?: string;
   maxClipBytes?: number;
   now?: () => number;
 }
@@ -81,7 +87,7 @@ function computerName(value: unknown): string {
 }
 
 export function companionRouter(deps: CompanionDeps) {
-  const { sessions, stores, client, connections, billing, logger, publicBaseUrl } = deps;
+  const { sessions, stores, client, connections, billing, logger, publicBaseUrl, packagesDir } = deps;
   const maxClipBytes = deps.maxClipBytes ?? DEFAULT_MAX_CLIP_BYTES;
   const now = deps.now ?? Date.now;
   const router = Router();
@@ -91,6 +97,8 @@ export function companionRouter(deps: CompanionDeps) {
   const wrongCodes = new Map<string, { count: number; since: number }>();
   const allowPairStart = createRateLimit(MAX_PAIR_STARTS_PER_IP, PAIRING_LIFETIME_MS);
   const allowPairPoll = createRateLimit(MAX_PAIR_POLLS_PER_IP, POLL_WINDOW_MS);
+  const allowPackageList = createRateLimit(MAX_PACKAGE_LISTS_PER_USER, POLL_WINDOW_MS);
+  const allowPackageDownload = createRateLimit(MAX_PACKAGE_DOWNLOADS_PER_USER, DOWNLOAD_WINDOW_MS);
 
   // ---- pairing
 
@@ -527,6 +535,55 @@ ${timeZoneSelect(timeZone)}
     await skip(companion, record, record.recording.version, 'unreadable');
     res.status(204).end();
   });
+
+  // Downloads require a current browser session. Pairing tokens do not grant access.
+  if (packagesDir) {
+    const packages = createPackageStore(packagesDir, publicBaseUrl);
+    function authorize(req: Request, res: Response, allow: typeof allowPackageList) {
+      const user = sessions.read(req);
+      if (!user) {
+        res.status(401).json({ error: 'sign_in_required' });
+        return false;
+      }
+      if (!allow(user, now())) {
+        res.status(429).json({ error: 'too_many_requests' });
+        return false;
+      }
+      return true;
+    }
+
+    router.get('/api/companion/packages', async (req, res) => {
+      if (!authorize(req, res, allowPackageList)) return;
+      const manifest = await packages.list();
+      if (!manifest) return res.status(404).json({ error: 'not_found' });
+      res.json(manifest);
+    });
+
+    router.get('/api/companion/download/:platform', async (req, res) => {
+      if (!authorize(req, res, allowPackageDownload)) return;
+      const download = await packages.download(req.params.platform);
+      if (!download) return res.status(404).json({ error: 'not_found' });
+      const { pkg, file } = download;
+      try {
+        res.set({
+          'Cache-Control': 'private, no-cache',
+          Vary: 'Cookie',
+          ETag: `"${pkg.sha256}"`,
+          'X-Content-Type-Options': 'nosniff',
+        });
+        if (req.fresh) return res.status(304).end();
+        res.set({
+          'Content-Type': 'application/zip',
+          'Content-Length': String(pkg.bytes),
+          'Content-Disposition': `attachment; filename="${pkg.filename}"`,
+        });
+        if (req.method === 'HEAD') return res.end();
+        await pipeline(file.createReadStream({ start: 0, end: pkg.bytes - 1 }), res);
+      } finally {
+        await file.close();
+      }
+    });
+  }
 
   return { router, section };
 }

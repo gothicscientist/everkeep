@@ -14,6 +14,13 @@ write_env() {
     "$1" "$PUBLIC_BASE_URL" "$AWS_REGION" >.env
 }
 
+# Keep the mount in .env for subsequent compose commands, including manual restores.
+configure_companion_packages() {
+  [ -n "${COMPANION_PACKAGES_DIR:-}" ] || return 0
+  export COMPOSE_FILE="${COMPOSE_FILE:-compose.yaml}:compose.companion.yaml"
+  printf 'COMPOSE_FILE=%s\nSAVER_FOLDER=%s\n' "$COMPOSE_FILE" "$COMPANION_PACKAGES_DIR" >>.env
+}
+
 # Docker Hub sometimes answers "502 Bad Gateway" for a moment.
 retry() {
   local wait
@@ -34,9 +41,15 @@ start() {
 main() {
   cd "$(dirname "$0")"
   umask 077
-  local etc=/etc/everkeep commit previous
+  local etc=/etc/everkeep commit previous base_compose=${COMPOSE_FILE:-}
   # AWS_REGION, PUBLIC_BASE_URL and SETTINGS_PARAMETER
   . "$etc/server.env"
+  if [ -n "${COMPANION_PACKAGES_DIR:-}" ]; then
+    [[ "$COMPANION_PACKAGES_DIR" =~ ^/[a-zA-Z0-9_./-]+$ ]] &&
+      [ "$(realpath -e "$COMPANION_PACKAGES_DIR")" = "$COMPANION_PACKAGES_DIR" ] &&
+      [ -f "$COMPANION_PACKAGES_DIR/manifest.json" ] ||
+      fail "Use an absolute COMPANION_PACKAGES_DIR with a manifest.json"
+  fi
   commit=$(git rev-parse HEAD)
   previous=$(sed -n 's/^IMAGE=everkeep://p' .env 2>/dev/null || true)
 
@@ -55,7 +68,9 @@ main() {
 
   if [ -f "$etc/settings.env" ]; then mv "$etc/settings.env" "$etc/settings.env.previous"; fi
   mv "$etc/settings.env.new" "$etc/settings.env"
+  if [ -f .env ]; then cp .env .env.previous; fi
   write_env "$commit"
+  configure_companion_packages
 
   say "Starting (a clip on its way is finished first, up to 2 minutes)"
   if start; then
@@ -71,7 +86,12 @@ main() {
   say "Going back to $previous"
   git checkout --quiet --detach "$previous"
   mv "$etc/settings.env.previous" "$etc/settings.env"
-  write_env "$previous"
+  mv .env.previous .env
+  unset COMPOSE_FILE
+  # Respect CI's original override if the previous release had no package overlay.
+  if ! grep -q '^COMPOSE_FILE=' .env && [ -n "$base_compose" ]; then
+    export COMPOSE_FILE="$base_compose"
+  fi
   start || fail "The release before does not start either. See 'Restore' in deploy/README.md."
   fail "$commit did not start. $previous is live again. $reason"
 }
