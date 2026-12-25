@@ -35,6 +35,8 @@ export interface Situation {
   noCameras: boolean;
   /** Every camera that would be saved is offline. */
   allOffline: boolean;
+  /** Ring stopped answering after it said so, so some may be back. */
+  offlineUnsure?: boolean;
   kept: number;
   copying: number;
   /** The newest saved clip. */
@@ -104,7 +106,10 @@ function problem(now: Situation): NextStep | undefined {
   }
   if (now.live) {
     // What is wrong with which camera is in the notice below.
-    return now.allOffline ? { live: false, status: 'Cameras are offline', headline: 'Waiting for your cameras' } : undefined;
+    if (!now.allOffline) return undefined;
+    return now.offlineUnsure
+      ? { live: false, status: 'Cameras may be offline', headline: 'Waiting for Ring to answer' }
+      : { live: false, status: 'Cameras are offline', headline: 'Waiting for your cameras' };
   }
   if (now.driveStatus === 'needs_reconnect') {
     return {
