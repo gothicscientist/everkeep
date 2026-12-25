@@ -11,6 +11,8 @@ import type { Stores } from '../store/types.js';
 import type { RingEvent } from '../webhooks/ringEvent.js';
 
 const WEEK_MS = 7 * 24 * 60 * 60_000;
+/** Ring normally answers well within this. Without an answer, the page opens and says so. */
+const FIRST_CHECK_WAIT_MS = 3_500;
 
 export interface Camera {
   id: string;
@@ -34,11 +36,14 @@ export interface CoverageOptions {
   billing: Billing;
   logger: Logger;
   now?: () => number;
+  /** How long a page waits for the first check after a restart. */
+  firstCheckWaitMs?: number;
 }
 
 export function createCoverage(options: CoverageOptions) {
   const { stores, client, connections, billing, logger } = options;
   const now = options.now ?? Date.now;
+  const firstCheckWaitMs = options.firstCheckWaitMs ?? FIRST_CHECK_WAIT_MS;
 
   const readEncryption = (accountId: string, deviceId: string) =>
     connections.withAuth(accountId, (auth) => client.isVideoEncrypted(auth, deviceId));
@@ -49,30 +54,67 @@ export function createCoverage(options: CoverageOptions) {
   }
 
   /** Whether Ring answered the latest camera check of an account. Empty after a restart. */
-  const answered = new Map<string, boolean>();
-  /** First checks under way, so that pages opened together ask Ring once. */
+  const answered = new Map<string, { ok: boolean; check: number }>();
+  let checks = 0;
+  /**
+   * First checks under way, so that pages opened together ask Ring once. Each settles when
+   * Ring answers or when pages have waited long enough, whichever comes first.
+   */
   const firstChecks = new Map<string, Promise<void>>();
+  /** First checks that go on, but that pages no longer wait for. */
+  const overdue = new Set<string>();
+
+  /** Notes how a check ended, unless one that started later has already ended. */
+  function note(accountId: string, check: number, ok: boolean): void {
+    if ((answered.get(accountId)?.check ?? 0) <= check) answered.set(accountId, { ok, check });
+  }
+
+  function firstCheck(accountId: string): Promise<void> {
+    let settled = firstChecks.get(accountId);
+    if (!settled) {
+      settled = new Promise((done) => {
+        const timer = setTimeout(() => {
+          overdue.add(accountId);
+          done();
+        }, firstCheckWaitMs);
+        timer.unref?.();
+        // Without an answer, isCurrent is false: the page says that it does not know.
+        void ask(accountId)
+          .catch(() => undefined)
+          .finally(() => {
+            clearTimeout(timer);
+            overdue.delete(accountId);
+            firstChecks.delete(accountId);
+            done();
+          });
+      });
+      firstChecks.set(accountId, settled);
+    }
+    return settled;
+  }
 
   /** Asks Ring for the cameras and notes what changed. */
   async function sync(accountId: string): Promise<void> {
+    const check = ++checks;
     try {
       await readCameras(accountId);
-      answered.set(accountId, true);
+      note(accountId, check, true);
     } catch (error) {
-      answered.set(accountId, false);
+      note(accountId, check, false);
       throw error;
     }
   }
 
   /** Asks Ring for the plan and the cameras. */
   async function ask(accountId: string): Promise<void> {
+    const check = ++checks;
     try {
       // The customer has often just paid: do not rely on the webhook having arrived.
       await billing.reconcile(accountId);
       await sync(accountId);
     } catch (error) {
       // Without the plan, the cameras were not asked for either.
-      answered.set(accountId, false);
+      note(accountId, check, false);
       throw error;
     }
   }
@@ -159,28 +201,18 @@ export function createCoverage(options: CoverageOptions) {
   return {
     sync,
 
-    /** False when the latest check failed: do not present what is stored as true now. */
-    isCurrent: (accountId: string) => answered.get(accountId) !== false,
+    /** False when the latest check failed or is overdue: do not present what is stored as true now. */
+    isCurrent: (accountId: string) => answered.get(accountId)?.ok ?? !overdue.has(accountId),
 
     /** False after a restart, until the first check: what is stored can be from long ago. */
     wasChecked: (accountId: string) => answered.has(accountId),
 
-    /** Asks Ring once about accounts not checked since a restart, before a page shows them. */
+    /**
+     * Asks Ring once about accounts not checked since a restart, before a page shows them.
+     * A silent Ring holds the page for a few seconds only; the check itself goes on.
+     */
     async checkFirst(accountIds: string[]): Promise<void> {
-      const unchecked = accountIds.filter((id) => !answered.has(id));
-      await Promise.all(
-        unchecked.map((id) => {
-          let check = firstChecks.get(id);
-          if (!check) {
-            // Without an answer, isCurrent is false: the page says that it does not know.
-            check = ask(id)
-              .catch(() => undefined)
-              .finally(() => firstChecks.delete(id));
-            firstChecks.set(id, check);
-          }
-          return check;
-        }),
-      );
+      await Promise.all(accountIds.filter((id) => !answered.has(id)).map(firstCheck));
     },
 
     /** `asOf` is set when Ring did not answer and this is what it said before. */
