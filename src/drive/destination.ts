@@ -54,11 +54,16 @@ export function createDriveDestination(options: DriveDestinationOptions) {
     }
   }
 
-  async function doRefresh(accountId: string): Promise<string> {
+  async function doRefresh(accountId: string, failedToken?: string): Promise<string> {
     const connection = await store.get(accountId);
     if (!connection || connection.status !== 'active') throw new NoDestinationError();
     let tokens = open(connection);
-    if (tokens.accessExpiresAt - now() > REFRESH_EARLY_MS) return tokens.accessToken;
+    if (
+      tokens.accessExpiresAt - now() > REFRESH_EARLY_MS &&
+      (failedToken === undefined || tokens.accessToken !== failedToken)
+    ) {
+      return tokens.accessToken;
+    }
 
     try {
       tokens = await oauth.refresh(tokens);
@@ -83,10 +88,10 @@ export function createDriveDestination(options: DriveDestinationOptions) {
   }
 
   /** Only one Google token refresh per account runs at a time, avoiding concurrent store races. */
-  function refreshToken(accountId: string): Promise<string> {
+  function refreshToken(accountId: string, failedToken?: string): Promise<string> {
     let running = inFlight.get(accountId);
     if (!running) {
-      running = doRefresh(accountId).finally(() => inFlight.delete(accountId));
+      running = doRefresh(accountId, failedToken).finally(() => inFlight.delete(accountId));
       inFlight.set(accountId, running);
     }
     return running;
@@ -98,6 +103,20 @@ export function createDriveDestination(options: DriveDestinationOptions) {
     const tokens = open(connection);
     if (tokens.accessExpiresAt - now() > REFRESH_EARLY_MS) return tokens.accessToken;
     return refreshToken(accountId);
+  }
+
+  /** Runs a Drive call, forcing one token refresh if Google answers HTTP 401. */
+  async function withAccessToken<T>(
+    accountId: string,
+    call: (token: string) => Promise<T>,
+  ): Promise<T> {
+    const token = await accessToken(accountId);
+    try {
+      return await call(token);
+    } catch (error) {
+      if (!(error instanceof DriveError) || error.httpStatus !== 401) throw error;
+      return call(await refreshToken(accountId, token));
+    }
   }
 
   /** Reuses the folder we made before; makes it if the customer removed it. */
@@ -124,24 +143,25 @@ export function createDriveDestination(options: DriveDestinationOptions) {
     },
 
     async save(accountId, file) {
-      const token = await accessToken(accountId);
-      const value = marker(accountId, file.key);
-      const existing = await api.find(token, 'everkeep_clip', value);
-      if (existing) return existing;
-      const parentId = await folder(accountId, token, [ROOT, ...file.folders]);
-      // The customer can delete their account while a large clip is on its way.
-      if (!(await store.get(accountId))) throw new NoDestinationError();
-      return api.upload(token, {
-        name: file.name,
-        parentId,
-        mimeType: 'video/mp4',
-        appProperties: { everkeep_clip: value },
-        data: file.data,
+      return withAccessToken(accountId, async (token) => {
+        const value = marker(accountId, file.key);
+        const existing = await api.find(token, 'everkeep_clip', value);
+        if (existing) return existing;
+        const parentId = await folder(accountId, token, [ROOT, ...file.folders]);
+        // The customer can delete their account while a large clip is on its way.
+        if (!(await store.get(accountId))) throw new NoDestinationError();
+        return api.upload(token, {
+          name: file.name,
+          parentId,
+          mimeType: 'video/mp4',
+          appProperties: { everkeep_clip: value },
+          data: file.data,
+        });
       });
     },
 
     async remove(accountId, fileId) {
-      await api.delete(await accessToken(accountId), fileId);
+      await withAccessToken(accountId, (token) => api.delete(token, fileId));
     },
   };
 
@@ -161,7 +181,7 @@ export function createDriveDestination(options: DriveDestinationOptions) {
       }
       try {
         // Make the top folder now, so the customer sees something right away.
-        await folder(accountId, await accessToken(accountId), [ROOT]);
+        await withAccessToken(accountId, (token) => folder(accountId, token, [ROOT]));
       } catch (error) {
         if (!(error instanceof DriveError)) throw error;
         logger.error('drive folder not created yet', {
@@ -179,14 +199,15 @@ export function createDriveDestination(options: DriveDestinationOptions) {
 
     /** Downloads a saved file from the customer's Google Drive, or undefined if gone. */
     async download(accountId: string, fileId: string): Promise<Buffer | undefined> {
-      return api.download(await accessToken(accountId), fileId);
+      return withAccessToken(accountId, (token) => api.download(token, fileId));
     },
 
     /** Moves our folder, with every clip in it, to the customer's trash. */
     async trashFolder(accountId: string): Promise<void> {
-      const token = await accessToken(accountId);
-      const id = await api.find(token, 'everkeep_folder', marker(accountId, ROOT.key));
-      if (id) await api.trash(token, id);
+      await withAccessToken(accountId, async (token) => {
+        const id = await api.find(token, 'everkeep_folder', marker(accountId, ROOT.key));
+        if (id) await api.trash(token, id);
+      });
     },
 
     /** Withdraws our access after the account was erased. The files stay the customer's. */

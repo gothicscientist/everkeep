@@ -14,6 +14,9 @@ const MAX_RETRY_WAIT_MS = 5_000;
 /** Not a secret. KMS refuses to unlock the key unless it was made with the same words. */
 const CONTEXT = { app: 'everkeep', purpose: 'token-encryption' };
 
+const isTimeoutError = (error: unknown): boolean =>
+  error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+
 export interface KmsOptions {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -39,22 +42,29 @@ export async function openTokenKey(
 
   for (let attempt = 1; ; attempt++) {
     const at = now();
-    const response = await fetchImpl(url, {
-      method: 'POST',
-      headers: signAwsV4({
+    let response: Response;
+    try {
+      response = await fetchImpl(url, {
         method: 'POST',
-        url,
-        region: aws.region,
-        service: 'kms',
-        ...(await credentials()),
-        contentType: 'application/x-amz-json-1.1',
-        amzHeaders: { 'X-Amz-Target': 'TrentService.Decrypt' },
+        headers: signAwsV4({
+          method: 'POST',
+          url,
+          region: aws.region,
+          service: 'kms',
+          ...(await credentials()),
+          contentType: 'application/x-amz-json-1.1',
+          amzHeaders: { 'X-Amz-Target': 'TrentService.Decrypt' },
+          body,
+          now: new Date(at),
+        }),
         body,
-        now: new Date(at),
-      }),
-      body,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (error) {
+      if (isTimeoutError(error) || attempt >= MAX_ATTEMPTS) throw error;
+      await sleep(500 * 2 ** (attempt - 1));
+      continue;
+    }
     if (response.ok) {
       const { Plaintext } = (await response.json()) as { Plaintext?: unknown };
       const key = Buffer.from(typeof Plaintext === 'string' ? Plaintext : '', 'base64');

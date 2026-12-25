@@ -54,11 +54,27 @@ function dosDateTime(epochMs: number): { time: number; date: number } {
   return { time, date };
 }
 
-/** Builds a standard UTF-8 ZIP buffer (STORE method, CRC-32 verified). */
-export function createZip(entries: ZipEntry[]): Buffer {
-  const localParts: Buffer[] = [];
+const MAX_ZIP_ENTRIES = 0xffff;
+const MAX_ZIP_UINT32 = 0xffffffff;
+
+export interface ZipParts {
+  /** Ordered headers, file payloads (zero-copy references), central directory, and EOCD. */
+  parts: Buffer[];
+  totalBytes: number;
+}
+
+/**
+ * Builds standard UTF-8 ZIP archive parts (STORE method, CRC-32 verified) without
+ * copying every entry payload into a second contiguous buffer.
+ */
+export function buildZipParts(entries: ZipEntry[]): ZipParts {
+  if (entries.length > MAX_ZIP_ENTRIES) {
+    throw new Error(`ZIP archive exceeds ${MAX_ZIP_ENTRIES} entries`);
+  }
+  const parts: Buffer[] = [];
   const centralParts: Buffer[] = [];
   let offset = 0;
+  let centralSize = 0;
 
   for (const entry of entries) {
     const nameBytes = Buffer.from(entry.name, 'utf8');
@@ -66,6 +82,9 @@ export function createZip(entries: ZipEntry[]): Buffer {
     const crc = crc32(data) >>> 0;
     const { time, date } = dosDateTime(entry.mtime ?? Date.now());
     const size = data.length;
+    if (size > MAX_ZIP_UINT32 || offset > MAX_ZIP_UINT32) {
+      throw new Error('ZIP archive exceeds 4 GiB limit');
+    }
 
     const local = Buffer.alloc(30 + nameBytes.length);
     local.writeUInt32LE(0x04034b50, 0); // local file header signature
@@ -101,21 +120,31 @@ export function createZip(entries: ZipEntry[]): Buffer {
     central.writeUInt32LE(offset, 42); // relative offset of local header
     nameBytes.copy(central, 46);
 
-    localParts.push(local, data);
+    parts.push(local, data);
     centralParts.push(central);
     offset += local.length + data.length;
+    centralSize += central.length;
   }
 
-  const centralDir = Buffer.concat(centralParts);
+  if (offset > MAX_ZIP_UINT32 || centralSize > MAX_ZIP_UINT32) {
+    throw new Error('ZIP archive exceeds 4 GiB limit');
+  }
   const eocd = Buffer.alloc(22);
   eocd.writeUInt32LE(0x06054b50, 0); // end of central directory signature
   eocd.writeUInt16LE(0, 4); // disk number
   eocd.writeUInt16LE(0, 6); // central dir disk
   eocd.writeUInt16LE(entries.length, 8);
   eocd.writeUInt16LE(entries.length, 10);
-  eocd.writeUInt32LE(centralDir.length, 12);
+  eocd.writeUInt32LE(centralSize, 12);
   eocd.writeUInt32LE(offset, 16);
   eocd.writeUInt16LE(0, 20); // comment length
 
-  return Buffer.concat([...localParts, centralDir, eocd]);
+  parts.push(...centralParts, eocd);
+  return { parts, totalBytes: offset + centralSize + eocd.length };
+}
+
+/** Builds a standard UTF-8 ZIP buffer (STORE method, CRC-32 verified). */
+export function createZip(entries: ZipEntry[]): Buffer {
+  const { parts, totalBytes } = buildZipParts(entries);
+  return Buffer.concat(parts, totalBytes);
 }
