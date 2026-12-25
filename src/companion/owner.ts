@@ -29,7 +29,7 @@ export async function actAsOwner(folders: string[], self: Identity = process): P
       setgid.call(self, owner.gid);
       setuid.call(self, owner.uid);
     } catch {
-      throw new Error('The container needs "cap_add: [SETUID, SETGID]", as in Everkeep\'s compose.yaml.');
+      throw new Error('The container needs "cap_add: [SETUID, SETGID]", as in Everkeep\'s docker-compose.yml.');
     }
     return;
   }
