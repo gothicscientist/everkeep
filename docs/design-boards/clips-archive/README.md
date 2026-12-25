@@ -14,15 +14,16 @@ To go faster, run parts side by side: `--scene '^0[1-2]'`, `--scene '^0[3-5]'`, 
 
 `--check` fails on any of these:
 - the page scrolls sideways
-- a button, link or menu is under 44 px tall
+- a button, link or menu is under 44 px tall, the page navigation included
 - an inline style or event handler in the page, or a CSP error
 - a broken picture left on the page
 - British spelling, a banned claim, or PC/NAS words while the companion is off
 - the green glow shows when saving does not work, or is missing when it does
 - an animation runs with reduced motion on
 - a real click on `Add to incident` does not put the clip in that incident
+- a refresh of the list closes an open `Add to incident` menu, or loses the keyboard's place in it
 
-The old page fails 413 of these checks, all of them for touch height. The new page passes.
+The page before the last round (`0510e97`) fails the touch height and refresh checks. The new page passes.
 
 ## What changed
 
@@ -61,10 +62,6 @@ The old page fails 413 of these checks, all of them for touch height. The new pa
 ![Search form and Add to incident open](png/menus-open.png)
 
 ![Clips past 180 days](png/past-180-phone.png)
-
-## Known limit
-
-The page refreshes its list when something changes. An `Add to incident` menu that is open at that moment closes.
 
 ## Not tested
 

@@ -469,6 +469,61 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(tab.document.contains(from as never)).toBe(true);
   });
 
+  it('keeps the open incident menu and the keyboard on the same clip when the list changes', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    await addClip(context, 's1', 'saved');
+    await addClip(context, 's2', 'saved');
+    for (const title of ['Missing package', 'Broken gate']) {
+      await request(context.app)
+        .post('/api/incidents')
+        .set({ Cookie: context.cookie, Origin: ORIGIN })
+        .type('form')
+        .send({ title })
+        .expect(303);
+    }
+    const tab = await openClips(context);
+    const list = () => tab.document.querySelector('[data-live-list]')!;
+    const menu = (id: string) => tab.document.querySelector(`[data-clip="${id}"] .clip-add`)!;
+    const focused = () => tab.document.activeElement!;
+    menu('s1').setAttribute('open', '');
+    let before = list();
+
+    // On one incident in the menu.
+    const choice = menu('s1').querySelectorAll('button')[1]!;
+    const target = choice.getAttribute('formaction')!;
+    choice.focus();
+    await addClip(context, 'w1', 'waiting');
+    await tab.check();
+    expect(list()).not.toBe(before);
+    expect(menu('s1').hasAttribute('open')).toBe(true);
+    expect(menu('s2').hasAttribute('open')).toBe(false);
+    expect(focused().getAttribute('formaction')).toBe(target);
+    expect(menu('s1').contains(focused())).toBe(true);
+
+    // On the menu's own label.
+    before = list();
+    menu('s1').querySelector('summary')!.focus();
+    await addClip(context, 'w2', 'waiting');
+    await tab.check();
+    expect(list()).not.toBe(before);
+    expect(focused()).toBe(menu('s1').querySelector('summary'));
+
+    // That incident got the clip somewhere else, so its button is gone: back to the menu's label.
+    before = list();
+    menu('s1').querySelectorAll('button')[1]!.focus();
+    await request(context.app)
+      .post(target)
+      .set({ Cookie: context.cookie, Origin: ORIGIN })
+      .type('form')
+      .send({ clipId: 's1' })
+      .expect(303);
+    await tab.check();
+    expect(list()).not.toBe(before);
+    expect(menu('s1').querySelectorAll('button')).toHaveLength(1);
+    expect(focused()).toBe(menu('s1').querySelector('summary'));
+  });
+
   it('asks for the page again only when something changed, and reloads once signed out', async () => {
     const context = await linked(false);
     await connectDrive(context);

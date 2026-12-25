@@ -407,11 +407,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
   .tabs {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
     display: grid; grid-template-columns: repeat(4, 1fr);
-    padding: 10px 4px 14px; background: var(--card);
+    padding: 8px 4px 12px; background: var(--card);
     box-shadow: 0 -1px 0 var(--line), 0 -10px 24px rgb(60 45 15 / .08);
   }
   .tabs a {
-    display: grid; justify-items: center; gap: 3px;
+    display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 44px;
     font-size: 12px; font-weight: 700; color: var(--ink-2); text-decoration: none;
   }
   .tabs a.on { color: #147a4c; }
@@ -603,8 +603,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 .clip-empty > p { font-weight: 700; }
 .clip-empty .btn { margin-top: 5px; } /* its face sits 5px higher */
 .nudge .btn { margin-top: 5px; }
-.vault a.pill { position: relative; }
-.vault a.pill::after { content: ""; position: absolute; inset: -5px 0; } /* 44 px to touch */
+.vault a.pill { min-height: 44px; border-radius: 22px; }
 
 @media (max-width: 960px) {
   .clip-list > .clip-row { grid-template-columns: 96px minmax(0, 1fr); }

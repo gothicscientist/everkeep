@@ -443,6 +443,20 @@ const scenes = {
     // What a customer sees after opening the search and the first incident menu.
     act: `document.querySelectorAll('.search, .clip-add').forEach((el, i) => { if (i < 2) el.open = true; })`,
     // A real click must work under the real security rules, and land in the incident.
+    // The page refreshes itself while the menu is open and the keyboard is on an incident.
+    refresh: async ({ ctx }, size) => {
+      await evaluate(`document.querySelector('.clip-add[open] button').focus()`);
+      const old = await evaluate(`(window.oldList = document.querySelector('[data-live-list]'), document.activeElement.closest('[data-clip]').dataset.clip)`);
+      await ctx.stores.clips.add({
+        id: `new-${size}`, accountId: customer.accountId, deviceId: 'front', kind: 'motion',
+        eventTime: at('18', '14:56:00'), createdAt: now, status: 'waiting', attempts: 0,
+      });
+      await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
+      await sleep(600);
+      return evaluate(`document.querySelector('[data-live-list]') !== window.oldList
+        && document.activeElement.matches('.clip-add[open] button')
+        && document.activeElement.closest('[data-clip]').dataset.clip === '${old}'`);
+    },
     finish: {
       click: '.clip-add button',
       expect: `location.pathname.startsWith('/incidents/') && document.body.innerText.includes('2:44 PM')`,
@@ -464,7 +478,7 @@ const SIZES = {
 const problems = [];
 
 try {
-  for (const [name, { expectLive, prepare, act, finish }] of Object.entries(scenes)) {
+  for (const [name, { expectLive, prepare, act, refresh, finish }] of Object.entries(scenes)) {
     if (sceneFilter && !new RegExp(sceneFilter).test(name)) continue;
     const { ctx, cookie, path } = await prepare();
     const server = createServer((req, res) => {
@@ -505,7 +519,7 @@ try {
         const hasPcNas = /\\bPC\\b|\\bNAS\\b/i.test(text);
         const isLive = Boolean(document.querySelector('.vault.is-live'));
         const runningAnimations = document.getAnimations ? document.getAnimations().filter((a) => a.playState === 'running').length : 0;
-        const smallTargets = [...document.querySelectorAll('.main a:not(.pill), .main button, .main summary, .main select, .main .search input:not([type=hidden])')]
+        const smallTargets = [...document.querySelectorAll('.main a, .tabs a, .side-nav a, .main button, .main summary, .main select, .main .search input:not([type=hidden])')]
           .map((el) => {
             const r = el.getBoundingClientRect();
             return { label: el.textContent.trim().slice(0, 40), h: Math.round(r.height), w: Math.round(r.width) };
@@ -558,6 +572,9 @@ try {
       await sleep(120);
       const { data } = await call('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(out, `${name}-${size}.png`), data, 'base64');
+      if (refresh && !(await refresh({ ctx }, size))) {
+        problems.push(`${name}-${size}: a refresh closed the open menu or lost the keyboard focus`);
+      }
     }
 
     if (finish) {

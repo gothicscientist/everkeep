@@ -210,11 +210,19 @@
   const live = () => document.querySelector('[data-live-poll]');
   // What a screen reader should hear: a headline or a problem, not every count.
   const words = () => live().querySelector('.headline, .pill.warn')?.textContent ?? '';
+  const rowOf = (page, id) =>
+    [...page.querySelectorAll('[data-clip]')].find((row) => row.dataset.clip === id);
   if (live()) {
     const show = (html) => {
       const fresh = new DOMParser().parseFromString(html, 'text/html');
       hideDismissed(fresh);
-      const focused = document.activeElement?.getAttribute('href');
+      // An open "Add to incident" menu stays open.
+      for (const menu of document.querySelectorAll('[data-clip] .clip-add[open]')) {
+        const row = rowOf(fresh, menu.closest('[data-clip]').dataset.clip);
+        row?.querySelector('.clip-add')?.setAttribute('open', '');
+      }
+      const focused = document.activeElement;
+      const focusedClip = focused?.closest('[data-clip]')?.dataset.clip;
       const before = new Map(
         [...document.querySelectorAll('[data-clip]')].map((row) => [row.dataset.clip, row.dataset.status]),
       );
@@ -232,8 +240,16 @@
       for (const row of document.querySelectorAll('[data-clip][data-status="saved"]')) {
         if (before.get(row.dataset.clip) === 'waiting') row.classList.add('just-saved');
       }
-      if (focused && document.activeElement === document.body) {
-        [...document.links].find((link) => link.getAttribute('href') === focused)?.focus();
+      // The keyboard stays where it was: on the same control of the same clip, or else on that clip's menu.
+      if (focused && focused !== document.body && !focused.isConnected) {
+        const row = focusedClip && rowOf(document, focusedClip);
+        const same = (el) =>
+          el.localName === focused.localName &&
+          ['href', 'formaction'].every((name) => el.getAttribute(name) === focused.getAttribute(name));
+        const next = row
+          ? ([...row.querySelectorAll('a, button, summary')].find(same) ?? row.querySelector('summary') ?? row.querySelector('a'))
+          : focused.hasAttribute('href') && [...document.links].find(same);
+        if (next) next.focus();
       }
     };
     const poll = async () => {
