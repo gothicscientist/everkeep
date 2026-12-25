@@ -196,6 +196,11 @@ describe('delete my account', () => {
     await motion(context);
     await context.backup.runDue();
     expect(await stores.clips.listByAccount(alice.accountId)).toHaveLength(1);
+    await get(context, '/ring/linked').expect(200);
+    expect(rowsLeft(path)).toMatchObject({
+      cameras: [{ device_id: 'd1' }],
+      camera_status: [{ device_id: 'd1' }],
+    });
     const userId = (await stores.connections.get(alice.accountId))!.userId;
 
     const response = await remove(context).expect(303);

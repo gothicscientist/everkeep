@@ -9,6 +9,10 @@ export interface FakeDevice {
   name: string;
   locationId?: string;
   encrypted?: boolean;
+  offline?: boolean;
+  /** Ring lists sensors next to cameras, with empty video fields. */
+  sensor?: boolean;
+  components?: { id: string; name: string }[];
 }
 
 export interface FakeEvent {
@@ -101,15 +105,46 @@ export function createFakeRing() {
       return json(200, { status: method === 'PATCH' ? 'completed' : 'awaiting' });
     }
     if (url.pathname === '/v1/devices') {
+      const list = devices.get(account.accountId) ?? [];
+      const wanted = (url.searchParams.get('include') ?? '').split(',');
+      const ref = (kind: string, device: FakeDevice) => ({
+        data: { type: `device-${kind}`, id: `${kind}.${device.id}` },
+      });
+      const details = (device: FakeDevice) => ({
+        status: { online: !device.offline },
+        configurations: { e2e_encryption: { enabled: device.encrypted === true } },
+        capabilities: {
+          video: device.sensor
+            ? { codecs: null, max_resolution: null }
+            : { codecs: ['AVC'], max_resolution: 1080 },
+          ...(device.components && {
+            components: {
+              items: device.components.map(({ id, name }) => ({
+                component_id: id,
+                component_type: 'lens',
+                component_name: name,
+              })),
+            },
+          }),
+        },
+      });
       return json(200, {
-        data: (devices.get(account.accountId) ?? []).map((device) => ({
+        data: list.map((device) => ({
           type: 'devices',
           id: device.id,
           attributes: { name: device.name },
           relationships: {
+            status: ref('status', device),
+            capabilities: ref('capabilities', device),
+            configurations: ref('configurations', device),
             location: { data: { type: 'locations', id: device.locationId ?? 'location-1' } },
           },
         })),
+        included: list.flatMap((device) =>
+          Object.entries(details(device))
+            .filter(([kind]) => wanted.includes(kind))
+            .map(([kind, attributes]) => ({ ...ref(kind, device).data, attributes })),
+        ),
       });
     }
 

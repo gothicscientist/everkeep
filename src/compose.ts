@@ -1,6 +1,6 @@
 /** Wires the services together. Tests pass their own stores and fakes. */
 import { createApp } from './app.js';
-import { listCameras } from './backup/cameras.js';
+import { createCoverage } from './backup/coverage.js';
 import type { Destination } from './backup/destination.js';
 import { createBackup } from './backup/worker.js';
 import { createRingBilling } from './billing/ring.js';
@@ -15,6 +15,7 @@ import { createRingConnections } from './ring/connections.js';
 import { createRingHttp } from './ring/http.js';
 import { createRingLinking } from './ring/linking.js';
 import { accountRouter } from './routes/account.js';
+import { archiveRouter } from './routes/archive.js';
 import { companionRouter } from './routes/companion.js';
 import { deletionRouter } from './routes/deletion.js';
 import { ringLinkingRouter } from './routes/ringLinking.js';
@@ -97,6 +98,7 @@ export function compose(deps: ComposeDeps) {
     destination: drive?.destination ?? nowhere,
     logger,
   });
+  const coverage = createCoverage({ stores, client, connections, billing, logger });
   const companion = deps.companion
     ? companionRouter({
         sessions,
@@ -116,10 +118,11 @@ export function compose(deps: ComposeDeps) {
       cipher,
       logger,
       publicBaseUrl: config.publicBaseUrl,
-      cameras: (accountId) => listCameras({ client, connections, billing }, accountId),
+      coverage,
       drive,
       companionSection: companion?.section,
     }),
+    archiveRouter({ sessions, stores, pc: companion !== undefined }),
     deletionRouter({
       sessions,
       stores,
@@ -138,6 +141,7 @@ export function compose(deps: ComposeDeps) {
       billing,
       logger,
       onDeviceEvent: deps.onDeviceEvent ?? backup.accept,
+      onCameraChange: coverage.onCameraChange,
     }),
     // Deleting a removed customer's data is an obligation, not a best effort.
     mustFinish: (event) => event.type === 'app_integration_removed',
@@ -145,18 +149,23 @@ export function compose(deps: ComposeDeps) {
   });
   routers.push(ringWebhookRouter({ hmacKey: ring.hmacKey, queue }));
 
-  /** Scheduled work: keep tokens alive and catch missed billing webhooks. */
+  /** Scheduled work: keep tokens alive and catch missed billing and camera webhooks. */
   async function maintain(): Promise<void> {
     await connections.refreshStale();
     for (const { accountId, status } of await stores.connections.list()) {
       if (status !== 'active') continue;
-      try {
-        await billing.reconcile(accountId);
-      } catch (error) {
-        logger.error('billing reconcile failed', {
-          accountId,
-          error: error instanceof Error ? error.name : 'unknown',
-        });
+      for (const [name, work] of [
+        ['billing', billing.reconcile],
+        ['camera', coverage.sync],
+      ] as const) {
+        try {
+          await work(accountId);
+        } catch (error) {
+          logger.error(`${name} reconcile failed`, {
+            accountId,
+            error: error instanceof Error ? error.name : 'unknown',
+          });
+        }
       }
     }
   }
@@ -169,6 +178,7 @@ export function compose(deps: ComposeDeps) {
     cipher,
     client,
     connections,
+    coverage,
     linking,
     maintain,
     queue,

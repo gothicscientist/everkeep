@@ -27,6 +27,13 @@ export interface RingDevice {
   /** The name the customer gave it in Ring. */
   name: string;
   locationId?: string;
+  /** False for sensors, which Ring lists next to cameras. */
+  camera: boolean;
+  /** Undefined when Ring did not say. */
+  online?: boolean;
+  encrypted?: boolean;
+  /** The camera modules of a multi-camera device. */
+  components?: { id: string; name: string }[];
 }
 
 export interface RingHistoryEvent {
@@ -55,6 +62,55 @@ function relatedIds(relation: unknown): string[] {
   const data = (relation as { data?: unknown } | undefined)?.data;
   if (!Array.isArray(data)) return [];
   return data.flatMap((item: { id?: unknown }) => (typeof item?.id === 'string' ? [item.id] : []));
+}
+
+interface DeviceResource {
+  id?: unknown;
+  attributes?: { name?: unknown };
+  relationships?: Record<string, { data?: { type?: unknown; id?: unknown } } | undefined>;
+}
+
+/** Fields of the related resources we read. Any of them can be null or missing. */
+interface DeviceDetails {
+  online?: unknown;
+  e2e_encryption?: { enabled?: unknown } | null;
+  video?: { codecs?: unknown } | null;
+  components?: { items?: unknown } | null;
+}
+
+function toDevice(item: DeviceResource, included: Map<string, DeviceDetails>): RingDevice[] {
+  if (typeof item.id !== 'string') return [];
+  const related = (name: string) => {
+    const ref = item.relationships?.[name]?.data;
+    return included.get(`${String(ref?.type)}|${String(ref?.id)}`);
+  };
+  const name = item.attributes?.name;
+  const locationId = item.relationships?.location?.data?.id;
+  const online = related('status')?.online;
+  const encrypted = related('configurations')?.e2e_encryption?.enabled;
+  const capabilities = related('capabilities');
+  const codecs = capabilities?.video?.codecs;
+  const modules = capabilities?.components?.items;
+  const components = Array.isArray(modules)
+    ? modules.flatMap((module: { component_id?: unknown; component_name?: unknown } | null) =>
+        typeof module?.component_id === 'string' && typeof module.component_name === 'string'
+          ? [{ id: module.component_id, name: module.component_name }]
+          : [],
+      )
+    : [];
+  return [
+    {
+      id: item.id,
+      name: typeof name === 'string' && name ? name : 'Ring camera',
+      locationId: typeof locationId === 'string' ? locationId : undefined,
+      // Without capabilities we cannot tell. Showing a sensor is better than hiding a camera.
+      camera:
+        !capabilities || components.length > 0 || (Array.isArray(codecs) && codecs.length > 0),
+      online: typeof online === 'boolean' ? online : undefined,
+      encrypted: typeof encrypted === 'boolean' ? encrypted : undefined,
+      components: components.length > 0 ? components : undefined,
+    },
+  ];
 }
 
 export interface RingClientOptions {
@@ -218,30 +274,22 @@ export function createRingClient(options: RingClientOptions) {
       const body = (await call({
         operation: 'device list',
         method: 'GET',
-        url: `${options.apiBaseUrl}/v1/devices?include=location`,
+        url: `${options.apiBaseUrl}/v1/devices?include=status,capabilities,location,configurations`,
         ...auth,
       })) as {
-        data?: {
-          id?: unknown;
-          attributes?: { name?: unknown };
-          relationships?: { location?: { data?: { id?: unknown } } };
-        }[];
+        data?: DeviceResource[];
+        included?: { type?: unknown; id?: unknown; attributes?: DeviceDetails }[];
       };
 
       if (!Array.isArray(body.data))
         throw new Error('Ring device list returned an unexpected body');
-      return body.data.flatMap((item) => {
-        if (typeof item.id !== 'string') return [];
-        const name = item.attributes?.name;
-        const locationId = item.relationships?.location?.data?.id;
-        return [
-          {
-            id: item.id,
-            name: typeof name === 'string' && name ? name : 'Ring camera',
-            locationId: typeof locationId === 'string' ? locationId : undefined,
-          },
-        ];
-      });
+      const included = new Map(
+        (body.included ?? []).map(({ type, id, attributes }) => [
+          `${String(type)}|${String(id)}`,
+          attributes ?? {},
+        ]),
+      );
+      return body.data.flatMap((item) => toDevice(item, included));
     },
 
     /** True when Ring would answer video requests with content we cannot read. */

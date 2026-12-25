@@ -195,6 +195,98 @@ export interface ClipStore {
   listByEvent(accountId: string, eventId: string): Promise<ClipRecord[]>;
 }
 
+/** A camera or doorbell Ring shared with us. Kept after it is gone, so its clips keep a name. */
+export interface CameraRecord {
+  accountId: string;
+  deviceId: string;
+  /** The name the customer gave it in Ring. */
+  name: string;
+  locationId?: string;
+  /** Undefined when Ring did not tell us. */
+  encrypted?: boolean;
+  /** The camera modules of a multi-camera device. */
+  components?: { id: string; name: string }[];
+  /** When we asked Ring. */
+  checkedAt: number;
+  /** Set once Ring no longer lists it. */
+  removedAt?: number;
+}
+
+/** What we learned about a camera's connection at one moment. */
+export interface CameraStatus {
+  accountId: string;
+  deviceId: string;
+  at: number;
+  state: 'online' | 'offline' | 'removed';
+  /** "event": Ring told us when it happened. "check": we asked, so it happened earlier. */
+  source: 'event' | 'check';
+}
+
+/** A time when a camera could not record anything. */
+export interface OfflineGap {
+  accountId: string;
+  deviceId: string;
+  startedAt: number;
+  /** False: it was already offline by then. */
+  startExact: boolean;
+  /** Unset while the camera is still offline. */
+  endedAt?: number;
+  /** False: it was over by then. */
+  endExact: boolean;
+}
+
+export interface CameraStore {
+  /** By name. Removed cameras are included. */
+  list(accountIds: string[]): Promise<(CameraRecord & { online?: boolean })[]>;
+  /** Ignored if a newer check is stored, or if it is older than the current link. */
+  put(record: CameraRecord): Promise<void>;
+  /**
+   * Adds to the camera's history. Order does not matter: a late event still
+   * lands at the time it happened. A check only counts when it says something new.
+   * Ignored if it is older than the current link.
+   */
+  observe(status: CameraStatus): Promise<void>;
+}
+
+export interface ArchiveQuery {
+  accountIds: string[];
+  deviceId?: string;
+  /** Epoch milliseconds: from this moment... */
+  from?: number;
+  /** ...up to, and not including, this one. */
+  before?: number;
+  /** "human", "vehicle" and "package_delivery" are Ring's own labels. */
+  type?: 'motion' | 'ding' | 'human' | 'vehicle' | 'package_delivery';
+  /** "kept" is saved anywhere. "offline" is only the times a camera was offline. */
+  show?: 'kept' | 'pc' | 'drive' | 'copying' | 'not_saved' | 'offline';
+  /** Continue after this item. */
+  after?: ArchiveCursor;
+  limit: number;
+}
+
+export interface ArchiveCursor {
+  time: number;
+  id: string;
+}
+
+export type ArchiveItem = ArchiveCursor &
+  ({ clip: ClipRecord; onPc: boolean; gap?: undefined } | { gap: OfflineGap; clip?: undefined });
+
+export interface ArchiveStore {
+  /**
+   * Clips and offline times together, newest first. Clips of cameras outside the
+   * plan appear only under "not_saved".
+   */
+  search(query: ArchiveQuery): Promise<ArchiveItem[]>;
+  /** Saved clips, those from before `cutoff`, and those still being copied. */
+  counts(
+    accountIds: string[],
+    cutoff: number,
+  ): Promise<{ kept: number; older: number; copying: number }>;
+  /** Events since then that were not saved because the camera is not in the plan. */
+  missed(accountId: string, since: number): Promise<Map<string, number>>;
+}
+
 /** The Everkeep program on a customer's PC or NAS, paired with one Ring account. */
 export interface Companion {
   id: string;
@@ -257,6 +349,8 @@ export interface CompanionStore {
 export interface Stores {
   companions: CompanionStore;
   clips: ClipStore;
+  cameras: CameraStore;
+  archive: ArchiveStore;
   drive: DriveStore;
   billing: BillingStore;
   inbox: InboxStore;

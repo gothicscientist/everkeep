@@ -1,6 +1,6 @@
 /** The signed-in first screen and Google Drive connection. */
 import express, { type Request, type Response, Router } from 'express';
-import type { Camera } from '../backup/cameras.js';
+import type { Camera, Coverage } from '../backup/coverage.js';
 import type { TokenCipher } from '../crypto.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { NoDestinationError } from '../backup/destination.js';
@@ -9,6 +9,7 @@ import { escapeHtml, page } from '../html.js';
 import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
 import type { RingConnection, Stores } from '../store/types.js';
+import { dateAndTime } from '../time.js';
 
 export interface AccountRouterDeps {
   sessions: Sessions;
@@ -16,7 +17,7 @@ export interface AccountRouterDeps {
   cipher: TokenCipher;
   logger: Logger;
   publicBaseUrl: string;
-  cameras: (accountId: string) => Promise<Camera[]>;
+  coverage: Coverage;
   /** Absent until Google credentials are configured. */
   drive?: {
     destination: DriveDestination;
@@ -30,7 +31,7 @@ export interface AccountRouterDeps {
 
 const STATE_LIFETIME_MS = 10 * 60_000;
 const STATE_CONTEXT = 'drive-state';
-const DEFAULT_TIME_ZONE = 'America/New_York';
+export const DEFAULT_TIME_ZONE = 'America/New_York';
 
 /** Ring runs billing. We only point the customer at it. */
 export const CANCEL_STEPS =
@@ -57,17 +58,34 @@ export function isTimeZone(value: string): boolean {
   }
 }
 
-function cameraLine(camera: Camera): string {
+function cameraLine(camera: Camera, accountId: string): string {
+  const missed = camera.missed === 1 ? '1 event was' : `${camera.missed} events were`;
   const status =
     camera.encrypted === true
       ? 'Video encryption is on, so Everkeep cannot save this camera.'
       : !camera.inPlan
-        ? 'Not in your Everkeep plan, so it is not being saved.'
+        ? `Not in your Everkeep plan, so it is not being saved.${
+            camera.missed ? ` ${missed} not saved in the past 7 days.` : ''
+          }`
         : camera.encrypted === false
           ? 'In your plan.'
           : 'In your plan. Ring did not say whether video encryption is on.';
-  return `<li><strong>${escapeHtml(camera.name)}</strong>: ${status}</li>`;
+  const check =
+    camera.encrypted === false
+      ? ''
+      : `<form method="post" action="/api/cameras/check">
+<input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
+<input type="hidden" name="deviceId" value="${escapeHtml(camera.id)}">
+<button type="submit">Check ${escapeHtml(camera.name)} again</button>
+</form>`;
+  return `<li><strong>${escapeHtml(camera.name)}</strong>: ${status}${
+    camera.online === false ? ' Offline now.' : ''
+  }${check}</li>`;
 }
+
+const ENCRYPTION_STEPS = `<p>To save an encrypted camera:</p>
+<ol><li>Open the Ring app.</li><li>Pause TAKE, or turn off end-to-end encryption.</li><li>Come back and check the camera again.</li></ol>
+<p><a href="https://ring.com/support/articles/m508l/Using-TAKE-Throw-Away-the-Key-Encryption">What this changes in Ring</a></p>`;
 
 export function accountRouter(deps: AccountRouterDeps): Router {
   const router = Router();
@@ -103,10 +121,11 @@ ${timeZoneSelect(timeZone)}
 </form>`;
   }
 
-  async function cameraSection(accountId: string): Promise<string> {
+  async function cameraSection(accountId: string, timeZone: string): Promise<string> {
     let cameras: Camera[];
+    let asOf: number | undefined;
     try {
-      cameras = await deps.cameras(accountId);
+      ({ cameras, asOf } = await deps.coverage.list(accountId));
     } catch (error) {
       deps.logger.error('camera list failed', {
         accountId,
@@ -115,12 +134,23 @@ ${timeZoneSelect(timeZone)}
       return '<p>We could not read your cameras from Ring. Reload this page in a few minutes.</p>';
     }
     if (cameras.length === 0) return '<p>Ring shared no cameras with Everkeep.</p>';
+    const covered = cameras.filter((camera) => camera.inPlan && !camera.encrypted).length;
+    // Never suggest paying for a camera that may turn out to be encrypted.
+    const canAdd = cameras.some((camera) => !camera.inPlan && camera.encrypted === false);
     const paidButUnsavable = cameras.some((camera) => camera.inPlan && camera.encrypted);
-    return `<ul>${cameras.map(cameraLine).join('')}</ul>${
+    const old = asOf === undefined ? undefined : dateAndTime(asOf, timeZone);
+    return [
+      old ? `<p>Ring is not answering. This is from ${old.date}, ${old.time}.</p>` : '',
+      `<p>${covered} of ${cameras.length} cameras covered.</p>`,
+      `<ul>${cameras.map((camera) => cameraLine(camera, accountId)).join('')}</ul>`,
+      canAdd
+        ? '<p>To add a camera, open Ring My Apps in the Ring app and change your Everkeep plan.</p>'
+        : '',
+      cameras.some((camera) => camera.encrypted) ? ENCRYPTION_STEPS : '',
       paidButUnsavable
         ? `<p><strong>You are paying for a camera that cannot be saved.</strong> ${CANCEL_STEPS}</p>`
-        : ''
-    }`;
+        : '',
+    ].join('');
   }
 
   router.get('/ring/linked', async (req, res) => {
@@ -133,7 +163,7 @@ ${timeZoneSelect(timeZone)}
     for (const connection of await deps.stores.connections.listByUser(user.id)) {
       const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
       sections.push(
-        await cameraSection(connection.accountId),
+        await cameraSection(connection.accountId, timeZone),
         await driveSection(connection, timeZone),
         (await deps.companionSection?.(connection, timeZone)) ?? '',
       );
@@ -151,10 +181,48 @@ ${timeZoneSelect(timeZone)}
       res,
       200,
       'Your cameras',
-      `<p>Signed in as ${escapeHtml(user.email)}.</p>${sections.join('')}
+      `<p>Signed in as ${escapeHtml(user.email)}.</p>
+<p><a href="/clips">Your clips</a></p>${sections.join('')}
 <p>Everkeep saves motion and doorbell clips recorded after linking, without sound.</p>
 <p><a href="/account/delete">Delete my account</a></p>`,
     );
+  });
+
+  /** The customer changed a camera's encryption in the Ring app: ask Ring right now. */
+  router.post('/api/cameras/check', form, async (req, res) => {
+    const user = await signedIn(req);
+    if (!user || req.get('origin') !== deps.publicBaseUrl) {
+      send(res, 403, 'Request refused', '<p>Open Everkeep again from the Ring app.</p>');
+      return;
+    }
+    const connection = await ownConnection(user.id, req.body?.accountId);
+    const deviceId: unknown = req.body?.deviceId;
+    let camera;
+    try {
+      camera =
+        connection && typeof deviceId === 'string'
+          ? await deps.coverage.recheck(connection.accountId, deviceId)
+          : undefined;
+    } catch (error) {
+      deps.logger.error('camera check failed', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+      send(res, 502, 'Ring did not answer', `<p>Try again in a few minutes.</p>${back}`);
+      return;
+    }
+    if (!camera) {
+      send(res, 400, 'Something is missing', back);
+      return;
+    }
+    if (camera.encrypted) {
+      const title = `${camera.name} is still encrypted`;
+      send(res, 200, title, `${ENCRYPTION_STEPS}${back}`);
+    } else {
+      const next = camera.inPlan
+        ? 'New clips will be saved.'
+        : 'It is not in your Everkeep plan yet. To add it, open Ring My Apps in the Ring app and change your plan.';
+      send(res, 200, `${camera.name} is not encrypted`, `<p>${next}</p>${back}`);
+    }
   });
 
   router.post('/api/drive/connect', form, async (req, res) => {
