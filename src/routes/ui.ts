@@ -363,7 +363,13 @@ ${NEW_HERE}
       return;
     }
     const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
-    const accountIds = (await stores.connections.listByUser(user.id)).map((c) => c.accountId);
+    const connections = await stores.connections.listByUser(user.id);
+    const accountIds = connections.map((c) => c.accountId);
+    const signedOut = new Set(
+      connections.filter(({ status }) => status === 'needs_relink').map((c) => c.accountId),
+    );
+    const current = (accountId: string) =>
+      deps.coverage.isCurrent(accountId) && !signedOut.has(accountId);
     const cameras = await stores.cameras.list(accountIds);
     const byId = new Map(cameras.map((c) => [c.deviceId, c]));
     const items = await stores.archive.search({ accountIds, limit: 60 });
@@ -400,7 +406,7 @@ ${NEW_HERE}
               const when = dateAndTime(item.time, timeZone);
               if (item.gap) {
                 const name = byId.get(item.gap.deviceId)?.name ?? 'Camera';
-                return `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow"><strong>${escapeHtml(name)} offline</strong><div class="sub">${escapeHtml(gapTimes(item.gap, timeZone))}</div></div><span class="muted">${escapeHtml(when.date)}</span></li>`;
+                return `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow"><strong>${escapeHtml(name)} offline</strong><div class="sub">${escapeHtml(gapTimes(item.gap, timeZone, current(item.gap.accountId)))}</div></div><span class="muted">${escapeHtml(when.date)}</span></li>`;
               }
               const { clip } = item;
               const name = byId.get(clip.deviceId)?.name ?? clip.deviceName ?? 'Camera';
