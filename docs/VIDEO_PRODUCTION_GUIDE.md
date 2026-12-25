@@ -22,9 +22,10 @@ Check every single box before exporting or emailing `rbks-pr-team@amazon.com`:
 - [ ] **Never** animate, rotate, tint, add drop shadows to, remove the outline from, or recreate the badge.
 
 ### Ring Device Imagery Rules
-- [ ] **Option A (Preferred — Real Film):** Film your own real, unmodified Ring Video Doorbell on your own door/porch.
+- [ ] **Option A (Real film):** Film your own real, unmodified Ring Video Doorbell on your own door/porch. The guideline names official product imagery or approved renders, so ask in the PR review whether your own footage is accepted; Option B is the fallback.
   - Zero human faces, zero visible house numbers, zero vehicle license plates, zero shipping label addresses, zero third-party smart-home hardware or competitor logos in frame.
   - Plain brown cardboard parcel with no Amazon/UPS/FedEx logo visible.
+- [ ] **Saved clips carry Ring's overlay** (logo, device ID, app name, time). Do not remove or edit it. Film with a test device and check nothing private shows.
 - [ ] **Option B (Official Renders):** If not filming a physical doorbell, use ONLY official, unmodified product imagery from **Ring Press Center** (`https://ring.com/press`). Never place another company's hardware in the same shot.
 
 ### Copy & Claims Rules
@@ -42,9 +43,9 @@ You can record all raw footage for both cuts in a single **15-minute session**:
 
 | Block | Minutes | What You Record | Tips |
 |---|---:|---|---|
-| **1. Prep** | 0–3 | Clean browser profile (no bookmarks bar, no extensions), Everkeep open on a real US test account with 2–3 cameras (`Front Door`, `Driveway`, `Backyard`), clean Google Drive folder `Everkeep`, Do Not Disturb ON | Set browser zoom to `100%`; hide personal email/address; check that the live Pine Aurora header shows `Saving new clips` |
+| **1. Prep** | 0–3 | Clean browser profile (no bookmarks bar, no extensions), Everkeep open on a real US test account with 2–3 cameras (`Front Door`, `Driveway`, `Backyard`), a few saved clips, one incident folder, clean Google Drive folder `Everkeep`, Do Not Disturb ON | Set browser zoom to `100%`; hide personal email/address; check that the header shows `Saving new clips`. Needs PR #24 live |
 | **2. Doorstep B-Roll** | 3–6 | Phone on tripod (horizontal `1920×1080`, 30fps): set down plain brown parcel by your real Ring doorbell and press the button (2 takes, 8 seconds each) | Natural daylight; frame tightly on hand + parcel + doorbell so no house number or street plates appear |
-| **3. Screen Captures** | 6–11 | Record 4 short clips at `1920×1080`, 30fps (OBS / macOS QuickTime / Windows Clipchamp):<br>1. New Front Door clip landing in `/clips` (live aurora + green tick)<br>2. Opening the plain `.mp4` in Google Drive (`Everkeep/Front Door/...`) and playing 3 seconds<br>3. Scrolling `/clips` past 180-day filter (`Past 180 days`)<br>4. Opening an Incident (`/incidents/...`), clicking **Download case**, and opening the 1-page PDF summary | Pause 1 second before and after each click so edits stay calm and steady |
+| **3. Screen Captures** | 6–11 | Record 4 short clips at `1920×1080`, 30fps (OBS / macOS QuickTime / Windows Clipchamp):<br>1. A new Front Door clip appearing in `/clips` under today (header `Saving new clips`)<br>2. Opening the plain `.mp4` in Google Drive (`Everkeep/Front Door/<date>/...`) and playing 3 seconds<br>3. Scrolling the dated day folders in Google Drive (a new account has nothing past 180 days yet; never fake dates)<br>4. Opening an Incident (`/incidents/...`), clicking **Download case bundle (ZIP)**, then **Download case summary (PDF)** and opening it | Pause 1 second before and after each click so edits stay calm and steady |
 | **4. Voiceover** | 11–15 | Quiet room, phone voice memo or USB mic 6 inches away: read the 48s script twice at a calm, unhurried pace (~110 words/min) | Smile slightly, drop pitch cleanly on periods, pause half a beat between shots |
 
 ---
@@ -52,6 +53,7 @@ You can record all raw footage for both cuts in a single **15-minute session**:
 ## 3. Exact Screen-Recording & Export Encoding Settings
 
 ### Master Recording Settings
+*(On macOS or Linux, replace `NUL` in the export command below with `/dev/null`.)*
 - **Resolution & Frame Rate:** `1920×1080` (16:9), constant `30 fps` (avoid variable frame rate so captions stay locked).
 - **Cursor & UI:** Clean OS cursor, zero desktop notifications, `1280×720` or `1440×900` browser window centered cleanly on an ivory/deep-pine backdrop if framing desktop + phone side-by-side.
 - **Audio (48s PR Cut):** Mono or stereo AAC, `48 kHz`, `128 kbps`, normalized to `-16 LUFS` (warm voiceover, optional ultra-subtle acoustic bed at `-34 LUFS` or clean voice-only).
@@ -87,10 +89,10 @@ ffmpeg -y -i everkeep-48s-master.mov -vf "scale=1920:1080:flags=lanczos,fps=30" 
 | Time | Shot & Visual Action | On-Screen Title (Pine v4) | Spoken Voiceover (Drive-Only Default) |
 |---|---|---|---|
 | **0:00–0:05** | Real Ring doorbell at porch; hand sets down plain brown parcel and presses doorbell. Official **Ring Appstore badge** sits calmly in lower-right corner (static, unmodified). | `Own your footage.` | *"It happened at your door. The footage should be yours."* |
-| **0:05–0:13** | Cut to live Everkeep `/clips` screen: Front Door clip lands, emerald aurora glow lifts, green saved tick draws, `Google Drive` pill confirms saved. *(PC/NAS swap if Ring approves Q#1: show both `This PC` and `Google Drive` pills.)* | `Saves itself.` | *"Everkeep saves new clips by itself, straight to your own Google Drive."*<br>*(PC/NAS swap: "Everkeep saves new clips by itself. To your own PC, and your Google Drive.")* |
+| **0:05–0:13** | Cut to the live Everkeep `/clips` screen: header shows `Saving new clips` with the `Google Drive` pill, and the new Front Door clip is in today's list. *(PC/NAS swap if Ring approves Q#1: show the `PC or NAS` and `Google Drive` pills.)* | `Saves itself.` | *"Everkeep saves new clips by itself, straight to your own Google Drive."*<br>*(PC/NAS swap: "Everkeep saves new clips by itself. To your own PC, and your Google Drive.")* |
 | **0:13–0:19** | Open `Google Drive / Everkeep / Front Door` folder, double-click the `.mp4` file; it plays immediately in the native player. *(PC/NAS swap: open `D:\Everkeep\` local folder.)* | `Plain video files.` | *"They're plain video files. Open them anywhere, with or without us."* |
-| **0:19–0:26** | Filter `/clips` by `Past 180 days`, scroll past the 180-day mark, open an older saved clip clearly intact. | `Outlives 180 days.` | *"Ring keeps clips for up to 180 days. Yours stay as long as you want them."* |
-| **0:26–0:36** | Open `Missing parcel` Incident: show 3-camera timeline with offline gap (`Garage offline`), click golden **Download case** button, ZIP completes and 1-page SHA-256 summary PDF slides cleanly into view. | `One tap. Whole case.` | *"Parcel gone? One tap gives you the clips, the timeline, and a one-page summary, ready to share."* |
+| **0:19–0:26** | Scroll the Drive `Everkeep / Front Door` folder of dated day folders, then open a saved clip. The headline is a title card; do not show invented old dates. | `Outlives 180 days.` | *"Ring keeps clips for up to 180 days. Yours stay as long as you want them."* |
+| **0:26–0:36** | Open `Missing parcel` Incident: show 3-camera timeline with offline gap (`Garage offline`), click the golden **Download case bundle (ZIP)** button, then open the SHA-256 summary PDF. | `One tap. Whole case.` | *"Parcel gone? One tap gives you the clips, the timeline, and a one-page summary, ready to share."* |
 | **0:36–0:42** | Deep pine night sky with breathing aurora and crisp white moon. **ONLY the price and two short lines — zero negative caveat wall.** | `$2.99` / `per camera, per month` / `Cancel any time. Keep your files.` | *"Two ninety-nine per camera, per month. Cancel any time. Keep your files."* |
 | **0:42–0:48** | Everkeep Pine v4 Aurora icon + wordmark + static unmodified **Ring Appstore badge** (with ≥ ¼-height clear margin). | `Everkeep` | *"Everkeep. Your footage, kept. Available in the Ring Appstore."* |
 
@@ -105,8 +107,8 @@ ffmpeg -y -i everkeep-48s-master.mov -vf "scale=1920:1080:flags=lanczos,fps=30" 
 | **0:00–0:04** | `Own your footage.` | Real Ring doorbell press + parcel drop + static Ring Appstore badge in corner |
 | **0:04–0:09** | `Pick your cameras.` | Smooth cut to Ring Appstore linking handoff → Everkeep camera list (`Front Door`, `Driveway`, `Backyard`) |
 | **0:09–0:14** | `Connect Google Drive.` *(PC/NAS swap: `Pick a home for your clips.`)* | One-tap Google Drive connect turns green *(PC/NAS swap: PC and Google Drive both turn green)* |
-| **0:14–0:20** | `Saves itself.` | Front Door clip arrives in `/clips` with emerald aurora glow and saved checkmark |
-| **0:20–0:25** | `One tap. Whole case.` | Incident timeline + golden `Download case` button → 1-page SHA-256 summary preview |
+| **0:14–0:20** | `Saves itself.` | Front Door clip appears in `/clips` under today, header `Saving new clips` |
+| **0:20–0:25** | `One tap. Whole case.` | Incident timeline + golden `Download case bundle (ZIP)` button → SHA-256 summary PDF preview |
 | **0:25–0:28** | `$2.99 per camera, per month.` | Clean Pine aurora price card (`Cancel any time. Keep your files.`) — zero caveat wall |
 | **0:28–0:30** | `Everkeep` | Pine v4 Aurora icon + wordmark + static Ring Appstore badge |
 

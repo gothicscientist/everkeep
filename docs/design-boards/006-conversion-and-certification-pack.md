@@ -13,17 +13,19 @@ All visual assets below follow **Pine v4 Aurora**, **zero gamification**, **zero
 
 Reviewed live against `https://pubstoop.com/index.md` and `https://pubstoop.com/llms.txt` (106-app Ring Appstore catalog; click and link figures reflect Ring's last published 30-day window as of Dec 1, 2026 — linked accounts are not confirmed paying subscribers):
 
+*The last column is our design judgement, not measured data.*
+
 | Direct Competitor | Price (/cam/mo) | 30d Clicks | 30d Linked | Link Rate | Positioning & Visual Weak Spot |
 |---|---:|---:|---:|---:|---|
-| **Footage Forever** | `$2.99` | 1,219 | 88 | **7.22%** | Strong proof `$2.99` converts almost identically to `$1.99`. Leads with busy laptop/browser mockups and small copy that collapses at 160 px. |
+| **Footage Forever** | `$2.99` | 1,219 | 88 | **7.22%** | Small sample, but suggests `$2.99` can link about as well as `$1.99`. Leads with busy laptop/browser mockups and small copy that collapses at 160 px. |
 | **Vault** | `$1.99` | 425 | 31 | **7.29%** | Cloud/NAS storage at `$1.99`; lower click volume; generic dark-tech presentation without incident clear-record differentiation. |
 | **VideoArchiver** | `$2.99` | 183 | 4 | **2.19%** | Weak conversion: leads with a list of storage providers ("Drive, Dropbox, OneDrive, S3") instead of an unmistakable emotional promise. |
-| **Save To Google Drive** | `$1.99` | — | — | — | Drive-only rival; lacks Everkeep's Pine v4 craft, offline-gap audit trail, manual clip drop-in, and 1-page SHA-256 clear-record case export. |
+| **Save To Google Drive** | `$1.99` | — | — | — | Drive-only rival. Metrics not reported; its features were not compared. |
 
 **Key Takeaway (`docs/DESIGN_PLAYBOOK.md`):** On Ring, the Appstore listing *is* the paywall (customers pay before Everkeep opens). Ring browse cards display only the **54 px icon** + title + 1-sentence short description + price, and detail thumbnails render around **160–171 px wide**. Therefore:
 1. **Icon separation** (deep evergreen + crisp white moon + aurora glow) beats generic blue clouds and flat grey camera icons on both light and dark store surfaces.
 2. **2–4 word headlines at 132 px+ in 1024² files** remain readable at 160 px where competitor laptop mockups and bullet walls turn illegible.
-3. **Zero `"Ring"` in store descriptions** (Program Requirements §3) — and our v2 screenshot headlines also avoid `"Ring"` (`"Keep past 180 days."`, `"180-day limit"`) so they pass strict visual review on the first try.
+3. **Zero `"Ring"` in store descriptions** (Program Requirements §3) — and our v2 screenshot headlines also avoid `"Ring"` (`"Keep past 180 days."`, `"180-day limit"`) to lower review risk. No user or A/B test has been run yet.
 
 ---
 
@@ -36,9 +38,9 @@ Reviewed live against `https://pubstoop.com/index.md` and `https://pubstoop.com/
 | Frame | File (`1024×1024`, `< 2 MB`) | Conversion Job |
 |---|---|---|
 | **1** | [`variant-a-1-outlives-180.png`](pine-v4-cert-pack/png/variant-a-1-outlives-180.png) | Immediate loss-aversion hook: `"Keep past 180 days."` (30-day clip before limit vs 245-day clip still yours) |
-| **2** | [`variant-a-2-saves-drive.png`](pine-v4-cert-pack/png/variant-a-2-saves-drive.png) | Effortless automation: `"Saves itself."` into your own Google Drive (Drive-only default) |
-| **3** | [`variant-a-3-plain-mp4.png`](pine-v4-cert-pack/png/variant-a-3-plain-mp4.png) | Zero lock-in proof: `"Plain MP4s. Yours to keep."` showing real `.mp4` filenames in `Google Drive / Everkeep` |
-| **4** | [`variant-a-4-whole-case.png`](pine-v4-cert-pack/png/variant-a-4-whole-case.png) | High-value differentiation: `"One tap. Whole case."` with offline gap + 1-page SHA-256 `"Clear record"` PDF + golden CTA |
+| **2** | [`variant-a-2-saves-drive.png`](pine-v4-cert-pack/png/variant-a-2-saves-drive.png) | Automatic: `"Saves itself."` into your own Google Drive (Drive-only default) |
+| **3** | [`variant-a-3-plain-mp4.png`](pine-v4-cert-pack/png/variant-a-3-plain-mp4.png) | Zero lock-in proof: `"Plain MP4s. Yours to keep."` showing sample file names in the app's own folder layout (`Camera / date / HH-MM-SS Motion.mp4`) |
+| **4** | [`variant-a-4-whole-case.png`](pine-v4-cert-pack/png/variant-a-4-whole-case.png) | High-value differentiation: `"One tap. Whole case."` with offline gap + SHA-256 `"Clear record"` PDF + golden CTA |
 | **5** | [`variant-a-5-price.png`](pine-v4-cert-pack/png/variant-a-5-price.png) | Unmistakable `$2.99` per camera, per month anchor + `"Cancel any time. Keep your files."` (zero caveat wall) |
 
 ### Variant B — Plain MP4 + Incident Clear-Record Lead *(Post-Launch A/B Test Pack, Drive-Only)*
@@ -70,7 +72,10 @@ Tests leading with file ownership (`"Plain MP4s. Yours to keep."`) and moving `"
 
 ![Production motion-app.css micro-interaction states](pine-v4-cert-pack/png/motion-app-states.png)
 
-Standalone strict-CSP stylesheet at [`docs/design-boards/pine-v4-cert-pack/motion-app.css`](pine-v4-cert-pack/motion-app.css), ready for Core Engineer to drop directly after `tokens.css` + `components.css` (and `templates.css`):
+Standalone strict-CSP stylesheet, built on the design kit class names, at [`docs/design-boards/pine-v4-cert-pack/motion-app.css`](pine-v4-cert-pack/motion-app.css), to load after `tokens.css` + `components.css` (and `templates.css`).
+
+> **Not a drop-in for the live app yet.** PR #24 ships its own `assets/ui/motion.css` and uses other names (`.lane-seg`, `.m-case[data-state]`), and its clips page has no bulk selection. Core Engineer needs to map the hooks or skip them.
+
 
 | Hook | Triggered ONLY When | Behavior | Reduced Motion (`reduce`) |
 |---|---|---|---|
@@ -91,10 +96,17 @@ Standalone strict-CSP stylesheet at [`docs/design-boards/pine-v4-cert-pack/motio
 
 ## 6. Verification & Remaining Pre-Launch Checks
 
+**Product gaps found while checking against the code (`main` + PR #24):**
+- Frames show a thumbnail grid; the live clips page is a text list.
+- The app and PDF copy say "1-page summary", but a large case runs to more pages.
+- The app has no email sign-in, no Drive disconnect button and no links to the privacy or terms pages.
+- Sample numbers and dates in the frames (11,418 clips, 245 days old) are illustrative. No real account can have 180-day-old clips at launch.
+
+
 **Verified locally:**
-- `node docs/design-boards/pine-v4-cert-pack/build.mjs && node docs/design-boards/pine-v4-cert-pack/render.mjs` — all 17 PNGs rendered cleanly with zero overflow or clipped text and copied to `C:\Users\Bharat\OpenBot\Shared\design-boards\pine-v4-cert-pack\`.
+- `node docs/design-boards/pine-v4-cert-pack/build.mjs && node docs/design-boards/pine-v4-cert-pack/render.mjs` — all 17 PNGs rendered, contact sheets reviewed by eye, and copied to `C:\Users\Bharat\OpenBot\Shared\design-boards\pine-v4-cert-pack\`.
 - `node docs/design-boards/pine-v4-cert-pack/check.mjs` — verified exact `1024×1024` dimensions and `< 2 MB` size on all 12 store frames, zero PC/NAS leakage in Drive-only Variant A & B frames, Program Requirements §3 & exact character limits on all portal paste blocks in `CERTIFICATION_SUBMISSION_PACK.md`, zero banned claims, strict CSP compliance, and headless Chrome verification of `motion-app.css` (**0 animations, 0 transitions, 0 px movement** under `prefers-reduced-motion: reduce`; **zero timer/premature success** under normal motion).
-- `npm run check` (`lint`, `typecheck`, `test`, `build`) and `npm audit` — all green.
+- `npm run check` (lint, typecheck, 140 tests, build) passes and `npm audit` reports 0 vulnerabilities.
 
 **Still unchecked before public launch:**
 - Real iPhone / Android Ring Appstore live preview once Ring Developer Portal record is created.

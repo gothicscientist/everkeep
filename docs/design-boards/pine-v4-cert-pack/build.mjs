@@ -92,9 +92,9 @@ const variantA = {
   'variant-a-3-plain-mp4': `<div class="fr">${F(2, { moon: [880, 152, 92], horizon: 910, tree: { x: 868, y: 996, scale: 1.9 } })}
     <h1 class="h-lg">Plain MP4s.<br>Yours to keep.</h1>
     <div class="mp4-stack">
-      <div class="mp4-row lit"><div class="mp4-thumb">${parcel()}</div><div class="mp4-info"><p class="mp4-name">Front_Door_2027-11-10.mp4</p><p class="mp4-meta">2:14 PM · 8.4 MB · Saved in Google Drive</p></div><span class="mp4-ext">MP4</span></div>
-      <div class="mp4-row"><div class="mp4-thumb">${photo('driveCar')}</div><div class="mp4-info"><p class="mp4-name">Driveway_2027-11-10.mp4</p><p class="mp4-meta">2:18 PM · 11.2 MB · Saved in Google Drive</p></div><span class="mp4-ext">MP4</span></div>
-      <div class="mp4-row"><div class="mp4-thumb">${photo('patio')}</div><div class="mp4-info"><p class="mp4-name">Backyard_2027-11-10.mp4</p><p class="mp4-meta">12:38 PM · 6.7 MB · Saved in Google Drive</p></div><span class="mp4-ext">MP4</span></div>
+      <div class="mp4-row lit"><div class="mp4-thumb">${parcel()}</div><div class="mp4-info"><p class="mp4-name">14-14-00 Motion.mp4</p><p class="mp4-meta">Front Door / 2027-11-10 · 8.4 MB</p></div><span class="mp4-ext">MP4</span></div>
+      <div class="mp4-row"><div class="mp4-thumb">${photo('driveCar')}</div><div class="mp4-info"><p class="mp4-name">14-18-00 Motion.mp4</p><p class="mp4-meta">Driveway / 2027-11-10 · 11.2 MB</p></div><span class="mp4-ext">MP4</span></div>
+      <div class="mp4-row"><div class="mp4-thumb">${photo('patio')}</div><div class="mp4-info"><p class="mp4-name">12-38-00 Motion.mp4</p><p class="mp4-meta">Backyard / 2027-11-10 · 6.7 MB</p></div><span class="mp4-ext">MP4</span></div>
     </div>
     <div class="mp4-path-pill">${tick()}Google Drive / Everkeep</div>
   </div>`,
@@ -115,7 +115,7 @@ const variantA = {
       </div>
       <div class="case-pdf-hash">sha256: 9f4c…e21a</div>
     </div>
-    <div class="case-cta"><div class="case-cta-zoom">${btn(`${ico('down')}Download case`, 'gold')}</div></div>
+    <div class="case-cta"><div class="case-cta-zoom">${btn(`${ico('down')}Download case bundle`, 'gold')}</div></div>
   </div>`,
 
   'variant-a-5-price': `<div class="fr">${F(4, { moon: [872, 508, 136], tree: { x: 740, y: 980, scale: 2.6 }, trees: [{ x: 390, y: 950, scale: 0.95 }, { x: 160, y: 972, scale: 1.25 }] })}
@@ -167,9 +167,9 @@ const swapPcNas = {
   'swap-pc-nas-plain-mp4': `<div class="fr">${F(2, { moon: [880, 152, 92], horizon: 910, tree: { x: 868, y: 996, scale: 1.9 } })}
     <h1 class="h-lg">On your own<br>PC or NAS.</h1>
     <div class="mp4-stack">
-      <div class="mp4-row lit"><div class="mp4-thumb">${parcel()}</div><div class="mp4-info"><p class="mp4-name">D:\\Everkeep\\Front_Door_1414.mp4</p><p class="mp4-meta">2:14 PM · 8.4 MB · PC + Google Drive</p></div><span class="mp4-ext">MP4</span></div>
-      <div class="mp4-row"><div class="mp4-thumb">${photo('driveCar')}</div><div class="mp4-info"><p class="mp4-name">D:\\Everkeep\\Driveway_1418.mp4</p><p class="mp4-meta">2:18 PM · 11.2 MB · PC + Google Drive</p></div><span class="mp4-ext">MP4</span></div>
-      <div class="mp4-row"><div class="mp4-thumb">${photo('patio')}</div><div class="mp4-info"><p class="mp4-name">D:\\Everkeep\\Backyard_1238.mp4</p><p class="mp4-meta">12:38 PM · 6.7 MB · PC + Google Drive</p></div><span class="mp4-ext">MP4</span></div>
+      <div class="mp4-row lit"><div class="mp4-thumb">${parcel()}</div><div class="mp4-info"><p class="mp4-name">14-14-00 Motion.mp4</p><p class="mp4-meta">D:\\Everkeep\\Front Door · PC + Google Drive</p></div><span class="mp4-ext">MP4</span></div>
+      <div class="mp4-row"><div class="mp4-thumb">${photo('driveCar')}</div><div class="mp4-info"><p class="mp4-name">14-18-00 Motion.mp4</p><p class="mp4-meta">D:\\Everkeep\\Driveway · PC + Google Drive</p></div><span class="mp4-ext">MP4</span></div>
+      <div class="mp4-row"><div class="mp4-thumb">${photo('patio')}</div><div class="mp4-info"><p class="mp4-name">12-38-00 Motion.mp4</p><p class="mp4-meta">D:\\Everkeep\\Backyard · PC + Google Drive</p></div><span class="mp4-ext">MP4</span></div>
     </div>
     <div class="mp4-path-pill">${tick()}This PC / NAS + Drive</div>
   </div>`,
