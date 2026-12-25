@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { parseRetryAfterMs, RingApiError, type RingFetch, type RingRequest } from './http.js';
 
 export interface RingTokens {
@@ -129,10 +130,93 @@ export interface RingClientOptions {
   apiBaseUrl: string;
   http: RingFetch;
   now?: () => number;
+  maxClipBytes?: number;
+  maxPictureBytes?: number;
+}
+
+const DEFAULT_MAX_CLIP_BYTES = 512 * 1024 * 1024;
+const DEFAULT_MAX_PICTURE_BYTES = 5 * 1024 * 1024;
+
+/** Blocks loopback, link-local (including AWS IMDS), private, and single-label internal redirect targets. */
+function isBlockedRedirectHost(rawHostname: string): boolean {
+  const host = rawHostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  const ipVersion = isIP(host);
+  if (ipVersion === 4) {
+    const [a = 0, b = 0] = host.split('.').map(Number);
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      a >= 224
+    );
+  }
+  if (ipVersion === 6) {
+    return (
+      host === '::' ||
+      host === '::1' ||
+      host.startsWith('::ffff:') ||
+      /^f[cd]/i.test(host) ||
+      /^fe[89ab]/i.test(host) ||
+      /^ff/i.test(host) ||
+      /^0+:0+:0+:0+:0+:0+:0+:[01]$/i.test(host)
+    );
+  }
+  return !host.includes('.');
+}
+
+/** Reads a media body into memory up to `maxBytes`, aborting if larger so one file cannot OOM the server. */
+async function readBoundedMedia(
+  response: Response,
+  maxBytes: number,
+  operation: string,
+): Promise<Buffer> {
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel();
+    throw new Error(`Ring ${operation} exceeded ${maxBytes} bytes`);
+  }
+  if (!response.body) {
+    const data = Buffer.from(await response.arrayBuffer());
+    if (data.length > maxBytes) throw new Error(`Ring ${operation} exceeded ${maxBytes} bytes`);
+    return data;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error(`Ring ${operation} exceeded ${maxBytes} bytes`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
 }
 
 export function createRingClient(options: RingClientOptions) {
   const now = options.now ?? Date.now;
+  const maxClipBytes = options.maxClipBytes ?? DEFAULT_MAX_CLIP_BYTES;
+  const maxPictureBytes = options.maxPictureBytes ?? DEFAULT_MAX_PICTURE_BYTES;
   const integrationsUrl = `${options.apiBaseUrl}/v1/accounts/me/app-integrations`;
 
   function apiError(operation: string, response: Response): RingApiError {
@@ -145,7 +229,10 @@ export function createRingClient(options: RingClientOptions) {
 
   async function request(details: RingRequest): Promise<Response> {
     const response = await options.http(details);
-    if (!response.ok) throw apiError(details.operation, response);
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw apiError(details.operation, response);
+    }
     return response;
   }
 
@@ -204,15 +291,25 @@ export function createRingClient(options: RingClientOptions) {
       ...auth,
       json,
     });
-    if (redirect.status !== 303) throw apiError(operation, redirect);
+    if (redirect.status !== 303) {
+      await redirect.body?.cancel();
+      throw apiError(operation, redirect);
+    }
     const location = redirect.headers.get('location');
+    await redirect.body?.cancel();
     let target: URL;
     try {
       target = new URL(location ?? '');
     } catch {
       throw new Error(`Ring ${operation} returned an unexpected redirect`);
     }
-    if (target.protocol !== 'https:' || target.username || target.password || target.hash) {
+    if (
+      target.protocol !== 'https:' ||
+      target.username ||
+      target.password ||
+      target.hash ||
+      isBlockedRedirectHost(target.hostname)
+    ) {
       throw new Error(`Ring ${operation} returned an unexpected redirect`);
     }
 
@@ -225,6 +322,7 @@ export function createRingClient(options: RingClientOptions) {
       timeoutMs,
     });
     if (response.status !== 200 && response.status !== 206) {
+      await response.body?.cancel();
       throw apiError(operation, response);
     }
     return response;
@@ -383,7 +481,7 @@ export function createRingClient(options: RingClientOptions) {
 
     async downloadClip(auth: RingAuth, deviceId: string, clip: ClipRequest): Promise<RingClip> {
       const { response, partial } = await openClip(auth, deviceId, clip);
-      return { data: Buffer.from(await response.arrayBuffer()), partial };
+      return { data: await readBoundedMedia(response, maxClipBytes, 'media download'), partial };
     },
 
     /** One small JPEG from Ring's own recording. Undefined when we cannot read what Ring sent. */
@@ -404,7 +502,12 @@ export function createRingClient(options: RingClientOptions) {
         },
         10_000,
       );
-      const data = Buffer.from(await response.arrayBuffer());
+      let data: Buffer;
+      try {
+        data = await readBoundedMedia(response, maxPictureBytes, 'picture download');
+      } catch {
+        return undefined;
+      }
       return data.toString('hex', 0, 3) === 'ffd8ff' ? data : undefined;
     },
 

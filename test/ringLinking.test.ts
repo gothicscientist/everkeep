@@ -100,9 +100,16 @@ describe('account linking', () => {
   });
 
   it('answers the code exchange with an error when Ring rejects the code', async () => {
-    const { app } = setup();
-    await request(app).post('/ring/token').type('form').send({ code: 'bad' }).expect(500);
-    await request(app).post('/ring/token').type('form').send({}).expect(400);
+    const context = setup();
+    await request(context.app).post('/ring/token').type('form').send({ code: 'bad' }).expect(400);
+    await request(context.app)
+      .post('/ring/token')
+      .type('form')
+      .send({ code: 'code-1', client_id: 'wrong-client' })
+      .expect(400);
+    context.fake.failNext('POST /oauth/token', 503);
+    await request(context.app).post('/ring/token').type('form').send({ code: 'outage' }).expect(502);
+    await request(context.app).post('/ring/token').type('form').send({}).expect(400);
   });
 });
 

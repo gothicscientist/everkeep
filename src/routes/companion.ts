@@ -29,8 +29,12 @@ import type { ClipRecord, Companion, NotSavedReason, RingConnection, Stores } fr
 import { isTimeZone, send, SIGN_IN, timeZoneSelect } from './account.js';
 
 const PAIRING_LIFETIME_MS = 10 * 60_000;
+const POLL_WINDOW_MS = 60_000;
 /** Pairing starts without a sign-in, so the number waiting is capped. */
 const MAX_WAITING_PAIRINGS = 500;
+const MAX_PAIR_STARTS_PER_IP = 20;
+const MAX_PAIR_POLLS_PER_IP = 60;
+const MAX_TRACKED_KEYS = 5_000;
 const MAX_COMPUTERS = 5;
 /** Wrong codes one customer may type per pairing lifetime. */
 const MAX_WRONG_CODES = 10;
@@ -80,10 +84,41 @@ export function companionRouter(deps: CompanionDeps) {
   const json = express.json({ limit: '16kb' });
   const back = '<p><a href="/ring/linked">Back to your cameras</a></p>';
   const wrongCodes = new Map<string, { count: number; since: number }>();
+  const pairStartHits = new Map<string, number[]>();
+  const pairPollHits = new Map<string, number[]>();
+
+  function allowRate(
+    bucket: Map<string, number[]>,
+    ip: string,
+    at: number,
+    windowMs: number,
+    limit: number,
+  ): boolean {
+    if (bucket.size > MAX_TRACKED_KEYS) {
+      for (const [key, times] of bucket) {
+        const fresh = times.filter((t) => at - t < windowMs);
+        if (fresh.length === 0) bucket.delete(key);
+        else bucket.set(key, fresh);
+      }
+    }
+    const recent = (bucket.get(ip) ?? []).filter((t) => at - t < windowMs);
+    if (recent.length >= limit) {
+      bucket.set(ip, recent);
+      return false;
+    }
+    recent.push(at);
+    bucket.set(ip, recent);
+    return true;
+  }
 
   // ---- pairing
 
   router.post('/api/companion/pair/start', json, async (req, res) => {
+    const at = now();
+    if (!allowRate(pairStartHits, req.ip ?? 'unknown', at, PAIRING_LIFETIME_MS, MAX_PAIR_STARTS_PER_IP)) {
+      res.status(429).json({ error: 'too_many_requests' });
+      return;
+    }
     const secret = randomBytes(32).toString('base64url');
     const code = newCode();
     const added = await stores.companions.addPairing(
@@ -91,9 +126,9 @@ export function companionRouter(deps: CompanionDeps) {
         secretHash: hash(secret),
         code,
         name: computerName(req.body?.name),
-        expiresAt: now() + PAIRING_LIFETIME_MS,
+        expiresAt: at + PAIRING_LIFETIME_MS,
       },
-      now(),
+      at,
       MAX_WAITING_PAIRINGS,
     );
     if (!added) {
@@ -110,10 +145,15 @@ export function companionRouter(deps: CompanionDeps) {
   });
 
   router.post('/api/companion/pair/poll', json, async (req, res) => {
+    const at = now();
+    if (!allowRate(pairPollHits, req.ip ?? 'unknown', at, POLL_WINDOW_MS, MAX_PAIR_POLLS_PER_IP)) {
+      res.status(429).json({ error: 'too_many_requests' });
+      return;
+    }
     const secret: unknown = req.body?.secret;
     const pairing =
       typeof secret === 'string'
-        ? await stores.companions.findPairing({ secretHash: hash(secret) }, now())
+        ? await stores.companions.findPairing({ secretHash: hash(secret) }, at)
         : undefined;
     if (!pairing) {
       res.status(404).json({ error: 'pairing_expired' });
@@ -157,9 +197,15 @@ export function companionRouter(deps: CompanionDeps) {
   }
 
   function countWrongCode(userId: string): void {
+    const at = now();
+    if (wrongCodes.size > MAX_TRACKED_KEYS) {
+      for (const [key, item] of wrongCodes) {
+        if (at - item.since >= PAIRING_LIFETIME_MS) wrongCodes.delete(key);
+      }
+    }
     const entry = wrongCodes.get(userId);
-    if (!entry || now() - entry.since >= PAIRING_LIFETIME_MS) {
-      wrongCodes.set(userId, { count: 1, since: now() });
+    if (!entry || at - entry.since >= PAIRING_LIFETIME_MS) {
+      wrongCodes.set(userId, { count: 1, since: at });
     } else entry.count += 1;
   }
 
@@ -298,19 +344,27 @@ ${timeZoneSelect(timeZone)}
       status: 'skipped',
       at: now(),
     });
-    // Leave it alone while another copy exists or Google Drive is still trying.
+    // Re-read after awaiting putCopy/hasSavedCopy so a concurrent Google Drive save is never clobbered.
+    const hasPc = await stores.companions.hasSavedCopy(record.id);
+    const latest = await ownRecord(companion, record.id);
     if (
-      record.status === 'waiting' &&
-      (record.nextAttemptAt === undefined || record.reason === 'waiting_for_pc') &&
-      !(await stores.companions.hasSavedCopy(record.id))
+      latest &&
+      !latest.saved &&
+      !hasPc &&
+      latest.status === 'waiting' &&
+      (latest.nextAttemptAt === undefined || latest.reason === 'waiting_for_pc')
     ) {
-      await stores.clips.update({ ...record, status: 'not_saved', reason });
+      await stores.clips.update({ ...latest, status: 'not_saved', reason });
     }
   }
 
   router.get('/api/companion/clips/:clipId/parts/:part', async (req, res) => {
     const companion = await computer(req, res);
     if (!companion) return;
+    if (!/^[1-9]\d*$/.test(req.params.part)) {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
     const record = await ownRecord(companion, req.params.clipId);
     const recording = record?.recording;
     const range =
@@ -370,12 +424,16 @@ ${timeZoneSelect(timeZone)}
       return;
     }
 
+    if (!clip.response.body) {
+      res.status(502).json({ error: 'ring_unavailable' });
+      return;
+    }
     res.status(200).type('video/mp4');
     if (clip.partial) res.set(PARTIAL_HEADER, '1');
     const length = clip.response.headers.get('content-length');
     if (length && !clip.response.headers.get('content-encoding')) res.set('Content-Length', length);
     try {
-      await pipeline(Readable.fromWeb(clip.response.body!), res);
+      await pipeline(Readable.fromWeb(clip.response.body), res);
     } catch {
       // Either side hung up. The program sees a broken download and asks again.
       logger.info('companion download interrupted', { accountId: record.accountId });
@@ -425,12 +483,19 @@ ${timeZoneSelect(timeZone)}
       partial: done.partial,
       at: now(),
     });
-    await stores.clips.update({
-      ...record,
-      status: 'saved',
-      reason: record.reason === 'waiting_for_pc' ? undefined : record.reason,
-      partial: record.partial || done.partial,
-    });
+    // Re-read after awaiting putCopy so a concurrent Google Drive save (`saved` metadata) is preserved.
+    const latest = await ownRecord(companion, record.id);
+    if (latest) {
+      await stores.clips.update({
+        ...latest,
+        status: 'saved',
+        reason:
+          latest.reason === 'waiting_for_pc' || latest.reason === 'no_destination'
+            ? undefined
+            : latest.reason,
+        partial: latest.partial || done.partial,
+      });
+    }
     res.status(204).end();
   });
 

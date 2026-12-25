@@ -190,6 +190,8 @@ export function archiveRouter(deps: ArchiveRouterDeps): Router {
   const { stores } = deps;
   const router = Router();
   const now = deps.now ?? Date.now;
+  /** Shares simultaneous in-flight picture fetches without caching any image after it finishes. */
+  const inFlightPictures = new Map<string, Promise<Buffer | undefined>>();
 
   function filters(params: Record<string, string>, cameras: CameraRecord[], older: boolean) {
     const shows = Object.entries(SHOWS).filter(([value]) => value !== 'pc' || deps.pc);
@@ -285,20 +287,29 @@ ${input('toTime', 'To time', 'time', params.toTime)}
     // Ring needs a moment that it recorded.
     const { start = clip.eventTime, end = clip.eventTime } = clip.recording ?? {};
     const at = Math.min(Math.max(clip.eventTime, start), end);
-    let picture: Buffer | undefined;
-    try {
-      picture = await deps.connections.withAuth(clip.accountId, (auth) =>
-        deps.client.downloadPicture(auth, clip.deviceId, { at, componentId: clip.componentId }),
-      );
-    } catch (error) {
-      // The list says everything without it, so a missing picture is not a problem to show.
-      if (!(error instanceof RingApiError) && !(error instanceof NeedsRelinkError)) {
-        deps.logger.error('picture not loaded', {
-          accountId: clip.accountId,
-          error: error instanceof Error ? error.name : 'unknown',
+    const key = `${clip.accountId}:${clip.id}:${at}:${clip.componentId ?? ''}`;
+    let pending = inFlightPictures.get(key);
+    if (!pending) {
+      pending = deps.connections
+        .withAuth(clip.accountId, (auth) =>
+          deps.client.downloadPicture(auth, clip.deviceId, { at, componentId: clip.componentId }),
+        )
+        .catch((error: unknown) => {
+          // The list says everything without it, so a missing picture is not a problem to show.
+          if (!(error instanceof RingApiError) && !(error instanceof NeedsRelinkError)) {
+            deps.logger.error('picture not loaded', {
+              accountId: clip.accountId,
+              error: error instanceof Error ? error.name : 'unknown',
+            });
+          }
+          return undefined;
+        })
+        .finally(() => {
+          inFlightPictures.delete(key);
         });
-      }
+      inFlightPictures.set(key, pending);
     }
+    const picture = await pending;
     if (!picture) return none();
     // Only the customer's own browser may keep it, and not for long.
     res.set('Cache-Control', 'private, max-age=3600').type('jpeg').send(picture);

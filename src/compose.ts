@@ -114,6 +114,9 @@ export function compose(deps: ComposeDeps) {
       linking,
       sessions,
       publicBaseUrl: config.publicBaseUrl,
+      clientId: ring.clientId,
+      logger,
+      now: deps.now,
     }),
     authRouter({
       auth: emailAuth,
@@ -136,18 +139,42 @@ export function compose(deps: ComposeDeps) {
     client,
     connections,
     testAccountIds: deps.billing.testAccountIds,
+    onRevoked: async (accountId, deviceIds) => {
+      const cameras = new Map(
+        (await stores.cameras.list([accountId])).map((camera) => [camera.deviceId, camera]),
+      );
+      let cancelled = 0;
+      for (const clip of await stores.clips.listByAccount(accountId)) {
+        if (clip.status === 'saved' || clip.nextAttemptAt === undefined) continue;
+        if (deviceIds.length > 0 && !deviceIds.includes(clip.deviceId)) continue;
+        const locationId = clip.locationId ?? cameras.get(clip.deviceId)?.locationId;
+        if (await billing.isEntitled(accountId, { deviceId: clip.deviceId, locationId })) continue;
+        await stores.clips.update({
+          ...clip,
+          status: 'not_saved',
+          reason: 'not_subscribed',
+          nextAttemptAt: undefined,
+        });
+        cancelled += 1;
+      }
+      if (cancelled > 0) {
+        logger.info('revoked subscription jobs cancelled', { accountId, cancelled });
+      }
+    },
+    now: deps.now,
   });
 
   let drive;
   if (deps.drive) {
     const redirectUri = `${config.publicBaseUrl}/api/drive/callback`;
-    const oauth = createGoogleOAuth(deps.drive, redirectUri, deps.fetch);
+    const oauth = createGoogleOAuth(deps.drive, redirectUri, deps.fetch, deps.now);
     const destination = createDriveDestination({
       store: stores.drive,
       cipher,
       oauth,
-      api: createDriveApi(deps.drive.apiBaseUrl, deps.fetch),
+      api: createDriveApi(deps.drive.apiBaseUrl, deps.fetch, { now: deps.now }),
       logger,
+      now: deps.now,
     });
     connections.onRemoval(async (_, erased) => {
       if (erased.drive) await destination.withdraw(erased.drive);
@@ -257,8 +284,9 @@ export function compose(deps: ComposeDeps) {
     now: deps.now,
   });
 
-  /** Scheduled work: keep tokens alive and catch missed billing and camera webhooks. */
-  async function maintain(): Promise<void> {
+  let maintaining: Promise<void> | undefined;
+
+  async function runMaintain(): Promise<void> {
     await connections.refreshStale();
     for (const { accountId, status } of await stores.connections.list()) {
       if (status !== 'active') continue;
@@ -285,6 +313,16 @@ export function compose(deps: ComposeDeps) {
     }
   }
 
+  /** Scheduled work: keep tokens alive and catch missed billing and camera webhooks. */
+  function maintain(): Promise<void> {
+    maintaining ??= runMaintain().finally(() => (maintaining = undefined));
+    return maintaining;
+  }
+
+  async function maintainIdle(): Promise<void> {
+    await maintaining?.catch(() => {});
+  }
+
   const app = createApp({
     logger,
     trustedProxies: config.trustedProxies,
@@ -303,6 +341,7 @@ export function compose(deps: ComposeDeps) {
     emailAuth,
     linking,
     maintain,
+    maintainIdle,
     queue,
     sessions,
     unsubscribe,

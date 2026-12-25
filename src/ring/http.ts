@@ -82,13 +82,22 @@ export function createRingHttp(options: RingHttpOptions) {
     }
 
     for (let attempt = 1; ; attempt++) {
-      const response = await doFetch(request.url, {
-        method: request.method,
-        headers,
-        body,
-        redirect: 'manual',
-        signal: AbortSignal.timeout(request.timeoutMs ?? 15_000),
-      });
+      let response: Response;
+      try {
+        response = await doFetch(request.url, {
+          method: request.method,
+          headers,
+          body,
+          redirect: 'manual',
+          signal: AbortSignal.timeout(request.timeoutMs ?? 15_000),
+        });
+      } catch (error) {
+        const isTimeout =
+          error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+        if (request.method !== 'GET' || isTimeout || attempt === MAX_ATTEMPTS) throw error;
+        await sleep(1000 * 2 ** (attempt - 1));
+        continue;
+      }
 
       // 406 is a Ring WAF/IP block and is not retryable; log loudly so alarms fire.
       if (response.status === 406) {
@@ -108,6 +117,7 @@ export function createRingHttp(options: RingHttpOptions) {
       const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), now());
       const waitMs = retryAfterMs ?? 1000 * 2 ** (attempt - 1);
       if (waitMs > MAX_WAIT_MS) return response;
+      await response.body?.cancel();
       await sleep(waitMs);
     }
   };
