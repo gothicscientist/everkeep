@@ -967,8 +967,9 @@ describe('Board 006 follow-ups: links and words', () => {
 
   it('uses styled buttons on the sign-in and email settings pages', async () => {
     const context = await linked(false);
+    const emailTransport = { send: async () => ({ messageId: 'm1' }) };
     const pages = [
-      (await request(context.app).get('/auth/sign-in').expect(200)).text,
+      (await request(setup({ emailTransport }).app).get('/auth/sign-in').expect(200)).text,
       await read(context, '/settings/emails'),
     ];
     for (const text of pages) {

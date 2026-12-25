@@ -125,6 +125,9 @@ export function createEmailAuth(deps: EmailAuthDeps) {
   }
 
   return {
+    /** False while this server has no email set up, so no code can be sent to anyone. */
+    canSend: deps.email !== undefined,
+
     /**
      * Issues and emails a one-time sign-in code + magic link if `rawEmail` belongs
      * to an existing linked customer and is within rate limits. Always resolves

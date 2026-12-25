@@ -16,6 +16,9 @@ import type { Stores } from '../store/types.js';
 import { NEW_HERE } from '../ui/plan.js';
 import { send } from './account.js';
 
+const EMAIL_OFF =
+  "<p>We can't send sign-in emails right now. To sign in, open Everkeep from the Ring app.</p>";
+
 export interface AuthRouterDeps {
   auth: EmailAuth;
   sessions: Sessions;
@@ -41,6 +44,10 @@ export function authRouter(deps: AuthRouterDeps): Router {
         : req.query.expired === '1'
           ? '<p>Your session expired. Sign in again to view your clips. Your backups keep running.</p>'
           : '';
+    if (!auth.canSend) {
+      send(res, 200, 'Sign in to Everkeep', `${notice}\n${EMAIL_OFF}\n${NEW_HERE}`);
+      return;
+    }
     res.set('Referrer-Policy', 'same-origin');
     send(
       res,
@@ -59,6 +66,11 @@ ${NEW_HERE}`,
   router.post('/auth/email', form, async (req, res) => {
     if (req.get('origin') !== publicBaseUrl) {
       send(res, 403, 'Request refused', '<p><a href="/auth/sign-in">Try signing in again</a></p>');
+      return;
+    }
+    // The same for every address, so it does not tell who is a customer.
+    if (!auth.canSend) {
+      send(res, 503, 'Email sign-in is not available', EMAIL_OFF);
       return;
     }
     const email = normalizeEmail(req.body?.email);
@@ -92,6 +104,7 @@ ${NEW_HERE}`,
 <p><label>6-digit code <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label></p>
 <button class="btn" type="submit"><span>Sign in</span></button>
 </form>
+<p class="sub">No email after a few minutes? Check your spam folder, or open Everkeep from the Ring app.</p>
 <p><a href="/auth/sign-in">Use a different email</a></p>`,
     );
   });

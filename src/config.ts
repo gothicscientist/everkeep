@@ -278,16 +278,24 @@ export interface EmailConfig {
   simulatorUrl?: string;
 }
 
-/** Undefined until SES_FROM_EMAIL is set: outbound email sending stays disabled. */
+/**
+ * Undefined until SES_FROM_EMAIL is set: outbound email sending stays disabled. A live
+ * server needs it, because customers sign in with a code sent by email.
+ */
 export function loadEmailConfig(env: Env): EmailConfig | undefined {
-  if (!env.SES_FROM_EMAIL) return undefined;
+  const fromEmail = env.SES_FROM_EMAIL?.trim();
+  if (!fromEmail) {
+    if (isLive(env)) {
+      throw new Error('SES_FROM_EMAIL is required on a live server: sign-in codes are sent from it');
+    }
+    return undefined;
+  }
 
   const simulatorUrl = env.EMAIL_SIMULATOR_URL;
   if (env.NODE_ENV === 'production' && simulatorUrl) {
     throw new Error('EMAIL_SIMULATOR_URL cannot be set in production');
   }
 
-  const fromEmail = env.SES_FROM_EMAIL.trim();
   const fromName = (env.SES_FROM_NAME ?? 'Everkeep').trim();
   const companyName = (env.COMPANY_LEGAL_NAME ?? 'Everkeep').trim();
   const postalAddress = (env.COMPANY_POSTAL_ADDRESS ?? '').trim();
