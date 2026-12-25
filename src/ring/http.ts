@@ -83,18 +83,25 @@ export function createRingHttp(options: RingHttpOptions) {
       body = JSON.stringify(request.json);
     }
 
-    // More requests while Ring refuses them only make the wait longer. Requests for tokens
-    // are not held: they go to another server, and a customer may be waiting for one.
-    const heldMs = request.accessToken ? limitedUntil - now() : 0;
-    if (heldMs > MAX_WAIT_MS) {
-      return new Response(null, {
-        status: 429,
-        headers: { 'Retry-After': String(Math.ceil(heldMs / 1000)) },
-      });
-    }
-    if (heldMs > 0) await sleep(heldMs);
-
+    let waitedUntil = 0;
     for (let attempt = 1; ; attempt++) {
+      // More requests while Ring refuses them only make the wait longer. Requests for tokens
+      // are not held: they go to another server, and a customer may be waiting for one.
+      // Re-checked on each attempt so retries and wakeups honor a newer 429 from another worker.
+      for (let holds = 0; request.accessToken; holds++) {
+        const at = now();
+        if (limitedUntil <= Math.max(at, waitedUntil)) break;
+        const heldMs = limitedUntil - at;
+        if (heldMs > MAX_WAIT_MS || holds >= MAX_ATTEMPTS) {
+          return new Response(null, {
+            status: 429,
+            headers: { 'Retry-After': String(Math.ceil(heldMs / 1000)) },
+          });
+        }
+        waitedUntil = limitedUntil;
+        await sleep(heldMs);
+      }
+
       let response: Response;
       try {
         response = await doFetch(request.url, {
@@ -125,15 +132,17 @@ export function createRingHttp(options: RingHttpOptions) {
       // retried for reads: a repeated write could spend a one-time code or nonce.
       const retryable =
         response.status === 429 || (response.status >= 500 && request.method === 'GET');
-      const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), now());
-      if (response.status === 429 && request.accessToken && retryAfterMs !== undefined) {
-        limitedUntil = Math.max(limitedUntil, now() + retryAfterMs);
+      const at = now();
+      const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), at);
+      const waitMs = retryAfterMs ?? 1000 * 2 ** (attempt - 1);
+      if (response.status === 429 && request.accessToken) {
+        limitedUntil = Math.max(limitedUntil, at + waitMs);
       }
       if (!retryable || attempt === MAX_ATTEMPTS) return response;
 
-      const waitMs = retryAfterMs ?? 1000 * 2 ** (attempt - 1);
       if (waitMs > MAX_WAIT_MS) return response;
       await response.body?.cancel();
+      waitedUntil = Math.max(waitedUntil, at + waitMs);
       await sleep(waitMs);
     }
   };

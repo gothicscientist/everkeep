@@ -54,7 +54,39 @@ powershell -ExecutionPolicy Bypass -File .\companion\windows\uninstall-task.ps1
 
 ---
 
-## Option 2: NAS (Synology, QNAP, Unraid, TrueNAS or any Linux with Docker)
+## Option 2: Mac (no admin rights, nothing else to install)
+
+Needs a Mac with Apple Silicon (`arm64`) or Intel (`x64`). Node.js is inside the package.
+
+1. Double-click `Everkeep-<version>-macos-<arch>.zip` to unpack it, then open **Set up Everkeep.command**.
+2. Choose where to save your clips.
+3. Your Everkeep page opens. Type the code shown in Terminal.
+
+Everkeep runs quietly in the background via a per-user `launchd` LaunchAgent, starts when you sign in, and restarts automatically if it stops unexpectedly. In your home `Applications/Everkeep` folder you have **Everkeep status.command**, **Set up Everkeep.command** (change folder or reconnect) and **Remove Everkeep.command** (your saved clips stay). To update, open **Set up Everkeep.command** from a newer package; the connection is kept.
+
+| What | Where |
+| --- | --- |
+| Program | `~/Library/Application Support/Everkeep` |
+| Connection (`0600`) and log (`companion.log`, at most 2 MB) | `~/.everkeep` (`0700`) |
+| Background agent | `~/Library/LaunchAgents/com.everkeep.companion.plist` |
+| Launchers | `~/Applications/Everkeep` |
+
+> **Not signed or notarized yet:** macOS Gatekeeper may block an unsigned `.command` download on first double-click (right-click -> Open, or allow in System Settings -> Privacy & Security). Do not offer it to customers before signing and notarizing with an Apple Developer ID.
+
+### Making the package
+With the live address built in so customers never type it (`--arch arm64`, `x64`, or `all`):
+```bash
+npm ci
+npm run build
+node companion/macos/build-package.mjs --server "https://<everkeep-host>" --arch all
+```
+The zip and `.sha256` files go to `out/`. Node.js comes from nodejs.org at a fixed version and checksum (and is verified with `codesign --verify` when built on macOS).
+
+`companion/test/macos.test.sh` builds both architectures and installs, crashes, updates, changes folders and removes the host-arch package on macOS against a stand-in server.
+
+---
+
+## Option 3: NAS (Synology, QNAP, Unraid, TrueNAS or any Linux with Docker)
 
 Needs Docker and a 64-bit Intel, AMD or ARM processor. Nothing is built on the NAS.
 

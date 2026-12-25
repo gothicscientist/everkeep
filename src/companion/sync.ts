@@ -336,8 +336,16 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
         await move(temporary, join(options.folder, ...path));
         saved.push({ path, sha256 });
       }
+      const hadPrevious = Object.hasOwn(options.state.clips, job.clipId);
       options.state.clips[job.clipId] = saved;
-      await options.saveState(options.state);
+      try {
+        await options.saveState(options.state);
+      } catch (error) {
+        // Keep in-memory state aligned with disk if persisting state fails.
+        if (hadPrevious) options.state.clips[job.clipId] = previous;
+        else delete options.state.clips[job.clipId];
+        throw error;
+      }
       // Only now remove what Ring's revision replaced, and only if still as we wrote it.
       // Best effort: the new revision is already saved and tracked.
       for (const old of previous) {

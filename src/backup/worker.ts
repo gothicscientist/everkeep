@@ -108,6 +108,10 @@ export function createBackup(options: BackupOptions) {
     ) {
       return;
     }
+    // Never resurrect a scheduled recheck or retry after mid-flight cancellation cleared it.
+    if (live.nextAttemptAt === undefined) {
+      record.nextAttemptAt = undefined;
+    }
     await stores.clips.update(record);
   }
 
@@ -286,6 +290,11 @@ export function createBackup(options: BackupOptions) {
     ) {
       return;
     }
+    // The customer can switch encryption on after the first copy; keep the readable copy we have.
+    const encrypted = await connections.withAuth(record.accountId, (auth) =>
+      client.isVideoEncrypted(auth, record.deviceId),
+    );
+    if (encrypted) return;
     record.recording = recordingOf(event);
     const copied = await copy(record, event);
     if (!copied) return; // keep the copy we have
@@ -399,11 +408,12 @@ export function createBackup(options: BackupOptions) {
         await recheck(record);
       } catch (error) {
         if (error instanceof StoppedError) throw error;
-        // The first copy stays. Stop at once if access ended or the device is gone.
+        // The first copy stays. Stop at once if access ended, Drive is off, or the revision is unreadable.
         const stopRecheck =
           error instanceof NeedsRelinkError ||
+          error instanceof NoDestinationError ||
           (error instanceof RingApiError &&
-            (error.httpStatus === 403 || error.httpStatus === 404));
+            (error.httpStatus === 403 || error.httpStatus === 404 || error.httpStatus === 422));
         record.attempts += 1;
         logger.error('backup recheck failed', {
           accountId: record.accountId,
