@@ -24,6 +24,8 @@ export interface BundleClipFile {
   driveFileId?: string;
   bytes?: number;
   sha256?: string;
+  /** Of the saved video, for the ZIP. Unknown for older records. */
+  crc32?: number;
   savedAt?: number;
   /** Set during ZIP build when a Drive file is missing, changed, or PC-only. */
   exportNote?: string;
@@ -130,6 +132,7 @@ function buildRingFiles(
       driveFileId: file.id,
       bytes: file.bytes,
       sha256: file.sha256,
+      crc32: file.crc32,
       savedAt: file.savedAt,
     }));
   }
@@ -217,6 +220,7 @@ export async function buildIncidentTimeline(
         driveFileId: manual.driveFileId,
         bytes: manual.bytes,
         sha256: manual.sha256,
+        crc32: manual.crc32,
         savedAt: manual.createdAt,
       },
     };

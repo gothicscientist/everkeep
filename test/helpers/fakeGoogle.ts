@@ -1,4 +1,6 @@
 /** An in-process stand-in for the Google sign-in and Drive calls used here. */
+import { createHash } from 'node:crypto';
+
 export interface FakeFile {
   id: string;
   name: string;
@@ -6,6 +8,22 @@ export interface FakeFile {
   appProperties: Record<string, string>;
   data?: Buffer;
   trashed?: boolean;
+  /** Google knows no checksum for this file. */
+  noHash?: boolean;
+  /** Google tells about the file but does not hand it out. */
+  refused?: boolean;
+  /** Google starts to answer and then says nothing more. */
+  silent?: boolean;
+}
+
+/** One request for the content of a file. */
+export interface FakeDownload {
+  id: string;
+  range?: string;
+  /** Bytes that were taken so far. */
+  taken: number;
+  /** False once the reader has everything, or has given up. */
+  open: boolean;
 }
 
 interface Upload {
@@ -24,6 +42,47 @@ export function createFakeGoogle() {
   let storageFull = false;
   let trashFails = false;
   let cutUploadAfter: number | undefined;
+  const cutDownloadsAfter: number[] = [];
+  const downloads: FakeDownload[] = [];
+
+  /** Hands out the content only as fast as it is taken, like a network does. */
+  function content(file: FakeFile, range: string | undefined, signal?: AbortSignal | null) {
+    const [, from = '0', to] = /^bytes=(\d+)-(\d+)$/.exec(range ?? '') ?? [];
+    const data = file.data!.subarray(Number(from), to === undefined ? undefined : Number(to) + 1);
+    const cut = cutDownloadsAfter.shift();
+    const download: FakeDownload = { id: file.id, range, taken: 0, open: true };
+    downloads.push(download);
+    const body = new ReadableStream<Uint8Array>(
+      {
+        start(controller) {
+          signal?.addEventListener('abort', () => {
+            if (download.open) controller.error(signal.reason);
+            download.open = false;
+          });
+        },
+        pull(controller) {
+          if (file.silent) return new Promise<void>(() => {});
+          const end = Math.min(download.taken + 64 * 1024, cut ?? data.length, data.length);
+          if (end > download.taken) {
+            controller.enqueue(new Uint8Array(data.subarray(download.taken, end)));
+            download.taken = end;
+            return;
+          }
+          download.open = false;
+          if (cut === undefined) controller.close();
+          else controller.error(new TypeError('terminated'));
+        },
+        cancel() {
+          download.open = false;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return new Response(body, {
+      status: range ? 206 : 200,
+      headers: { 'Content-Type': 'video/mp4' },
+    });
+  }
 
   const json = (status: number, body: unknown, headers?: Record<string, string>) =>
     Response.json(body, { status, headers });
@@ -81,9 +140,17 @@ export function createFakeGoogle() {
     if (url.pathname.startsWith('/drive/v3/files/') && method === 'GET') {
       const file = files.get(url.pathname.split('/').pop()!);
       if (!file || file.trashed || !file.data) return json(404, {});
-      return new Response(new Uint8Array(file.data), {
-        status: 200,
-        headers: { 'Content-Type': 'video/mp4' },
+      if (url.searchParams.get('alt') === 'media') {
+        if (file.refused) {
+          return json(403, { error: { errors: [{ reason: 'cannotDownloadAbusiveFile' }] } });
+        }
+        return content(file, headers.Range, init.signal);
+      }
+      return json(200, {
+        size: String(file.data.length),
+        ...(!file.noHash && {
+          sha256Checksum: createHash('sha256').update(file.data).digest('hex'),
+        }),
       });
     }
     if (url.pathname.startsWith('/drive/v3/files/') && method === 'PATCH') {
@@ -163,6 +230,14 @@ export function createFakeGoogle() {
     },
     cutNextUpload(afterBytes: number) {
       cutUploadAfter = afterBytes;
+    },
+    /** Loses the connection of the next downloads after so many bytes, one number for each. */
+    cutNextDownloads(...afterBytes: number[]) {
+      cutDownloadsAfter.push(...afterBytes);
+    },
+    downloads,
+    putFile(file: FakeFile) {
+      files.set(file.id, file);
     },
     /** Saved videos with their folder path. */
     videos() {

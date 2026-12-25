@@ -1,5 +1,4 @@
-/** The few Google Drive calls we make: find, make a folder, upload, delete. */
-import { readBody } from '../readBody.js';
+/** The few Google Drive calls we make: find, make a folder, upload, read, delete. */
 import { parseRetryAfterMs } from '../ring/http.js';
 
 export class DriveError extends Error {
@@ -28,18 +27,35 @@ export interface UploadInput {
 export interface DriveApiOptions {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
-  maxDownloadBytes?: number;
+  /** How long Google may stay silent in the middle of a file. */
+  stallMs?: number;
 }
+
+/** What Google knows about a file, without reading it. */
+export interface DriveFileInfo {
+  bytes: number;
+  /** Google does not have one for every file. */
+  sha256?: string;
+}
+
+/** Runs a call with a working access token. */
+export type WithToken = <T>(call: (token: string) => Promise<T>) => Promise<T>;
 
 const MAX_ATTEMPTS = 3;
 const MAX_RESUMES = 3;
 const MAX_WAIT_MS = 10_000;
-const DEFAULT_MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
+const DEFAULT_STALL_MS = 60_000;
 const UPLOAD_PIECE_BYTES = 256 * 1024;
 const RATE_LIMIT_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded']);
 
 const isTimeoutError = (error: unknown): boolean =>
   error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+
+/** Worth another try later in the same file: the connection or Google failed, not the file. */
+const isPassing = (error: unknown): boolean =>
+  error instanceof DriveError
+    ? error.httpStatus === 0 || error.httpStatus === 429 || error.httpStatus >= 500
+    : isTimeoutError(error) || error instanceof TypeError; // fetch reports a lost connection so
 
 async function failure(response: Response, now: number): Promise<DriveError> {
   const body = (await response.json().catch(() => ({}))) as {
@@ -77,7 +93,7 @@ export function createDriveApi(
 ) {
   const sleep = options.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms)));
   const now = options.now ?? Date.now;
-  const maxDownloadBytes = options.maxDownloadBytes ?? DEFAULT_MAX_DOWNLOAD_BYTES;
+  const stallMs = options.stallMs ?? DEFAULT_STALL_MS;
   const expectedOrigin = new URL(apiBaseUrl).origin;
 
   function validateUploadSession(location: string | null): string {
@@ -104,7 +120,7 @@ export function createDriveApi(
       ...init,
       headers: { ...init.headers, Authorization: `Bearer ${accessToken}` },
       redirect: 'manual', // 308 means "resume", not "go elsewhere"
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: init.signal ?? AbortSignal.timeout(timeoutMs),
     });
   }
 
@@ -138,6 +154,60 @@ export function createDriveApi(
       if (waitMs > MAX_WAIT_MS) throw err;
       await sleep(waitMs);
     }
+  }
+
+  /**
+   * Bytes `from` up to `to` of a file, in the small pieces in which they arrive. Only the
+   * time that we wait for Google is limited: the reader may take a piece whenever it likes.
+   */
+  async function open(
+    accessToken: string,
+    fileId: string,
+    from: number,
+    to: number,
+    stop: AbortSignal,
+  ): Promise<AsyncGenerator<Uint8Array, void>> {
+    const silence = new AbortController();
+    const signal = AbortSignal.any([stop, silence.signal]);
+    async function answered<T>(work: Promise<T>): Promise<T> {
+      const timer = setTimeout(
+        () => silence.abort(new DOMException('Google Drive stopped answering', 'TimeoutError')),
+        stallMs,
+      );
+      try {
+        return await work;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    const response = await answered(
+      request(accessToken, `${apiBaseUrl}/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
+        headers: { Range: `bytes=${from}-${to - 1}` },
+        signal,
+      }),
+    );
+    async function* pieces() {
+      const reader = response.body?.getReader();
+      if (!reader) return;
+      // An answer that ignores the range starts at the first byte.
+      let skip = response.status === 206 ? 0 : from;
+      let left = to - from;
+      try {
+        while (left > 0) {
+          const { done, value } = await answered(reader.read());
+          if (done) return;
+          const piece = value.subarray(skip, skip + left);
+          skip -= Math.min(skip, value.byteLength);
+          left -= piece.byteLength;
+          if (piece.byteLength > 0) yield piece;
+        }
+      } finally {
+        // Also when the reader stops early: the rest must not keep coming.
+        await reader.cancel().catch(() => {});
+      }
+    }
+    return pieces();
   }
 
   async function idFrom(response: Response): Promise<string> {
@@ -297,16 +367,55 @@ export function createDriveApi(
       );
     },
 
-    /** Downloads one of our own files by id. Returns undefined when gone (404). */
-    async download(accessToken: string, fileId: string): Promise<Buffer | undefined> {
+    /** Undefined when the file is gone (404). */
+    async info(accessToken: string, fileId: string): Promise<DriveFileInfo | undefined> {
       const response = await request(
         accessToken,
-        `${apiBaseUrl}/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
-        { method: 'GET' },
-        { timeoutMs: 10 * 60_000, accept404: true },
+        `${apiBaseUrl}/drive/v3/files/${encodeURIComponent(fileId)}?fields=size,sha256Checksum`,
+        {},
+        { accept404: true },
       );
       if (response.status === 404) return undefined;
-      return readBody(response, maxDownloadBytes, () => new DriveError(413, 'fileTooLarge'));
+      const { size, sha256Checksum } = (await response.json()) as {
+        size?: unknown;
+        sha256Checksum?: unknown;
+      };
+      const bytes = typeof size === 'string' && /^\d+$/.test(size) ? Number(size) : NaN;
+      if (!Number.isSafeInteger(bytes)) throw new DriveError(response.status, 'sizeMissing');
+      return {
+        bytes,
+        ...(typeof sha256Checksum === 'string' && { sha256: sha256Checksum.toLowerCase() }),
+      };
+    },
+
+    /**
+     * The first `bytes` bytes of a file, without ever holding the whole of it. After a lost
+     * connection it goes on where it stopped. It gives up after a few tries without progress.
+     */
+    async *read(
+      withToken: WithToken,
+      fileId: string,
+      bytes: number,
+      stop: AbortSignal,
+    ): AsyncGenerator<Uint8Array, void> {
+      let at = 0;
+      for (let failures = 0; at < bytes; ) {
+        try {
+          const from = at;
+          for await (const piece of await withToken((token) =>
+            open(token, fileId, from, bytes, stop),
+          )) {
+            at += piece.byteLength;
+            failures = 0;
+            yield piece;
+          }
+          if (at < bytes) throw new DriveError(0, 'download_incomplete');
+        } catch (error) {
+          if (stop.aborted || !isPassing(error) || failures >= MAX_RESUMES) throw error;
+          await sleep(250 * 2 ** failures);
+          failures += 1;
+        }
+      }
     },
 
     /** Permanent, and only possible for files we created. Already gone counts as done. */
