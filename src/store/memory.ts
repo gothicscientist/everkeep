@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import type { BillingRecord, PendingLink, RingConnection, Stores, User } from './types.js';
+import type {
+  BillingRecord,
+  ClipRecord,
+  DriveConnection,
+  PendingLink,
+  RingConnection,
+  Stores,
+  User,
+} from './types.js';
 
 const RECEIPT_TTL_MS = 48 * 60 * 60_000;
 
@@ -11,8 +19,48 @@ export function createMemoryStores(): Stores {
 
   const billing = new Map<string, BillingRecord>();
   const receipts = new Map<string, number>();
+  const drive = new Map<string, DriveConnection>();
+  const clips = new Map<string, ClipRecord>();
+  const copies = (list: ClipRecord[]) => list.map((record) => structuredClone(record));
 
   return {
+    drive: {
+      async get(accountId) {
+        return structuredClone(drive.get(accountId));
+      },
+      async put(connection) {
+        drive.set(connection.accountId, structuredClone(connection));
+      },
+      async delete(accountId) {
+        drive.delete(accountId);
+      },
+    },
+
+    clips: {
+      async get(id) {
+        return structuredClone(clips.get(id));
+      },
+      async put(record) {
+        clips.set(record.id, structuredClone(record));
+      },
+      async delete(id) {
+        clips.delete(id);
+      },
+      async listDue(now) {
+        const due = [...clips.values()].filter(
+          (record) => (record.nextAttemptAt ?? Infinity) <= now,
+        );
+        return copies(due.sort((a, b) => a.eventTime - b.eventTime));
+      },
+      async listByAccount(accountId) {
+        const own = [...clips.values()].filter((record) => record.accountId === accountId);
+        return copies(own.sort((a, b) => b.eventTime - a.eventTime));
+      },
+      async deleteByAccount(accountId) {
+        for (const [id, record] of clips) if (record.accountId === accountId) clips.delete(id);
+      },
+    },
+
     billing: {
       async get(accountId) {
         return structuredClone(billing.get(accountId));
@@ -44,9 +92,17 @@ export function createMemoryStores(): Stores {
       async findOrCreateByEmail(email) {
         const normalized = email.trim().toLowerCase();
         for (const user of users.values()) if (user.email === normalized) return user;
-        const user = { id: randomUUID(), email: normalized, createdAt: Date.now() };
+        const user = {
+          id: randomUUID(),
+          email: normalized,
+          createdAt: Date.now(),
+        };
         users.set(user.id, user);
         return user;
+      },
+      async setTimeZone(id, timeZone) {
+        const user = users.get(id);
+        if (user) user.timeZone = timeZone;
       },
       async delete(id) {
         users.delete(id);
@@ -85,7 +141,9 @@ export function createMemoryStores(): Stores {
         return found && { ...found };
       },
       async list() {
-        return [...connections.values()].map((connection) => ({ ...connection }));
+        return [...connections.values()].map((connection) => ({
+          ...connection,
+        }));
       },
       async listByUser(userId) {
         return [...connections.values()].filter((connection) => connection.userId === userId);

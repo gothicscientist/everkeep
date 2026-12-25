@@ -26,6 +26,8 @@ export interface RingRequest {
   accessToken?: string;
   form?: Record<string, string>;
   json?: unknown;
+  /** Covers the whole response, body included. Defaults to 15 seconds. */
+  timeoutMs?: number;
 }
 
 const MAX_ATTEMPTS = 3;
@@ -58,7 +60,7 @@ export function createRingHttp(options: RingHttpOptions) {
         headers,
         body,
         redirect: 'manual',
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(request.timeoutMs ?? 15_000),
       });
 
       // 429 means Ring did not act, so any method may retry. A 5xx is only

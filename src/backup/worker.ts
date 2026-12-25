@@ -1,0 +1,349 @@
+/**
+ * Turns a motion or doorbell webhook into plain MP4 files at the customer's own
+ * destination, following Ring's documented clip flow: find the event in Event
+ * History, wait until the recording is complete, download it, save it, then look
+ * once more in case Ring revised it. Video is held in memory only, never stored.
+ *
+ * Every recording gets a record, saved or not, so gaps are visible.
+ */
+import { createHash } from 'node:crypto';
+import type { Billing } from '../billing/ring.js';
+import { DriveError } from '../drive/api.js';
+import type { Logger } from '../log.js';
+import type { RingClient, RingDevice, RingHistoryEvent } from '../ring/client.js';
+import { NeedsRelinkError, type RingConnections } from '../ring/connections.js';
+import { RingApiError } from '../ring/http.js';
+import type { ClipRecord, NotSavedReason, Stores } from '../store/types.js';
+import type { RingEvent } from '../webhooks/ringEvent.js';
+import { type ClipFile, type Destination, NoDestinationError } from './destination.js';
+import { clipPath } from './naming.js';
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+
+/** Ring serves at most 15 minutes per download. */
+export const MAX_CHUNK_MS = 15 * MINUTE;
+/** How long to look for an event in Event History. */
+const FIND_LIMIT = { motion: 2 * MINUTE, ding: 12 * MINUTE };
+/** Stop waiting for pre-roll this long after the event ended. */
+const PREROLL_LIMIT = 2 * MINUTE;
+/** Look again this long after the event ended, in case Ring revised it. */
+const RECHECK_AFTER = 5 * MINUTE;
+/** How long "not ready yet" answers are retried. */
+const NOT_READY_LIMIT = 2 * MINUTE;
+const NOT_READY_DELAYS = [5, 10, 20, 30].map((seconds) => seconds * SECOND);
+/** Problems the customer or a service can fix are retried this long. */
+const GIVE_UP_AFTER = 24 * HOUR;
+
+export interface BackupOptions {
+  stores: Stores;
+  client: RingClient;
+  connections: RingConnections;
+  billing: Billing;
+  destination: Destination;
+  logger: Logger;
+  now?: () => number;
+}
+
+interface Outcome {
+  /** Milliseconds until the next look; undefined when there is nothing left to do. */
+  again?: number;
+}
+
+export function createBackup(options: BackupOptions) {
+  const { stores, client, connections, billing, destination, logger } = options;
+  const now = options.now ?? Date.now;
+  let running: Promise<void> | undefined;
+
+  const recordId = (...parts: string[]) =>
+    createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 32);
+
+  /** Never writes a record back for an account that was removed meanwhile. */
+  async function persist(record: ClipRecord): Promise<void> {
+    if (await stores.connections.get(record.accountId)) await stores.clips.put(record);
+  }
+
+  const wait = (record: ClipRecord, delay: number, reason?: NotSavedReason): Outcome => {
+    record.reason = reason;
+    return { again: delay };
+  };
+
+  const giveUp = (record: ClipRecord, reason: NotSavedReason): Outcome => {
+    record.status = 'not_saved';
+    record.reason = reason;
+    return {};
+  };
+
+  /** Retries for a day, then records the gap. */
+  function retryForADay(record: ClipRecord, delay: number, reason: NotSavedReason): Outcome {
+    return now() - record.createdAt > GIVE_UP_AFTER
+      ? giveUp(record, reason)
+      : wait(record, delay, reason);
+  }
+
+  const backoff = (record: ClipRecord) =>
+    Math.min(30 * SECOND * 2 ** Math.min(record.attempts, 7), HOUR);
+
+  async function findEvent(record: ClipRecord): Promise<RingHistoryEvent | undefined> {
+    const events = await connections.withAuth(record.accountId, (auth) =>
+      client.listEvents(auth, record.deviceId, record.kind),
+    );
+    return record.eventId
+      ? events.find((event) => event.id === record.eventId)
+      : events.find((event) => event.start <= record.eventTime && record.eventTime <= event.end);
+  }
+
+  /** Several webhooks can point at one recording. */
+  async function isDuplicate(record: ClipRecord, eventId: string): Promise<boolean> {
+    const others = await stores.clips.listByAccount(record.accountId);
+    return others.some(
+      (other) =>
+        other.id !== record.id &&
+        other.eventId === eventId &&
+        other.deviceId === record.deviceId &&
+        other.componentId === record.componentId,
+    );
+  }
+
+  /** Downloads and saves one event, 15 minutes at a time. */
+  async function copy(record: ClipRecord, event: RingHistoryEvent) {
+    const user = await stores.connections
+      .get(record.accountId)
+      .then((connection) => connection && stores.users.findById(connection.userId));
+    const fileIds: string[] = [];
+    let partial = false;
+
+    for (let start = event.start, part = 1; start < event.end; start += MAX_CHUNK_MS, part++) {
+      const duration = Math.min(event.end - start, MAX_CHUNK_MS);
+      const clip = await connections.withAuth(record.accountId, (auth) =>
+        client.downloadClip(auth, record.deviceId, {
+          start,
+          duration,
+          componentId: record.componentId,
+        }),
+      );
+      // Never count something we cannot read as a backup.
+      if (clip.data.length < 8 || clip.data.toString('latin1', 4, 8) !== 'ftyp') {
+        return undefined;
+      }
+      partial ||= clip.partial;
+      const file: ClipFile = {
+        ...clipPath(record, user?.timeZone, part),
+        // A revised recording gets a new key, so it is uploaded again.
+        key: [
+          event.id,
+          record.componentId ?? '',
+          start,
+          duration,
+          event.prerollOffset ?? 'none',
+        ].join('|'),
+        data: clip.data,
+      };
+      fileIds.push(await destination.save(record.accountId, file));
+    }
+    return { fileIds, partial };
+  }
+
+  async function save(record: ClipRecord, device: RingDevice): Promise<Outcome> {
+    const event = await findEvent(record);
+    if (!event) {
+      const age = now() - record.createdAt;
+      if (age > FIND_LIMIT[record.kind]) return giveUp(record, 'no_recording');
+      return wait(record, age < 2 * MINUTE ? 10 * SECOND : 30 * SECOND);
+    }
+    if (await isDuplicate(record, event.id)) {
+      await stores.clips.delete(record.id);
+      return {};
+    }
+    record.eventId = event.id;
+    record.deviceName = device.name;
+
+    const complete = event.end <= now() && event.prerollOffset !== null;
+    if (!complete && now() < event.end + PREROLL_LIMIT) return wait(record, 10 * SECOND);
+
+    // The customer can switch encryption on at any time.
+    const encrypted = await connections.withAuth(record.accountId, (auth) =>
+      client.isVideoEncrypted(auth, record.deviceId),
+    );
+    if (encrypted) return giveUp(record, 'encrypted');
+
+    record.firstDownloadAt ??= now();
+    const copied = await copy(record, event);
+    if (!copied) return giveUp(record, 'unreadable');
+
+    const { start, end, prerollOffset } = event;
+    record.status = 'saved';
+    record.reason = undefined;
+    record.attempts = 0; // the second look gets its own retries
+    record.partial = copied.partial;
+    record.saved = { start, end, prerollOffset, fileIds: copied.fileIds };
+    return wait(record, Math.max(end + RECHECK_AFTER - now(), 0));
+  }
+
+  /** One look, a few minutes later: replace the copy if Ring changed the recording. */
+  async function recheck(record: ClipRecord): Promise<void> {
+    const saved = record.saved!;
+    const event = await findEvent(record);
+    if (
+      !event ||
+      (event.start === saved.start &&
+        event.end === saved.end &&
+        event.prerollOffset === saved.prerollOffset)
+    ) {
+      return;
+    }
+    const copied = await copy(record, event);
+    if (!copied) return; // keep the copy we have
+
+    const { start, end, prerollOffset } = event;
+    record.saved = { start, end, prerollOffset, fileIds: copied.fileIds };
+    record.partial = copied.partial;
+    // Only now is it safe to remove what was replaced.
+    for (const fileId of saved.fileIds) {
+      if (!copied.fileIds.includes(fileId)) await destination.remove(record.accountId, fileId);
+    }
+  }
+
+  async function attempt(record: ClipRecord, devices: () => Promise<RingDevice[]>) {
+    // These two need no call to Ring.
+    if (!(await destination.ready(record.accountId))) {
+      return retryForADay(record, MINUTE, 'no_destination');
+    }
+    const device = (await devices()).find((item) => item.id === record.deviceId);
+    if (!device) return giveUp(record, 'not_authorized');
+    const ref = { deviceId: device.id, locationId: device.locationId };
+    if (!(await billing.isEntitled(record.accountId, ref))) {
+      // A missed renewal webhook must not leave a paid camera unsaved.
+      await billing.reconcile(record.accountId);
+      if (!(await billing.isEntitled(record.accountId, ref))) {
+        return giveUp(record, 'not_subscribed');
+      }
+    }
+    return save(record, device);
+  }
+
+  function onError(record: ClipRecord, error: unknown): Outcome {
+    if (error instanceof NeedsRelinkError) return retryForADay(record, HOUR, 'relink_needed');
+    if (error instanceof NoDestinationError) {
+      return retryForADay(record, MINUTE, 'no_destination');
+    }
+    if (error instanceof DriveError && error.storageFull) {
+      return retryForADay(record, HOUR, 'storage_full');
+    }
+    if (error instanceof RingApiError && error.operation === 'media download') {
+      if (error.httpStatus === 416 || error.httpStatus === 425) {
+        const deadline =
+          Math.max(record.firstDownloadAt ?? now(), record.saved?.end ?? 0) + NOT_READY_LIMIT;
+        if (now() > deadline) return giveUp(record, 'no_recording');
+        const delay = NOT_READY_DELAYS[Math.min(record.attempts, NOT_READY_DELAYS.length - 1)]!;
+        return wait(record, delay + Math.floor(Math.random() * SECOND));
+      }
+      if (error.httpStatus === 403) return giveUp(record, 'not_authorized');
+      if (error.httpStatus === 422) return giveUp(record, 'unreadable');
+      if (error.httpStatus === 400 || error.httpStatus === 404) return giveUp(record, 'failed');
+    }
+    logger.error('backup attempt failed', {
+      accountId: record.accountId,
+      attempts: record.attempts,
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+    return retryForADay(record, backoff(record), 'failed');
+  }
+
+  async function handle(record: ClipRecord, devices: () => Promise<RingDevice[]>) {
+    if (!(await stores.connections.get(record.accountId))) {
+      await stores.clips.delete(record.id);
+      return;
+    }
+
+    if (record.status === 'saved') {
+      try {
+        await recheck(record);
+      } catch (error) {
+        // The first copy stays. Try the second look a few more times.
+        record.attempts += 1;
+        logger.error('backup recheck failed', {
+          accountId: record.accountId,
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+        if (record.attempts < 5) {
+          record.nextAttemptAt = now() + backoff(record);
+          await persist(record);
+          return;
+        }
+      }
+      record.nextAttemptAt = undefined;
+      await persist(record);
+      return;
+    }
+
+    let outcome: Outcome;
+    try {
+      outcome = await attempt(record, devices);
+      // isDuplicate removed it: do not write it back.
+      if (!(await stores.clips.get(record.id))) return;
+    } catch (error) {
+      outcome = onError(record, error);
+      record.attempts += 1; // counts failures only, so backoff starts small
+    }
+    record.nextAttemptAt = outcome.again === undefined ? undefined : now() + outcome.again;
+    await persist(record);
+  }
+
+  async function pass(): Promise<void> {
+    const deviceLists = new Map<string, Promise<RingDevice[]>>();
+    for (const record of await stores.clips.listDue(now())) {
+      // One device list per account per pass.
+      const devices = () => {
+        let list = deviceLists.get(record.accountId);
+        if (!list) {
+          list = connections.withAuth(record.accountId, (auth) => client.listDevices(auth));
+          list.catch(() => deviceLists.delete(record.accountId));
+          deviceLists.set(record.accountId, list);
+        }
+        return list;
+      };
+      await handle(record, devices);
+    }
+  }
+
+  return {
+    /** Records a webhook. Delivering the same one twice adds nothing. */
+    async accept(event: RingEvent): Promise<void> {
+      // A glass break sensor has no camera.
+      if (event.subType === 'glass_break' || !event.source) return;
+      const kind = event.type === 'button_press' ? 'ding' : 'motion';
+      const components = event.componentIds?.length ? event.componentIds : [undefined];
+      for (const componentId of components) {
+        const id = recordId(event.accountId, event.requestId, componentId ?? '');
+        if (await stores.clips.get(id)) continue;
+        await persist({
+          id,
+          accountId: event.accountId,
+          deviceId: event.source,
+          componentId,
+          kind,
+          subType: event.subType,
+          eventTime: event.timestamp ?? now(),
+          createdAt: now(),
+          status: 'waiting',
+          nextAttemptAt: now(),
+          attempts: 0,
+        });
+      }
+    },
+
+    /** Does everything that is due. Calls made while one is running share it. */
+    runDue(): Promise<void> {
+      running ??= pass().finally(() => (running = undefined));
+      return running;
+    },
+
+    async removeAccount(accountId: string): Promise<void> {
+      await stores.clips.deleteByAccount(accountId);
+    },
+  };
+}
+
+export type Backup = ReturnType<typeof createBackup>;
