@@ -1,19 +1,7 @@
 import request from 'supertest';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EmailMessage, EmailTransport } from '../src/email/ses.js';
 import { link, ORIGIN, setup } from './helpers/setup.js';
-
-// Linking reads the real clock, and clips from before the link are not kept: without
-// this, the fixed times below fail as soon as they are in the past.
-const NOW = Date.parse('2026-12-25T15:00:00Z');
-
-beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(NOW);
-});
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 function createMemoryMail(): { sent: EmailMessage[]; transport: EmailTransport } {
   const sent: EmailMessage[] = [];
@@ -29,9 +17,15 @@ function createMemoryMail(): { sent: EmailMessage[]; transport: EmailTransport }
 }
 
 describe('calm email alert engine, preferences, and one-click unsubscribe', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('sends immediate saving-stopped alerts once when Drive disconnects or fills up', async () => {
-    let clock = NOW;
+    let clock = Date.parse('2026-12-25T15:00:00Z');
     const mail = createMemoryMail();
+    // Ring's link time comes from Date, and clips from before the link are not kept.
+    vi.useFakeTimers({ toFake: ['Date'], now: clock });
     const ctx = setup({ emailTransport: mail.transport, now: () => clock });
     await link(ctx, { accountId: 'acct-save', email: 'save@example.com' });
 
@@ -129,7 +123,7 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect(email!.html).not.toContain('display:inline-block;background:#1B6B4F');
 
     // Linked again, and that link ends too: a new email.
-    vi.setSystemTime(NOW + 1000);
+    await new Promise((resolve) => setTimeout(resolve, 5));
     await link(ctx, account, 'code-2');
     expect((await ctx.stores.connections.get(account.accountId))?.status).toBe('active');
     const again = (await ctx.stores.connections.get(account.accountId))!;
