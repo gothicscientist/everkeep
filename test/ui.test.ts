@@ -46,7 +46,8 @@ async function connectDrive(context: Awaited<ReturnType<typeof linked>>) {
     .get('/api/drive/callback')
     .set('Cookie', context.cookie)
     .query({ state, code: 'google-code' })
-    .expect(303);
+    .expect(303)
+    .expect('Location', '/clips');
 }
 
 describe('Pine v4 Aurora static assets and strict CSP', () => {
@@ -120,7 +121,8 @@ describe('Pine v4 Aurora live state, billing wording and Drive-only compliance',
       .get('/clips')
       .set('Cookie', context.cookie)
       .expect(200);
-    expect(pausedClips.text).toContain('Saving is paused');
+    expect(pausedClips.text).toContain('Not saving yet');
+    expect(pausedClips.text).toMatch(/<a class="btn gold" href="\/ring\/linked"><span>Connect Google Drive/);
     expect(pausedClips.text).not.toContain('class="vault m-live is-live"');
     expect(pausedClips.text).not.toContain('data-coverage-nudge');
 
@@ -387,6 +389,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     );
     const hero = () => document.querySelector('[data-live-poll]')!;
     return {
+      window,
       document,
       answers,
       reload,
@@ -404,7 +407,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
       async matchesReload() {
         const now = new Window({ url: `${ORIGIN}/clips` });
         now.document.write(await read(context, '/clips'));
-        for (const part of ['[data-live-poll]', '[data-live-offer]', '[data-live-list]']) {
+        for (const part of ['[data-live-poll]', '[data-live-notice]', '[data-live-offer]', '[data-live-list]']) {
           expect(document.querySelector(part)!.outerHTML).toBe(
             now.document.querySelector(part)!.outerHTML,
           );
@@ -443,6 +446,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
   it('shows a copy that starts and ends, and keeps what is typed in the search', async () => {
     const context = await linked(false);
     await connectDrive(context);
+    await addClip(context, 's1', 'saved');
     const tab = await openClips(context);
     const from = tab.document.querySelector('input[name="from"]') as unknown as { value: string };
     from.value = '2026-12-24';
@@ -499,6 +503,113 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(lit()).toEqual([]);
   });
 
+  it('celebrates the first save once, only when the open page sees it happen', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    const tab = await openClips(context);
+    const hero = () => tab.document.querySelector('[data-live-poll]')!;
+    const said = () => tab.document.querySelector('[data-live-said]')!.textContent;
+    expect(hero().textContent).toContain('Ready for your first clip');
+    expect(said()).toBe('');
+
+    await addClip(context, 'w1', 'waiting');
+    await tab.check();
+    expect(hero().textContent).toContain('Your first clip is on its way');
+    expect(hero().matches('.go')).toBe(false);
+
+    const clip = (await context.stores.clips.get('w1'))!;
+    await context.stores.clips.update({ ...clip, status: 'saved' });
+    await tab.check();
+    expect(hero().textContent).toContain('Your first clip is saved');
+    expect(hero().matches('.m-first.go')).toBe(true);
+    expect(said()).toBe('Your first clip is saved');
+
+    // Opened later, the page says the same and does not play it again.
+    const later = await openClips(context);
+    await later.check();
+    expect(later.document.querySelector('.m-first')).not.toBeNull();
+    expect(later.document.querySelector('.go')).toBeNull();
+
+    // The second save is an everyday one.
+    await addClip(context, 's2', 'saved');
+    await tab.check();
+    expect(tab.document.querySelector('.m-first')).toBeNull();
+    expect(hero().textContent).toContain('clips kept.');
+  });
+
+  it('stops saying that saving works when Ring signs Everkeep out', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    await addClip(context, 'w1', 'waiting');
+    const tab = await openClips(context);
+    expect(tab.glows()).toBe(true);
+    const connection = (await context.stores.connections.get(alice.accountId))!;
+    await context.stores.connections.replace(
+      { ...connection, status: 'needs_relink', version: connection.version + 1 },
+      connection.version,
+    );
+    await tab.check();
+    expect(tab.glows()).toBe(false);
+    expect(tab.state()).toBe('idle');
+    expect(tab.words()).toContain('Ring is signed out');
+    expect(tab.words()).not.toContain('Copying new clip');
+    for (const path of ['/settings', '/ring/linked']) {
+      expect(await read(context, path), path).toContain('Ring is signed out');
+    }
+  });
+
+  it('tells about an offline camera above the clips, only if it is paid for', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    const tab = await openClips(context);
+    const notice = () => tab.document.querySelector('[data-live-notice]')!;
+    expect(notice().hasAttribute('hidden')).toBe(true);
+    const offline = (deviceId: string, at: number) =>
+      context.stores.cameras.observe({ accountId: alice.accountId, deviceId, at, state: 'offline', source: 'event' });
+
+    vi.setSystemTime(NOW + DAY);
+    await offline('d2', NOW + 1000); // not in the plan
+    await tab.check();
+    expect(notice().textContent).toBe('');
+
+    await offline('d1', NOW + 1000);
+    await tab.check();
+    expect(notice().hasAttribute('hidden')).toBe(false);
+    expect(notice().textContent).toContain('Front Door is offline since 3:00 PM, Dec 25, 2026');
+    expect(notice().textContent).not.toContain('Garage');
+    expect(tab.glows()).toBe(false); // it was the only camera that is saved
+    expect(tab.words()).toContain('Cameras are offline');
+    await tab.matchesReload();
+  });
+
+  it('puts Google Drive first until it is connected, then lands on Clips', async () => {
+    const context = await linked(false);
+    const before = await read(context, '/ring/linked');
+    expect(before).toContain('<h1>One step left</h1>');
+    expect(before.indexOf('Connect Google Drive')).toBeLessThan(before.indexOf('cameras covered'));
+    expect(before).toContain('<select name="timeZone" data-guess-zone>');
+    await connectDrive(context);
+    const after = await read(context, '/ring/linked');
+    expect(after).toContain('<h1>Your cameras</h1>');
+    expect(after).not.toContain('panel todo');
+    // The customer's own choice is never replaced by a guess.
+    await signDriveOut(context);
+    const again = await read(context, '/ring/linked');
+    expect(again).toContain('Reconnect Google Drive');
+    expect(again).not.toContain('data-guess-zone');
+  });
+
+  it('keeps the plain tile when Ring does not give the picture', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    await addClip(context, 's1', 'saved');
+    const tab = await openClips(context);
+    const thumb = tab.document.querySelector('.thumb')!;
+    thumb.querySelector('img')!.dispatchEvent(new tab.window.Event('error'));
+    expect(thumb.querySelector('img')).toBeNull();
+    expect(thumb.querySelector('.tick')).not.toBeNull();
+  });
+
   it('says that Google Drive is full when only the reason for waiting changes', async () => {
     const context = await linked(false);
     await connectDrive(context);
@@ -512,7 +623,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     await tab.check();
     expect(tab.list()).toContain('Waiting: Google Drive is full');
     expect(tab.list()).not.toContain('Copying');
-    expect(tab.words()).toContain('Google Drive is full · Free up space today');
+    expect(tab.words()).toContain('Google Drive is full');
     expect(tab.words()).not.toContain('Copying new clip');
     expect(tab.glows()).toBe(false);
     expect(await read(context, '/settings')).toContain('Full · Free up space today');
