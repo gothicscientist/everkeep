@@ -80,7 +80,9 @@ describe('restore drill', () => {
 
     server.stores.close();
     const elsewhere = join(root, 'new-machine', 'everkeep.db');
-    expect(await restoreDatabase({ file, databasePath: elsewhere, key: server.key })).toBeUndefined();
+    expect(
+      await restoreDatabase({ file, databasePath: elsewhere, key: server.key, folder }),
+    ).toEqual({ records: 0, repeated: 0 });
 
     const after = setup({
       stores: opened(elsewhere),
@@ -110,7 +112,7 @@ describe('restore drill', () => {
       writeFileSync(bad, bytes);
       await expect(verifyBackup(bad, withKey)).rejects.toThrow(message);
       await expect(
-        restoreDatabase({ file: bad, databasePath, key: withKey, replace: true }),
+        restoreDatabase({ file: bad, databasePath, key: withKey, folder, replace: true }),
       ).rejects.toThrow(message);
     };
     for (const at of [30, 1000, whole.length - 1]) {
@@ -135,13 +137,13 @@ describe('restore drill', () => {
     await link(server, bob, 'code-2');
 
     const restore = (replace: boolean) =>
-      restoreDatabase({ file, databasePath, key, replace, now: () => Date.parse('2026-12-25T20:00:00Z') });
+      restoreDatabase({ file, databasePath, key, folder, replace, now: () => Date.parse('2026-12-25T20:00:00Z') });
     await expect(restore(false)).rejects.toThrow('--replace');
     await expect(restore(true)).rejects.toThrow('Stop the server first');
     expect(await server.stores.connections.list()).toHaveLength(2);
 
     server.stores.close();
-    const old = await restore(true);
+    const { old } = await restore(true);
     expect(old).toBe(`${databasePath}.replaced-20261225T200000Z`);
     expect(await opened().connections.list()).toMatchObject([{ accountId: alice.accountId }]);
     expect(await opened(old).connections.list()).toHaveLength(2);
@@ -155,7 +157,7 @@ describe('restore drill', () => {
     writeFileSync(databasePath, 'not a database at all, after a bad disk');
     writeFileSync(`${databasePath}-wal`, 'leftover');
 
-    await restoreDatabase({ file, databasePath, key: server.key, replace: true });
+    await restoreDatabase({ file, databasePath, key: server.key, folder, replace: true });
     expect(await opened().connections.list()).toHaveLength(1);
   });
 });

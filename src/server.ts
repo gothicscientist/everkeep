@@ -14,10 +14,11 @@ import {
   loadRingConfig,
   loadTokenKeyConfig,
 } from './config.js';
-import { createTokenCipher } from './crypto.js';
+import { createDeletionMark, createTokenCipher } from './crypto.js';
 import { createStop } from './lifecycle.js';
 import { createLogger, secretSettings } from './log.js';
 import { createDatabaseBackup } from './ops/databaseBackup.js';
+import { createDeletionRecords } from './ops/deletionRecords.js';
 import { publicPagesRouter } from './routes/publicPages.js';
 import { openSqliteStores } from './store/sqlite.js';
 
@@ -56,7 +57,10 @@ async function start() {
   const databasePath = loadDatabasePath(env);
   const backups = databasePath === ':memory:' ? undefined : loadDatabaseBackupConfig(env, databasePath);
   const tokenKey = await openTokenKey(loadTokenKeyConfig(env));
-  const database = openSqliteStores(databasePath);
+  const database = openSqliteStores(databasePath, {
+    // Without backups there is nothing that could bring a customer back.
+    ...(backups && { deletionMark: createDeletionMark(tokenKey) }),
+  });
   database.checkKey(createTokenCipher(tokenKey));
 
   let stopping = false;
@@ -81,13 +85,16 @@ async function start() {
       }
     },
   });
+  const upload = backups?.s3 && createS3Upload(backups.s3);
+  const deletionRecords =
+    backups && createDeletionRecords({ stores: database, folder: backups.folder, upload, logger });
   const databaseBackup =
     backups &&
     createDatabaseBackup({
       databasePath,
       folder: backups.folder,
       key: tokenKey,
-      upload: backups.s3 && createS3Upload(backups.s3),
+      upload,
       logger,
     });
 
@@ -105,6 +112,15 @@ async function start() {
       });
     }
   };
+  const storeDeletions = async () => {
+    try {
+      await deletionRecords?.run();
+    } catch (error) {
+      logger.error('deletion record not stored', {
+        reason: error instanceof Error ? error.message : 'unknown',
+      });
+    }
+  };
   const work = async () => {
     await services.queue.resume();
     await services.backup.runDue();
@@ -115,6 +131,7 @@ async function start() {
   const timers = [
     every(6 * 60 * 60_000, maintain, 'scheduled work failed'),
     every(60 * 60_000, backUpDatabase, 'database backup failed'),
+    every(15_000, storeDeletions, 'deletion record not stored'),
     every(5 * 60_000, services.alerts.runDue, 'alert pass failed'),
     every(5_000, work, 'backup pass failed'),
   ];
@@ -132,6 +149,7 @@ async function start() {
         services.queue.idle(),
         services.connections.idle(),
         databaseBackup?.idle(),
+        deletionRecords?.idle().then(storeDeletions),
       ]),
     close: database.close,
   };

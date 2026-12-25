@@ -61,7 +61,7 @@ If the new version already changed the database's structure, the older one refus
 
 ## Restore
 
-Tested on every change (`test/databaseBackup.test.ts` and `deploy/test/release.test.sh`). Practise it once on staging before launch.
+Tested on every change (`test/databaseBackup.test.ts`, `test/repeatDeletions.test.ts` and `deploy/test/release.test.sh`). Practise it once on staging before launch.
 
 ```bash
 cd /opt/everkeep/deploy
@@ -76,19 +76,21 @@ The replaced database stays beside the new one and is deleted after 13 days.
 
 **What a restore undoes.** Anything since that backup, at most about 7 hours if you take the newest:
 - Customers whose Ring sign-in was renewed since then have to link again.
-- **Customers who deleted their account since then are back.** Count the `ring account removed` lines in the logs after the backup's time. The log leaves out whose account it was, on purpose, and nothing repeats those deletions automatically yet. If there are any, choose the newest backup and settle this before the server goes live.
+
+**Deleted customers stay deleted.** Each deletion leaves a small `deletion-…json` file beside the backups and in the bucket. It holds the time and a coded mark, not whose account it was. The restore reads these files, erases those accounts again and says how many: `Deletion records found: 3. Accounts erased again: 1.` It refuses if one of the files is damaged.
 
 ### The server itself is lost
 
 1. [Stack](https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks), `everkeep`, **Update**, same template. Set `Image` to the newest Ubuntu 24.04 `arm64` image for us-east-1 from [Ubuntu's list](https://cloud-images.ubuntu.com/locator/ec2/), and override the stack policy for this update with `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"Update:*","Resource":"*"}]}`. The new server takes over the same IP address. The old one is kept until you delete it.
 2. Repeat steps 4 and 7 of the first setup with the new `Terminal` link.
-3. Fetch the newest backup, then restore it as above:
+3. Fetch the newest backup **and all deletion records**, then restore as above. Without the records, customers who deleted their account since that backup would be back.
 
 ```bash
 sudo aws s3 ls s3://<BackupBucket>/
 sudo install -d -m 700 -o 1000 -g 1000 /srv/everkeep/backups
 sudo aws s3 cp s3://<BackupBucket>/<file> /srv/everkeep/backups/
-sudo chown 1000:1000 /srv/everkeep/backups/<file>
+sudo aws s3 cp s3://<BackupBucket>/ /srv/everkeep/backups/ --recursive --exclude "*" --include "deletion-*"
+sudo chown -R 1000:1000 /srv/everkeep/backups
 ```
 
 ## When an alarm arrives
@@ -96,8 +98,8 @@ sudo chown 1000:1000 /srv/everkeep/backups/<file>
 | Alarm | Look at |
 |---|---|
 | **Down** | `https://<host>/readyz`. No answer: `sudo docker compose ps`, then the logs. `database`: the disk (`df -h`). `not_configured`: the Ring keys are missing. |
-| **NoBackup** | The logs for `database backup failed`: its `reason` names the step. |
+| **NoBackup** | The logs for `database backup failed`: its `reason` names the step. `deletion record not stored` usually has the same cause, and is tried again every 15 seconds. |
 
 ## Deleted data and the 14 days
 
-The privacy page promises that deleted customers are gone from backups within 14 days. Copies on the server are deleted after 13 days, the bucket's after 12 plus up to a day. **Do not add** disk snapshots, AWS Backup or bucket versions: they would keep the database for longer.
+The privacy page promises that deleted customers are gone from backups within 14 days. Copies on the server are deleted after 13 days, the bucket's after 12 plus up to a day. The deletion records go at the same time. **Do not add** disk snapshots, AWS Backup or bucket versions: they would keep the database for longer.

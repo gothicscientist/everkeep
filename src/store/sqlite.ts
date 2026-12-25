@@ -151,6 +151,12 @@ const MIGRATIONS = [
     PRIMARY KEY (account_id, kind, dedupe_key));
   CREATE INDEX alert_deliveries_kind ON alert_deliveries (account_id, kind, sent_at DESC);
   `,
+  // Deletions whose record has not left for the backups yet. A row goes once it has.
+  `
+  CREATE TABLE unsent_deletions (
+    mark TEXT NOT NULL, at INTEGER NOT NULL, source TEXT NOT NULL, removed_at INTEGER,
+    PRIMARY KEY (mark, at));
+  `,
 ];
 
 /** Condition for writes that must not outlive the Ring account. Takes its id. */
@@ -199,7 +205,54 @@ const SHOW_CLIPS = {
   not_saved: "status = 'not_saved'",
 };
 
+/** An account deletion, for repeating it after a restore. See ops/deletionRecords.ts. */
+export interface DeletionRecord {
+  /** From `createDeletionMark`: recognises the Ring account without naming it. */
+  mark: string;
+  /** Our clock. */
+  at: number;
+  source: 'customer' | 'ring';
+  /** Ring's clock, when Ring said when the customer removed Everkeep. */
+  removedAt?: number;
+}
+
+function unsentDeletions(db: DatabaseSync): DeletionRecord[] {
+  return db
+    .prepare('SELECT * FROM unsent_deletions ORDER BY at')
+    .all()
+    .map((row) => ({
+      mark: String(row.mark),
+      at: Number(row.at),
+      source: row.source === 'ring' ? 'ring' : 'customer',
+      ...(row.removed_at === null ? {} : { removedAt: Number(row.removed_at) }),
+    }));
+}
+
+/** From a database that no server uses, whatever its version. Throws if it has none. */
+export function readUnsentDeletions(path: string): DeletionRecord[] {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return unsentDeletions(db);
+  } finally {
+    db.close();
+  }
+}
+
+export interface SqliteOptions {
+  /** Makes the marks. Without it deletions are not recorded for a restore. */
+  deletionMark?: (accountId: string) => string;
+}
+
 export interface SqliteStores extends Stores {
+  unsentDeletions(): DeletionRecord[];
+  /** The record is safe elsewhere. */
+  deletionSent(record: DeletionRecord): void;
+  /**
+   * Erases again what a restored backup brought back. A link made after the deletion
+   * stays. `unsent` are the records that still have to be stored elsewhere. Returns
+   * how many accounts were erased. Safe to repeat.
+   */
+  repeatDeletions(records: DeletionRecord[], unsent?: DeletionRecord[]): number;
   /** Throws if the stored tokens were encrypted with a different key. */
   checkKey(cipher: TokenCipher): void;
   /** Clears the write log, so deleted data does not linger on disk. */
@@ -222,7 +275,10 @@ function migrate(db: DatabaseSync): void {
 }
 
 /** `path` is a file, or ":memory:" for tests and local development. */
-export function openSqliteStores(path: string): SqliteStores {
+export function openSqliteStores(
+  path: string,
+  { deletionMark }: SqliteOptions = {},
+): SqliteStores {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(path);
   if (path !== ':memory:') chmodSync(path, 0o600); // the -wal and -shm files copy this
@@ -317,6 +373,46 @@ export function openSqliteStores(path: string): SqliteStores {
 
   const recordDeletion = (at: number, source: 'customer' | 'ring') =>
     run('INSERT INTO deletions (deleted_at, source) VALUES (?, ?)', at, source);
+
+  const keepUnsent = ({ mark, at, source, removedAt }: DeletionRecord) =>
+    run(
+      'INSERT OR IGNORE INTO unsent_deletions (mark, at, source, removed_at) VALUES (?, ?, ?, ?)',
+      mark,
+      at,
+      source,
+      removedAt ?? null,
+    );
+
+  /** In the transaction that erases, so a crash cannot lose it. */
+  const recordForRestore = (accountId: string, deletion: Omit<DeletionRecord, 'mark'>) => {
+    if (deletionMark) keepUnsent({ mark: deletionMark(accountId), ...deletion });
+  };
+
+  /** Every Ring account that any row belongs to. */
+  const knownAccounts = () =>
+    db
+      .prepare(
+        [
+          ...accountTables.map((table) => `SELECT account_id FROM ${table}`),
+          "SELECT json_extract(job, '$.accountId') FROM inbox WHERE job IS NOT NULL",
+        ].join(' UNION '),
+      )
+      .all()
+      .flatMap((row) => (row.account_id === null ? [] : [String(row.account_id)]));
+
+  /** Only inside a transaction. True if it was still there. */
+  function repeatDeletion(accountId: string, { at, source, removedAt }: DeletionRecord): boolean {
+    const link = one<RingConnection>('SELECT data FROM connections WHERE account_id = ?', accountId);
+    if (link && link.linkedAt > at) return false; // a new link: the backup knows the deletion
+    const recorded =
+      db.prepare('SELECT 1 FROM deletions WHERE deleted_at = ? AND source = ?').get(at, source) !==
+      undefined;
+    // Ring's message came after a new link, which stayed. What is there now is that link's.
+    if (recorded && link && removedAt !== undefined && link.confirmedAt > removedAt) return false;
+    const { rows } = eraseAccount(accountId, removedAt ?? Number.MAX_SAFE_INTEGER);
+    if (rows > 0 && !recorded) recordDeletion(at, source);
+    return rows > 0;
+  }
 
   const retireInboxBefore = (
     accountId: string,
@@ -465,7 +561,14 @@ export function openSqliteStores(path: string): SqliteStores {
     async erase(accountId, at, removedAt = Number.MAX_SAFE_INTEGER) {
       const { drive } = atomically(() => {
         const erased = eraseAccount(accountId, removedAt);
-        if (erased.rows > 0) recordDeletion(at, 'ring');
+        if (erased.rows > 0) {
+          recordDeletion(at, 'ring');
+          recordForRestore(accountId, {
+            at,
+            source: 'ring',
+            ...(removedAt < Number.MAX_SAFE_INTEGER && { removedAt }),
+          });
+        }
         return erased;
       });
       tellWatches(accountId, removedAt);
@@ -482,6 +585,7 @@ export function openSqliteStores(path: string): SqliteStores {
           userId,
         ).map(({ accountId }) => {
           const { drive } = eraseAccount(accountId, everything);
+          recordForRestore(accountId, { at, source: 'customer' });
           return [accountId, { drive }] as const;
         });
         deleteUnlinkedUser(userId);
@@ -1388,6 +1492,29 @@ export function openSqliteStores(path: string): SqliteStores {
     },
 
     checkpoint,
+
+    unsentDeletions: () => unsentDeletions(db),
+
+    deletionSent({ mark, at }) {
+      run('DELETE FROM unsent_deletions WHERE mark = ? AND at = ?', mark, at);
+    },
+
+    repeatDeletions(records, unsent = []) {
+      if (!deletionMark) throw new Error('Deletions cannot be repeated without the key');
+      const byMark = new Map<string, DeletionRecord[]>();
+      for (const record of records.toSorted((a, b) => a.at - b.at)) {
+        byMark.set(record.mark, [...(byMark.get(record.mark) ?? []), record]);
+      }
+      const repeated = atomically(() => {
+        unsent.forEach(keepUnsent);
+        return knownAccounts().filter((accountId) => {
+          const deletions = byMark.get(deletionMark(accountId)) ?? [];
+          return deletions.map((record) => repeatDeletion(accountId, record)).includes(true);
+        }).length;
+      });
+      checkpoint();
+      return repeated;
+    },
 
     ping() {
       db.prepare('SELECT 1 FROM meta LIMIT 1').get();

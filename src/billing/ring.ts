@@ -6,6 +6,9 @@ import type { RingClient } from '../ring/client.js';
 import type { RingConnections } from '../ring/connections.js';
 import type { BillingRecord, BillingStore } from '../store/types.js';
 
+/** Long enough to outlive the regular check, which renews it. */
+const TEST_PLAN_MS = 30 * 24 * 60 * 60_000;
+
 export interface DeviceRef {
   deviceId: string;
   locationId?: string;
@@ -29,7 +32,7 @@ export interface RingBillingOptions {
   connections: RingConnections;
   /**
    * Staging only. Ring lists no subscriptions for staging users, so these named
-   * test accounts are let through without paying.
+   * test accounts are let through without paying, and get a made-up plan of 30 days.
    */
   testAccountIds?: string[];
   now?: () => number;
@@ -50,6 +53,15 @@ export function createRingBilling(options: RingBillingOptions): Billing {
         .map(({ deviceIds, locationIds, expiresAt }) => ({ deviceIds, locationIds, expiresAt })),
       updatedAt: now(),
     };
+    if (testAccountIds.includes(accountId)) {
+      // In the record too, so pages and emails say what saving does.
+      const devices = await connections.withAuth(accountId, (auth) => client.listDevices(auth));
+      record.coverage.push({
+        deviceIds: devices.map(({ id }) => id),
+        locationIds: [],
+        expiresAt: now() + TEST_PLAN_MS,
+      });
+    }
     await store.put(record);
     return record;
   }
