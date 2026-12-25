@@ -91,6 +91,69 @@ describe('first-visit tour', () => {
     expect(await help.answers()).toEqual([]);
   });
 
+  it('waits while the page says that clips are not saved, and opens on the next good visit', async () => {
+    const context = setup();
+    const cookie = cookieOf(await link(context, alice));
+    const { accountId } = alice;
+    const { stores, fake } = context;
+    const camera = { id: 'd1', name: 'Garage' };
+    const plan = (days: number) =>
+      fake.setSubscriptions(accountId, [{ devices: ['d1'], expiresAt: Date.now() + days * 86_400_000 }]);
+    const drive = (status: 'active' | 'needs_reconnect') =>
+      stores.drive.put({ accountId, sealedTokens: 'sealed', status, connectedAt: Date.now() });
+    const ring = async (status: 'active' | 'needs_relink') => {
+      const connection = (await stores.connections.get(accountId))!;
+      await stores.connections.replace(
+        { ...connection, status, version: connection.version + 1 },
+        connection.version,
+      );
+    };
+    const eventTime = Date.now();
+    const troubles: [words: string, start: () => unknown, end: () => unknown][] = [
+      ['Ring is signed out', () => ring('needs_relink'), () => ring('active')],
+      ['Google Drive stopped accepting saves', () => drive('needs_reconnect'), () => drive('active')],
+      [
+        'Full. Free up space',
+        () =>
+          stores.clips.add({
+            id: 'full', accountId, deviceId: 'd1', kind: 'motion', eventTime, createdAt: eventTime,
+            status: 'waiting', reason: 'storage_full', attempts: 1,
+          }),
+        () => stores.clips.delete('full'),
+      ],
+      ['Your plan ended', () => plan(-1), () => plan(30)],
+      ['Ring is not answering', () => fake.failNext('GET /v1/devices', 400), () => undefined],
+      [
+        'encrypt',
+        () => fake.setDevices(accountId, [{ ...camera, encrypted: true }]),
+        () => fake.setDevices(accountId, [camera]),
+      ],
+    ];
+    fake.setDevices(accountId, [camera]);
+    plan(30);
+    await drive('active');
+    for (const [words, start, end] of troubles) {
+      await start();
+      const page = await open(context, cookie, '/ring/linked');
+      expect(page.document.body.textContent).toContain(words);
+      expect(page.document.querySelector('[data-tour]'), words).toBeNull();
+      expect(await page.answers()).toEqual([]);
+      await end();
+    }
+    expect((await stores.users.findByEmail(alice.email))!.tourSeen).toBe(false);
+    expect((await open(context, cookie, '/ring/linked')).isOpen()).toBe(true);
+  });
+
+  it('hands over to the first open setup step', async () => {
+    const context = setup();
+    const page = await open(context, cookieOf(await link(context, alice)), '/ring/linked');
+    while (page.next() === 'Next') page.click('[data-tour-next]');
+    expect(page.next()).toBe('Finish setup');
+    page.click('[data-tour-next]');
+    expect(page.isOpen()).toBe(false);
+    expect(page.document.activeElement!.textContent).toBe('Start your plan');
+  });
+
   it('is remembered only for a signed-in customer on our own page', async () => {
     const context = setup();
     const cookie = cookieOf(await link(context, alice));
@@ -112,7 +175,7 @@ describe('first-visit tour', () => {
       const { document } = await open(context, cookie, '/ring/linked');
       const words = document.querySelector('[data-tour]')!.textContent;
       expect(words.includes(' or PC')).toBe(companion);
-      expect(words).not.toContain('Ring');
+      expect(words).toContain('Ring cameras'); // Ring asks a tour to say how its devices are used
     }
   });
 });

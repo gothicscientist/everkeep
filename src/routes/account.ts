@@ -327,6 +327,8 @@ ${planSteps(ended !== undefined, '/ring/linked')}</div>`;
     let ready = connections.length > 0;
     let noCamera = false;
     let signedOut = false;
+    // The page says that something is wrong. The tour must not say "Saved" over that.
+    let trouble = connections.length === 0;
     let showedPlanPanel = false;
     let answer: PlanAnswer = 'active';
     let paidUntil: number | undefined;
@@ -345,6 +347,12 @@ ${planSteps(ended !== undefined, '/ring/linked')}</div>`;
       toConnect ||= drive.isNew && !deps.companionSection;
       // Then the title counts no steps: Google Drive alone would save nothing.
       noCamera ||= noSavableCamera;
+      trouble ||=
+        cameras.signedOut ||
+        cameras.plan === 'no_answer' ||
+        noSavableCamera ||
+        (needsPlan && cameras.until !== undefined) || // the plan ended
+        (drive.todo && !drive.isNew); // full, or signed out
       ready &&= cameras.planActive && !drive.todo && !noSavableCamera && !cameras.signedOut;
       if (cameras.plan !== 'active') answer = cameras.plan;
       paidUntil = cameras.until;
@@ -401,7 +409,7 @@ ${panels.join('')}
 <p>Everkeep saves motion and doorbell clips recorded after linking, without sound.</p>
 ${ready && !signedOut ? '<div class="act"><a class="btn" href="/clips"><span>Go to Clips</span></a></div>\n' : ''}<p class="sub">Signed in as ${escapeHtml(user.email)}. <a href="/account/delete">Delete my account</a></p>
 </div>
-${user.tourSeen ? '' : tour({ auto: true, pc: deps.companionSection !== undefined, end: left > 0 ? 'Finish setup' : 'Done' })}`,
+${user.tourSeen || trouble ? '' : tour({ auto: true, pc: deps.companionSection !== undefined, end: left > 0 ? 'Finish setup' : 'Done' })}`,
       { nav: 'settings' },
     );
   });

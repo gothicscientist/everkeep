@@ -6,7 +6,7 @@ const STEPS = [
     picture:
       '<span class="thumb"><svg class="ico" viewBox="0 0 24 24"><path d="M9 7l8 5-8 5z"/></svg><span class="tick">✓</span></span><div><strong>New clip</strong><div class="clip-state saved">Saved</div></div>',
     title: 'New clips save themselves.',
-    words: (pc: boolean) => `To your own Google Drive${pc ? ' or PC' : ''}, as plain MP4s.`,
+    words: (pc: boolean) => `From Ring cameras to your Google Drive${pc ? ' or PC' : ''}.`,
   },
   {
     picture:
@@ -16,7 +16,7 @@ const STEPS = [
   },
   {
     picture:
-      '<svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg><div><strong>Missing package</strong><div class="sub">Clips and PDF summary</div></div>',
+      '<svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg><div><strong>Missing package</strong><div class="sub">Clips and PDF</div></div>',
     title: 'Show what happened.',
     words: () => 'Keep the clips together in an incident.',
   },

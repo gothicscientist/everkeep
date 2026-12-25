@@ -110,6 +110,9 @@ const faults = () => evaluate(`(() => {
   const picture = step.querySelector('.tour-picture').getBoundingClientRect();
   const top = tour.querySelector('.tour-top').getBoundingClientRect();
   if (picture.top < top.top || picture.bottom > top.bottom || picture.left < box.left || picture.right > box.right) found.push('the picture leaves its place');
+  // The tree is part of the brand: the picture may touch its edge, not cover it. Hidden, it has no width.
+  const tree = tour.querySelector('.land svg:last-child g').getBoundingClientRect();
+  if (tree.width && picture.right > tree.left + tree.width * 0.2) found.push('the picture covers the tree');
   for (const button of tour.querySelectorAll('button')) {
     if (getComputedStyle(button).visibility === 'hidden') continue;
     const { width, height } = button.getBoundingClientRect();
@@ -124,7 +127,7 @@ try {
   await motion('reduce');
 
   // Every step at every size. Phone and desktop are photographed.
-  for (const [width, height, name] of [[390, 844, 'phone'], [1280, 800, 'desktop'], [320, 568], [844, 390], [640, 400]]) {
+  for (const [width, height, name] of [[390, 844, 'phone'], [1280, 800, 'desktop'], [375, 667], [360, 740], [320, 568], [844, 390], [640, 400]]) {
     where = `${width} by ${height}`;
     const house = await newCustomer();
     await resize(width, height);
@@ -142,6 +145,7 @@ try {
       await press('[data-tour-next]');
     }
     check(!(await isOpen()), 'the last button does not close the tour');
+    check((await evaluate(`document.activeElement.matches('.panel.todo h2')`)) === true, 'focus does not go to the first open setup step');
     await go(`${house.url}/ring/linked`);
     check(!(await isOpen()), 'the tour opened a second time');
     house.close();

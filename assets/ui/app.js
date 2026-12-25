@@ -300,7 +300,19 @@
       tour.showModal();
       go(0);
     };
-    next.addEventListener('click', () => (at === steps.length - 1 ? tour.close() : go(at + 1)));
+    next.addEventListener('click', () => {
+      if (at < steps.length - 1) {
+        go(at + 1);
+        return;
+      }
+      tour.close();
+      // "Finish setup": on to the first step that is still open.
+      const todo = document.querySelector('.panel.todo h2');
+      if (todo) {
+        todo.tabIndex = -1;
+        todo.focus();
+      }
+    });
     tour.querySelector('[data-tour-skip]').addEventListener('click', () => tour.close());
     for (const button of document.querySelectorAll('[data-tour-open]')) {
       button.hidden = false;
