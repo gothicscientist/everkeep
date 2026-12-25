@@ -3,6 +3,7 @@ import express, { type Request, type Response, Router } from 'express';
 import type { Camera } from '../backup/cameras.js';
 import type { TokenCipher } from '../crypto.js';
 import type { DriveDestination } from '../drive/destination.js';
+import { NoDestinationError } from '../backup/destination.js';
 import { GoogleAuthError, type GoogleOAuth } from '../drive/oauth.js';
 import { escapeHtml, page } from '../html.js';
 import type { Logger } from '../log.js';
@@ -151,7 +152,8 @@ ${timeZoneSelect(timeZone)}
       200,
       'Your cameras',
       `<p>Signed in as ${escapeHtml(user.email)}.</p>${sections.join('')}
-<p>Everkeep saves motion and doorbell clips recorded after linking, without sound.</p>`,
+<p>Everkeep saves motion and doorbell clips recorded after linking, without sound.</p>
+<p><a href="/account/delete">Delete my account</a></p>`,
     );
   });
 
@@ -208,11 +210,15 @@ ${timeZoneSelect(timeZone)}
       return;
     }
     try {
-      await deps.drive.destination.connect(connection.accountId, code);
+      const { destination } = deps.drive;
+      await deps.stores.watchErasures((watch) =>
+        destination.connect(connection.accountId, code, watch),
+      );
     } catch (error) {
-      if (!(error instanceof GoogleAuthError)) throw error;
+      const refused = error instanceof GoogleAuthError;
+      if (!refused && !(error instanceof NoDestinationError)) throw error;
       const reason =
-        error.code === 'scope_not_granted'
+        refused && error.code === 'scope_not_granted'
           ? 'Everkeep needs the Google Drive permission. Try again and leave it ticked.'
           : 'Google did not accept the request. Please try again.';
       send(res, 400, 'Google Drive was not connected', `<p>${reason}</p>${back}`);

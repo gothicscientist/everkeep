@@ -126,13 +126,18 @@ export function companionRouter(deps: CompanionDeps) {
     // Deleted first, so one approval can never produce two tokens.
     await stores.companions.deletePairing(pairing.secretHash);
     const token = randomBytes(32).toString('base64url');
-    await stores.companions.put({
+    const added = await stores.companions.add({
       id: randomUUID(),
       accountId: pairing.accountId,
       name: pairing.name,
       tokenHash: hash(token),
       pairedAt: now(),
     });
+    // The customer deleted their account just now.
+    if (!added) {
+      res.status(404).json({ error: 'pairing_expired' });
+      return;
+    }
     res.json({ token });
   });
 
@@ -249,7 +254,7 @@ ${timeZoneSelect(timeZone)}
   router.get('/api/companion/jobs', async (req, res) => {
     const companion = await computer(req, res);
     if (!companion) return;
-    await stores.companions.put({ ...companion, lastSeenAt: now() });
+    await stores.companions.setLastSeen(companion.id, now());
 
     const connection = await stores.connections.get(companion.accountId);
     const user = connection && (await stores.users.findById(connection.userId));
@@ -299,7 +304,7 @@ ${timeZoneSelect(timeZone)}
       (record.nextAttemptAt === undefined || record.reason === 'waiting_for_pc') &&
       !(await stores.companions.hasSavedCopy(record.id))
     ) {
-      await stores.clips.put({ ...record, status: 'not_saved', reason });
+      await stores.clips.update({ ...record, status: 'not_saved', reason });
     }
   }
 
@@ -420,7 +425,7 @@ ${timeZoneSelect(timeZone)}
       partial: done.partial,
       at: now(),
     });
-    await stores.clips.put({
+    await stores.clips.update({
       ...record,
       status: 'saved',
       reason: record.reason === 'waiting_for_pc' ? undefined : record.reason,

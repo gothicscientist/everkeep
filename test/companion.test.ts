@@ -5,7 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NotPairedError, pair, safeSegment, serverUrl, type State, syncOnce } from '../src/companion/sync.js';
+import {
+  NotPairedError,
+  pair,
+  safeSegment,
+  serverUrl,
+  type State,
+  syncOnce,
+} from '../src/companion/sync.js';
 import { fakeMp4 } from './helpers/fakeRing.js';
 import { link, ORIGIN, setup } from './helpers/setup.js';
 import { deliver, ringPayload } from './helpers/webhooks.js';
@@ -48,10 +55,14 @@ const content = (start = recording.start, end = recording.end) =>
 
 async function linked(options: { companion?: boolean } = {}) {
   const context = setup({ companion: options.companion ?? true });
+  vi.setSystemTime(NOW - 60 * SECOND); // linked before anything is recorded
   const response = await link(context, account);
+  vi.setSystemTime(NOW);
   const cookie = response.headers['set-cookie']![0]!.split(';')[0]!;
   context.fake.setDevices(account.accountId, [{ id: 'd1', name: 'Front Door' }]);
-  context.fake.setSubscriptions(account.accountId, [{ devices: ['d1'], expiresAt: NOW + 40 * DAY }]);
+  context.fake.setSubscriptions(account.accountId, [
+    { devices: ['d1'], expiresAt: NOW + 40 * DAY },
+  ]);
   context.fake.setEvents('d1', [recording]);
 
   const server = context.app.listen(0);

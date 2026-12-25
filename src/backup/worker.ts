@@ -60,9 +60,7 @@ export function createBackup(options: BackupOptions) {
   const recordId = (...parts: string[]) =>
     createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 32);
 
-  /** Never writes a record back for an account that was removed meanwhile. */
   async function persist(record: ClipRecord): Promise<void> {
-    if (!(await stores.connections.get(record.accountId))) return;
     // A PC or NAS can finish while we work: whatever Drive does, it is saved.
     if (await stores.companions.hasSavedCopy(record.id)) {
       record.status = 'saved';
@@ -70,7 +68,7 @@ export function createBackup(options: BackupOptions) {
         record.reason = undefined;
       }
     }
-    await stores.clips.put(record);
+    await stores.clips.update(record);
   }
 
   const wait = (record: ClipRecord, delay: number, reason?: NotSavedReason): Outcome => {
@@ -348,7 +346,7 @@ export function createBackup(options: BackupOptions) {
       for (const componentId of components) {
         const id = recordId(event.accountId, event.requestId, componentId ?? '');
         if (await stores.clips.get(id)) continue;
-        await persist({
+        await stores.clips.add({
           id,
           accountId: event.accountId,
           deviceId: event.source,
@@ -373,10 +371,6 @@ export function createBackup(options: BackupOptions) {
     /** Resolves when the pass in progress, if any, is over. */
     async idle(): Promise<void> {
       await running;
-    },
-
-    async removeAccount(accountId: string): Promise<void> {
-      await stores.clips.deleteByAccount(accountId);
     },
   };
 }

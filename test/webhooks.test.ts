@@ -3,11 +3,11 @@ import { link, setup } from './helpers/setup.js';
 import { deliver, ringPayload, sign } from './helpers/webhooks.js';
 
 const alice = { accountId: 'account-alice', email: 'alice@example.com' };
-const motion = {
+const motion = () => ({
   accountId: alice.accountId,
   type: 'motion_detected',
-  attributes: { source: 'device-1', sub_type: 'motion', timestamp: 1786715596787 },
-};
+  attributes: { source: 'device-1', sub_type: 'motion', timestamp: Date.now() },
+});
 
 describe('ring webhooks', () => {
   async function linked() {
@@ -19,7 +19,7 @@ describe('ring webhooks', () => {
 
   it('rejects a missing or wrong signature and a changed body', async () => {
     const { context, events } = await linked();
-    const body = ringPayload(motion);
+    const body = ringPayload(motion());
     await deliver(context.app, body, '').expect(401);
     await deliver(context.app, body, sign(body, 'another-key')).expect(401);
     await deliver(context.app, `${body} `, sign(body)).expect(401);
@@ -29,7 +29,7 @@ describe('ring webhooks', () => {
 
   it('processes a redelivered event once', async () => {
     const { context, events } = await linked();
-    const body = ringPayload({ ...motion, requestId: 'same' });
+    const body = ringPayload({ ...motion(), requestId: 'same' });
     await deliver(context.app, body).expect(200);
     await deliver(context.app, body).expect(200);
     await context.queue.idle();
@@ -38,8 +38,8 @@ describe('ring webhooks', () => {
 
   it('ignores accounts that are not linked and unknown event types', async () => {
     const { context, events } = await linked();
-    await deliver(context.app, ringPayload({ ...motion, accountId: 'stranger' })).expect(200);
-    await deliver(context.app, ringPayload({ ...motion, type: 'something_new' })).expect(200);
+    await deliver(context.app, ringPayload({ ...motion(), accountId: 'stranger' })).expect(200);
+    await deliver(context.app, ringPayload({ ...motion(), type: 'something_new' })).expect(200);
     await context.queue.idle();
     expect(events).toEqual([]);
   });

@@ -44,7 +44,8 @@ export function createFakeRing() {
   let corruptMedia = false;
   let serial = 0;
 
-  const json = (status: number, body: unknown) => Response.json(body, { status });
+  const json = (status: number, body: unknown) =>
+    Response.json(body, { status, headers: { Date: new Date().toUTCString() } });
 
   function issue(account: FakeAccount) {
     serial += 1;

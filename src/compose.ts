@@ -16,6 +16,7 @@ import { createRingHttp } from './ring/http.js';
 import { createRingLinking } from './ring/linking.js';
 import { accountRouter } from './routes/account.js';
 import { companionRouter } from './routes/companion.js';
+import { deletionRouter } from './routes/deletion.js';
 import { ringLinkingRouter } from './routes/ringLinking.js';
 import { ringWebhookRouter } from './routes/webhooks.js';
 import { createSessions } from './session.js';
@@ -50,7 +51,7 @@ export function compose(deps: ComposeDeps) {
     hmacKey: ring.hmacKey,
     logger,
   });
-  const sessions = createSessions(ring.sessionSecret, config.nodeEnv === 'production');
+  const sessions = createSessions(ring.sessionSecret, config.nodeEnv === 'production', stores.users.generation);
   const routers = [
     ringLinkingRouter({
       linking,
@@ -65,7 +66,6 @@ export function compose(deps: ComposeDeps) {
     connections,
     testAccountIds: deps.billing.testAccountIds,
   });
-  connections.onRemoval((accountId) => billing.removeAccount(accountId));
 
   let drive;
   if (deps.drive) {
@@ -78,7 +78,9 @@ export function compose(deps: ComposeDeps) {
       api: createDriveApi(deps.drive.apiBaseUrl, deps.fetch),
       logger,
     });
-    connections.onRemoval((accountId) => destination.disconnect(accountId));
+    connections.onRemoval(async (_, erased) => {
+      if (erased.drive) await destination.withdraw(erased.drive);
+    });
     drive = { destination, oauth, authUrl: deps.drive.authUrl };
   }
   // Without a destination, events are still recorded, so the gap is visible.
@@ -95,9 +97,6 @@ export function compose(deps: ComposeDeps) {
     destination: drive?.destination ?? nowhere,
     logger,
   });
-  connections.onRemoval((accountId) => backup.removeAccount(accountId));
-  // Also when switched off again: what was stored must still be deleted.
-  connections.onRemoval((accountId) => stores.companions.deleteByAccount(accountId));
   const companion = deps.companion
     ? companionRouter({
         sessions,
@@ -120,6 +119,14 @@ export function compose(deps: ComposeDeps) {
       cameras: (accountId) => listCameras({ client, connections, billing }, accountId),
       drive,
       companionSection: companion?.section,
+    }),
+    deletionRouter({
+      sessions,
+      stores,
+      connections,
+      logger,
+      publicBaseUrl: config.publicBaseUrl,
+      drive: drive?.destination,
     }),
   );
 

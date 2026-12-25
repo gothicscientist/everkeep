@@ -17,15 +17,16 @@ export interface ProcessorDeps {
 
 export function createRingEventProcessor(deps: ProcessorDeps) {
   return async function process(event: RingEvent): Promise<void> {
-    const { accountId, type } = event;
+    const { accountId, type, timestamp } = event;
 
     if (type === 'app_integration_removed') {
       // Tokens are already revoked, so nothing here may call Ring.
-      await deps.connections.remove(accountId);
+      await deps.connections.remove(accountId, timestamp);
       return;
     }
 
-    if (!(await deps.connectionStore.get(accountId))) {
+    const link = await deps.connectionStore.get(accountId);
+    if (!link || (timestamp !== undefined && timestamp < link.confirmedAt)) {
       deps.logger.info('event for an account that is not linked', { type });
       return;
     }

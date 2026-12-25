@@ -149,6 +149,20 @@ export function createDriveApi(apiBaseUrl: string, doFetch: typeof fetch = fetch
       }
     },
 
+    /** Google empties the trash after 30 days. Until then the customer can restore it. */
+    async trash(accessToken: string, fileId: string): Promise<void> {
+      const response = await call(
+        accessToken,
+        `${apiBaseUrl}/drive/v3/files/${encodeURIComponent(fileId)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ trashed: true }),
+        },
+      );
+      if (!response.ok && response.status !== 404) throw await failure(response);
+    },
+
     /** Permanent, and only possible for files we created. Already gone counts as done. */
     async delete(accessToken: string, fileId: string): Promise<void> {
       const response = await call(
