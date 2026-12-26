@@ -5,6 +5,7 @@
  * default), zero copy mentions PC, NAS, or a companion program.
  */
 import { escapeHtml } from '../html.js';
+import { GOOGLE_STORAGE } from '../ui/nextStep.js';
 
 export interface RenderedEmail {
   subject: string;
@@ -116,6 +117,11 @@ export function minutesLeft(minutes: number): string {
   return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
 }
 
+/** For emails that say one thing, above one button. */
+function oneLine(words: string): string {
+  return `<p style="margin:0;font-size:17px;">${escapeHtml(words)}</p>`;
+}
+
 function codeBlock(code: string): string {
   // The gap is not a space, so a copied code is only its digits.
   const digits = `${escapeHtml(code.slice(0, 3))}<span style="padding-left:14px;">${escapeHtml(code.slice(3))}</span>`;
@@ -173,18 +179,17 @@ export function renderLinkCodeEmail(input: {
 }): RenderedEmail {
   const subject = `Your Everkeep code: ${input.code}`;
   const expires = `Expires in ${minutesLeft(input.expiresMinutes)} and works once`;
-  const how = 'Enter this code on the Everkeep page you have open.';
-  const warning =
-    'Entering it links a Ring account to Everkeep under this email address. If you did not ask for it, ignore this email and do not share the code.';
+  const how = 'Enter this code in Everkeep.';
+  // Someone else could be trying to link their Ring account to this address.
+  const warning = "Didn't request this? Don't share this code.";
   const html = wrapHtml({
     title: subject,
     preview: `${expires}. ${how}`,
     bannerTone: 'live',
     headline: 'Finish linking Ring',
     subline: `${expires}.`,
-    bodyHtml: `<p style="margin:0 0 16px 0;">${how}</p>
-${codeBlock(input.code)}
-<p style="margin:0;color:#55665E;font-size:14px;">${warning}</p>`,
+    bodyHtml: `${codeBlock(input.code)}
+<p style="margin:0;color:#55665E;text-align:center;font-size:14px;">${escapeHtml(warning)}</p>`,
     footer: { companyName: input.companyName, postalAddress: input.postalAddress },
   });
   const legal = [input.companyName, input.postalAddress].filter(Boolean).join(', ');
@@ -207,40 +212,25 @@ export function renderSavingStoppedEmail(input: {
   stopUrl: string;
   companyName: string;
   postalAddress: string;
-  pc: boolean;
 }): RenderedEmail {
   const isFull = input.reason === 'storage_full';
   const subject = isFull
     ? 'Everkeep: Google Drive is full, saving has paused'
     : 'Everkeep: Reconnect Google Drive to keep saving clips';
-  const headline = isFull ? 'Google Drive is full' : 'Google Drive was disconnected';
-  const subline = 'New Ring clips cannot be saved to Google Drive until this is fixed.';
-  const steps = isFull
-    ? [
-        'Free up space in your Google Drive or expand your Google storage.',
-        'Open Everkeep to check waiting clips. Clips still available in Ring will catch up automatically.',
-      ]
-    : [
-        'Open Everkeep and select Connect Google Drive.',
-        'Approve access to the Everkeep folder so waiting clips can resume saving.',
-      ];
-  const savedNote = input.pc
-    ? 'Clips already saved in your Google Drive or computer stay safe.'
-    : 'Clips already saved in your Google Drive stay safe.';
-
-  const stepsHtml = `<ol style="margin:0 0 16px 0;padding-left:20px;">${steps
-    .map((s) => `<li style="margin:6px 0;">${escapeHtml(s)}</li>`)
-    .join('')}</ol>`;
-  const cta = { label: isFull ? 'Open Everkeep' : 'Reconnect Google Drive', url: input.openUrl };
-  const bodyHtml = `${stepsHtml}<p style="margin:0;color:#55665E;">${escapeHtml(savedNote)}</p>`;
+  const headline = isFull ? 'Google Drive is full' : 'Google Drive disconnected';
+  const fix = isFull ? 'Free up space to keep saving to Drive.' : 'Reconnect to keep saving to Drive.';
+  // Only Google can make space, so that button goes straight there.
+  const cta = isFull
+    ? { label: 'Manage storage', url: GOOGLE_STORAGE }
+    : { label: 'Reconnect Drive', url: input.openUrl };
 
   const html = wrapHtml({
     title: subject,
-    preview: subline,
+    preview: fix,
     bannerTone: 'warn',
     headline,
-    subline,
-    bodyHtml,
+    subline: '',
+    bodyHtml: oneLine(fix),
     cta,
     footer: {
       emailsUrl: input.emailsUrl,
@@ -256,11 +246,7 @@ export function renderSavingStoppedEmail(input: {
     'EVERKEEP',
     '',
     headline,
-    subline,
-    '',
-    ...steps.map((s, i) => `${i + 1}. ${s}`),
-    '',
-    savedNote,
+    fix,
     '',
     `${cta.label}: ${cta.url}`,
     '',
@@ -499,29 +485,25 @@ export function renderBackOnlineEmail(input: {
   const title = several
     ? `${input.cameras.length} cameras are back online`
     : `${input.cameras[0]?.camera ?? 'Camera'} is back online`;
-  const subline = 'New clips are being saved again.';
-  const missed = "Anything that happened in that time wasn't recorded.";
+  const saving = 'Saving again.';
 
   // The headline already names a single camera.
   const offline = (c: { times: string; duration: string }) => `Offline ${c.times} (${c.duration})`;
-  const listHtml = several
-    ? `<ul style="margin:0 0 14px 0;padding:0;list-style:none;">${input.cameras
+  const bodyHtml = several
+    ? `<ul style="margin:0;padding:0;list-style:none;">${input.cameras
         .map(
           (c) =>
             `<li style="padding:8px 0;border-bottom:1px solid #EAE5D5;"><strong>${escapeHtml(c.camera)}</strong><br><span style="color:#55665E;">${escapeHtml(offline(c))}</span></li>`,
         )
         .join('')}</ul>`
-    : input.cameras.map((c) => `<p style="margin:0 0 8px 0;">${escapeHtml(offline(c))}</p>`).join('');
-
-  const bodyHtml = `${listHtml}
-<p style="margin:0;color:#55665E;">${escapeHtml(missed)}</p>`;
+    : oneLine([saving, ...input.cameras.map(offline)].join(' '));
 
   const html = wrapHtml({
     title,
-    preview: `${subline} ${missed}`,
+    preview: [saving, ...(several ? [] : input.cameras.map(offline))].join(' '),
     bannerTone: 'live',
     headline: title,
-    subline,
+    subline: several ? saving : '',
     bodyHtml,
     cta: { label: 'Open Everkeep', url: input.openUrl },
     footer: {
@@ -538,10 +520,9 @@ export function renderBackOnlineEmail(input: {
     'EVERKEEP',
     '',
     title,
-    subline,
+    saving,
     '',
     ...input.cameras.map((c) => `${c.camera} offline, ${c.times} (${c.duration})`),
-    missed,
     '',
     `Open Everkeep: ${input.openUrl}`,
     '',

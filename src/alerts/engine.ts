@@ -313,7 +313,6 @@ export function createAlertEngine(deps: AlertEngineDeps) {
           stopUrl: stopUrlFor(user.id, 'saving_stopped'),
           companyName: deps.companyName,
           postalAddress: deps.postalAddress,
-          pc: deps.pc,
         });
         await deps.email.send({
           to: user.email,

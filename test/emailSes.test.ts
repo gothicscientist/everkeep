@@ -267,7 +267,6 @@ describe('email config and SES v2 transport', () => {
         stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
         companyName: 'Everkeep LLC',
         postalAddress: '123 Pine St',
-        pc: false,
       }),
       renderRingLinkEndedEmail({
         emailsUrl: 'https://everkeep.test/settings/emails',
@@ -438,18 +437,36 @@ describe('email config and SES v2 transport', () => {
       }
     });
 
+    it.each([
+      ['storage_full', 'Free up space to keep saving to Drive.', 'Manage storage', 'https://one.google.com/storage'],
+      ['drive_disconnected', 'Reconnect to keep saving to Drive.', 'Reconnect Drive', 'https://everkeep.test/ring/linked'],
+    ] as const)('says one thing above one button: %s', (reason, line, label, url) => {
+      const mail = renderSavingStoppedEmail({ ...footer, reason, openUrl: 'https://everkeep.test/ring/linked' });
+      const body = mail.html.slice(mail.html.indexOf('</h1>'), mail.html.indexOf('Change emails'));
+      expect(body.match(/<p[ >]/g)).toHaveLength(3); // the line, the button, the links below
+      expect(times(body, line)).toBe(1);
+      expect(body).toContain(`href="${url}"`);
+      expect(mail.text).toContain(`${line}\n\n${label}: ${url}`);
+    });
+
+    it('warns once not to share a linking code', () => {
+      const mail = renderLinkCodeEmail({ ...footer, code: '482913', expiresMinutes: 9 });
+      expect(mail.text).toContain("Didn't request this? Don't share this code.");
+      expect(mail.html).toContain('Didn&#39;t request this? Don&#39;t share this code.');
+    });
+
     it('names a single camera that is back once, and lists several', () => {
       const front = { camera: 'Front Door', times: '1:40 PM to 2:20 PM', duration: '40 min' };
       const one = renderBackOnlineEmail({ ...footer, cameras: [front] });
       const body = one.html.slice(one.html.indexOf('<h1'));
       expect(times(body, 'Front Door')).toBe(1);
-      expect(times(body, 'New clips are being saved again.')).toBe(1);
-      expect(body).toContain('Offline 1:40 PM to 2:20 PM (40 min)');
+      expect(body).toContain('>Saving again. Offline 1:40 PM to 2:20 PM (40 min)</p>');
 
       const two = renderBackOnlineEmail({
         ...footer,
         cameras: [front, { ...front, camera: 'Garage' }],
       });
+      expect(times(two.html.slice(two.html.indexOf('<h1')), 'Saving again.')).toBe(1);
       expect(two.html).toContain('<strong>Garage</strong>');
       expect(two.text).toContain('Garage offline, 1:40 PM to 2:20 PM (40 min)');
     });
