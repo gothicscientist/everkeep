@@ -65,6 +65,7 @@ interface World {
   database: boolean;
   github: boolean;
   releaseOk: boolean;
+  refused: boolean;
   smokeOk: boolean;
   putFails?: boolean;
 }
@@ -82,6 +83,7 @@ function world(overrides: Partial<World> = {}) {
     database: false,
     github: true,
     releaseOk: true,
+    refused: false,
     smokeOk: true,
     ...overrides,
   };
@@ -210,7 +212,7 @@ function world(overrides: Partial<World> = {}) {
         return { Command: { CommandId: 'command' } };
       }
       case 'get-command-invocation':
-        return output;
+        return state.refused ? { Status: 'Failed', StatusDetails: 'AccessDenied', StandardOutputContent: '' } : output;
       case 'get-account':
         return { ProductionAccessEnabled: false };
       default:
@@ -514,6 +516,15 @@ describe('turning the staging server on and off', () => {
   it('turns it off when nothing can be released', async () => {
     const { run, state } = world({ stack: MADE, server: 'running', settings: `${PLACE}RING_SECRET=x` });
     expect((await run('run')).code).toBe(1);
+    expect(state.server).toBe('stopped');
+  });
+
+  it('says that the sign-in is too old, and still turns it off', async () => {
+    const { run, state } = world({ stack: MADE, refused: true });
+    const { code, text } = await run('run');
+    expect(code).toBe(1);
+    expect(text).toContain('Stopped: AWS did not let the command reach the server. Sign in again');
+    expect(text).not.toContain('did not finish its own setup');
     expect(state.server).toBe('stopped');
   });
 
