@@ -266,6 +266,7 @@ ${timeZoneHidden(savedZone)}
     names: string[];
     /** With a plan, new clips would be saved, and nothing on the page warns that they are not. */
     working?: boolean;
+    allSaving?: boolean;
     signedOut: boolean;
   }> {
     let cameras: Camera[] | undefined;
@@ -339,6 +340,8 @@ ${timeZoneHidden(savedZone)}
       cameraLine(camera, accountId, planMode, signedOut, answered, planAnswered, destinationReady),
     );
     const saving = rows.filter((row) => row.saving).length;
+    // One working camera is not "all set" while another paid one is offline.
+    const allSaving = saving > 0 && rows.every((row, at) => row.saving || !cameras[at]!.inPlan);
     const headerMeta = signedOut
       ? 'Ring signed out'
       : planMode === 'unknown'
@@ -370,7 +373,7 @@ ${timeZoneHidden(savedZone)}
         : '',
       cameras.some((camera) => camera.encrypted) ? ENCRYPTION_STEPS : '',
     ].join('');
-    return { html, ...facts, savable: covered > 0, working };
+    return { html, ...facts, savable: covered > 0, working, allSaving };
   }
 
   /**
@@ -438,6 +441,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
     let signedOut = false;
     // The page says that something is wrong, so nothing on it may say that all is well.
     let trouble = connections.length === 0;
+    let allSaving = true;
     const answers: PlanAnswer[] = [];
     // Two Ring accounts can both need Google Drive. Only the first is the next thing to do.
     let marked = false;
@@ -526,6 +530,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
         !cameras.working ||
         (cameras.until !== undefined && !cameras.planActive) || // the plan ended
         (drive.todo && !drive.isNew); // full, or signed out
+      allSaving &&= cameras.allSaving === true;
       ready &&= cameras.planActive && !drive.todo && !noSavableCamera && !cameras.signedOut;
       answers.push(cameras.plan);
       paidUntil = cameras.until;
@@ -577,7 +582,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
     const done =
       connections.length > 0 && !signedOut
         ? `<div class="row linked"><span class="chip">✓ Ring linked</span><span class="muted">${escapeHtml(user.email)}</span>${paidChip}${
-            goToClips && !trouble ? '<span class="chip">✓ All set</span>' : ''
+            goToClips && !trouble && allSaving ? '<span class="chip">✓ All set</span>' : ''
           }</div>`
         : '';
     // One silent answer leaves the whole check open. Different answers are never told as one.

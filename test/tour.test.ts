@@ -169,6 +169,21 @@ describe('first-visit tour', () => {
     expect(page.document.body.textContent).toContain('All set');
   });
 
+  it('does not say that all is set while one of two cameras in the plan cannot save', async () => {
+    for (const fault of [{ offline: true }, { motion: 'off' as const }, { encrypted: true }]) {
+      const { context, cookie, devices, plan } = await firstVisit();
+      devices([garage, { ...porch, ...fault }]);
+      plan(30, ['d1', 'd2']);
+      const page = await open(context, cookie, '/ring/linked');
+      expect(page.document.body.textContent).toContain('1 of 2 saving');
+      expect(page.document.body.textContent).not.toContain('All set');
+      // A camera outside the plan is a choice, not a fault.
+      plan(30, ['d1']);
+      const chosen = await open(context, cookie, '/ring/linked');
+      expect(chosen.document.body.textContent).toContain('All set');
+    }
+  });
+
   it('opens before a plan too, while no shared camera could be saved', async () => {
     for (const [words, first, devices] of [
       ['No cameras shared from Ring', 'Start your plan', []],
