@@ -40,7 +40,7 @@ const RECHECK_AFTER = 5 * MINUTE;
 const NOT_READY_LIMIT = 2 * MINUTE;
 const NOT_READY_DELAYS = [5, 10, 20, 30].map((seconds) => seconds * SECOND);
 /** Problems the customer or a service can fix are retried this long. */
-const GIVE_UP_AFTER = 24 * HOUR;
+export const GIVE_UP_AFTER = 24 * HOUR;
 /** How many customers are served at once. */
 const MAX_PARALLEL = 8;
 /** On the safe side: a megabyte per second is far more than Ring's cameras record. */
