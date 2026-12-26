@@ -148,6 +148,7 @@ async function start() {
     app: services.app,
     begin: () => {
       stopping = true;
+      services.historyCheck.stop();
       timers.forEach(clearInterval);
     },
     clips: services.backup.stop,

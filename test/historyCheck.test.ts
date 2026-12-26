@@ -1,0 +1,477 @@
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHistoryCheck } from '../src/backup/historyCheck.js';
+import { silentLogger } from '../src/log.js';
+import type { ClipRecord } from '../src/store/types.js';
+import type { FakeEvent } from './helpers/fakeRing.js';
+import { link, ORIGIN, setup } from './helpers/setup.js';
+import { deliver, ringPayload } from './helpers/webhooks.js';
+
+const account = { accountId: 'ava1.ring.account.history', email: 'customer@example.com' };
+const LINKED = Date.parse('2026-12-01T12:00:00Z');
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const HISTORY = '/v1/history/devices/d1/events';
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(LINKED);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+const event = (id: string, start: number, more: Partial<FakeEvent> = {}): FakeEvent => ({
+  id,
+  type: 'motion',
+  start,
+  end: start + 20 * SECOND,
+  preroll: 0,
+  ...more,
+});
+
+const plan = [{ devices: ['d1'], expiresAt: LINKED + 400 * DAY }];
+
+async function linked({ drive = true, paid = true } = {}) {
+  const context = setup();
+  const response = await link(context, account);
+  const cookie = response.headers['set-cookie']![0]!.split(';')[0]!;
+  context.fake.setDevices(account.accountId, [{ id: 'd1', name: 'Front Door' }]);
+  context.fake.setSubscriptions(account.accountId, paid ? plan : []);
+  const all = { ...context, cookie };
+  if (drive) await connectDrive(all);
+  return all;
+}
+
+type Context = Awaited<ReturnType<typeof linked>>;
+
+async function connectDrive(context: Context) {
+  const started = await request(context.app)
+    .post('/api/drive/connect')
+    .set('Cookie', context.cookie)
+    .set('Origin', ORIGIN)
+    .type('form')
+    .send({ accountId: account.accountId, timeZone: 'America/Chicago' })
+    .expect(303);
+  const state = new URL(started.headers.location!).searchParams.get('state')!;
+  context.google.addCode('google-code');
+  await request(context.app)
+    .get('/api/drive/callback')
+    .query({ state, code: 'google-code' })
+    .set('Cookie', context.cookie)
+    .expect(303);
+}
+
+async function motion(context: Context, timestamp: number) {
+  const body = ringPayload({
+    accountId: account.accountId,
+    type: 'motion_detected',
+    attributes: { source: 'd1', timestamp, sub_type: 'human' },
+  });
+  await deliver(context.app, body).expect(200);
+  await context.queue.idle();
+}
+
+const records = (context: Context) => context.stores.clips.listByAccount(account.accountId);
+const ids = async (context: Context) => (await records(context)).map((clip) => clip.eventId);
+const reads = (context: Context) => context.fake.calls('GET', HISTORY).length;
+const position = (context: Context) => context.stores.historyPositions.get(account.accountId, 'd1');
+
+/** The same check with small limits. */
+const limited = (context: Context, limits: { maxPages?: number; maxWaiting?: number }) =>
+  createHistoryCheck({
+    ...context,
+    destination: { ready: async () => true } as never,
+    isCurrent: () => true,
+    logger: silentLogger,
+    ...limits,
+  });
+
+/** A clip as the worker leaves it when it gives up. */
+const gap = (eventTime: number, more: Partial<ClipRecord> = {}): ClipRecord => ({
+  id: `gap-${eventTime}`,
+  accountId: account.accountId,
+  deviceId: 'd1',
+  deviceName: 'Front Door',
+  kind: 'motion',
+  eventTime,
+  createdAt: eventTime,
+  status: 'not_saved',
+  reason: 'no_destination',
+  attempts: 0,
+  ...more,
+});
+
+describe('check for missed clips', () => {
+  it('saves motion and doorbell clips whose webhook never came, once', async () => {
+    const context = await linked();
+    context.fake.setEvents('d1', [
+      event('ding', LINKED + 3 * HOUR, { type: 'ding' }),
+      event('motion', LINKED + 2 * HOUR),
+      event('before-linking', LINKED - HOUR),
+    ]);
+    later(6 * HOUR);
+    await context.maintain();
+    expect(await records(context)).toMatchObject([
+      { eventId: 'ding', kind: 'ding', status: 'waiting' },
+      { eventId: 'motion', kind: 'motion', status: 'waiting' },
+    ]);
+    const before = reads(context);
+    await context.backup.runDue();
+    await context.backup.runDue();
+    expect(reads(context)).toBe(before); // the event is known already
+    expect(context.google.videos()).toHaveLength(2);
+
+    later(6 * HOUR);
+    await context.maintain();
+    await context.backup.runDue();
+    expect(reads(context)).toBe(before + 1);
+    expect(context.google.videos()).toHaveLength(2);
+    expect((await records(context)).map((clip) => clip.status)).toEqual(['saved', 'saved']);
+  });
+
+  it('leaves alone what a webhook announced, before and after', async () => {
+    const context = await linked();
+    const first = event('first', LINKED + HOUR);
+    const second = event('second', LINKED + 2 * HOUR);
+    context.fake.setEvents('d1', [second, first]);
+    vi.setSystemTime(first.end);
+    await motion(context, first.start + 5 * SECOND); // queued, not looked up yet
+    later(3 * HOUR);
+    await context.maintain();
+    expect(await ids(context)).toEqual(['second', undefined]);
+
+    await motion(context, second.start + 5 * SECOND); // Ring repeats a webhook late
+    await context.backup.runDue();
+    await context.backup.runDue();
+    expect(await ids(context)).toEqual(['second', 'first']);
+    expect(context.google.videos()).toHaveLength(2);
+  });
+
+  it('waits until a recording is over, and comes back for it', async () => {
+    const context = await linked();
+    const running = event('long', LINKED + HOUR, { end: LINKED + 8 * HOUR });
+    later(6 * HOUR);
+    context.fake.setEvents('d1', [event('fresh', Date.now() - MINUTE), running]);
+    await context.maintain();
+    expect(await records(context)).toEqual([]);
+    expect(await position(context)).toMatchObject({ checkedTo: running.start });
+
+    later(6 * HOUR);
+    await context.maintain();
+    expect(await ids(context)).toEqual(['fresh', 'long']);
+  });
+
+  it('does not reach back to a time without a plan', async () => {
+    const context = await linked({ paid: false });
+    context.fake.setEvents('d1', [event('unpaid', LINKED + HOUR)]);
+    later(6 * HOUR);
+    await context.maintain();
+    expect(reads(context)).toBe(0);
+
+    context.fake.setSubscriptions(account.accountId, plan);
+    later(6 * HOUR);
+    context.fake.setEvents('d1', [
+      event('paid', Date.now() - HOUR),
+      event('unpaid', LINKED + HOUR),
+    ]);
+    await context.maintain();
+    expect(await ids(context)).toEqual(['paid']);
+  });
+
+  it('decides nothing while Ring does not say what is paid', async () => {
+    const context = await linked();
+    context.fake.setEvents('d1', [event('missed', LINKED + HOUR)]);
+    later(6 * HOUR);
+    context.fake.failNext('GET /v1/accounts/me/subscriptions', 403);
+    await context.maintain();
+    expect(reads(context)).toBe(0);
+    expect(await position(context)).toBeUndefined();
+
+    await context.maintain();
+    expect(await ids(context)).toEqual(['missed']);
+  });
+
+  it('skips encrypted cameras', async () => {
+    const context = await linked();
+    context.fake.setDevices(account.accountId, [{ id: 'd1', name: 'Front Door', encrypted: true }]);
+    context.fake.setEvents('d1', [event('hidden', LINKED + HOUR)]);
+    later(6 * HOUR);
+    await context.maintain();
+    expect(reads(context)).toBe(0);
+    expect(await records(context)).toEqual([]);
+  });
+
+  it('catches up once Google Drive is connected again', async () => {
+    const context = await linked();
+    later(6 * HOUR);
+    await context.maintain();
+    await request(context.app)
+      .post('/api/drive/disconnect')
+      .set('Cookie', context.cookie)
+      .set('Origin', ORIGIN)
+      .type('form')
+      .send({ accountId: account.accountId })
+      .expect(200);
+
+    const known = event('known', LINKED + DAY);
+    const lost = event('lost', LINKED + 2 * DAY);
+    context.fake.setEvents('d1', [lost, known]);
+    vi.setSystemTime(known.end);
+    await motion(context, known.start + 5 * SECOND);
+    await context.backup.runDue();
+    later(25 * HOUR);
+    await context.backup.runDue();
+    expect(await records(context)).toMatchObject([
+      { status: 'not_saved', reason: 'no_destination' },
+    ]);
+
+    vi.setSystemTime(LINKED + 10 * DAY);
+    const before = reads(context);
+    await context.maintain();
+    expect(reads(context)).toBe(before); // nowhere to save, so nothing to ask
+
+    await connectDrive(context);
+    await context.maintain();
+    await context.backup.runDue();
+    await context.backup.runDue();
+    expect((await records(context)).map(({ eventId, status }) => [eventId, status])).toEqual([
+      ['lost', 'saved'],
+      ['known', 'saved'],
+    ]);
+    expect(context.google.videos()).toHaveLength(2);
+  });
+
+  it('retries an old failure once, even when everything since was checked', async () => {
+    const context = await linked();
+    const old = event('old', LINKED + DAY);
+    context.fake.setEvents('d1', [old]);
+    vi.setSystemTime(LINKED + 10 * DAY);
+    await context.maintain();
+    const [clip] = await records(context);
+    const failed = { ...clip!, status: 'not_saved', reason: 'failed', nextAttemptAt: undefined } as const;
+    await context.stores.clips.update(failed);
+    await context.maintain();
+    expect(await records(context)).toMatchObject([{ status: 'waiting' }]);
+    expect((await records(context))[0]!.lookedAgainAt).toBe(Date.now());
+
+    await context.stores.clips.update({ ...failed, lookedAgainAt: Date.now() });
+    later(30 * DAY);
+    await context.maintain();
+    expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'failed' }]);
+  });
+
+  it('retries what did not fit only after Google Drive took something newer', async () => {
+    const context = await linked();
+    const old = event('old', LINKED + DAY);
+    const recent = event('recent', LINKED + 3 * DAY);
+    context.fake.setEvents('d1', [old]);
+    await context.stores.clips.add(gap(old.start, { reason: 'storage_full', eventId: 'old' }));
+    vi.setSystemTime(LINKED + 2 * DAY);
+    await context.maintain();
+    expect(await records(context)).toMatchObject([{ status: 'not_saved' }]);
+
+    context.fake.setEvents('d1', [recent, old]);
+    vi.setSystemTime(LINKED + 4 * DAY);
+    await context.maintain();
+    await context.backup.runDue();
+    await context.maintain();
+    await context.backup.runDue();
+    expect((await records(context)).map((clip) => clip.status)).toEqual(['saved', 'saved']);
+  });
+
+  it('does not read back to the same gap each time when Ring no longer lists it', async () => {
+    const context = await linked();
+    context.fake.setEvents('d1', []);
+    await context.stores.clips.add(gap(LINKED + DAY));
+    vi.setSystemTime(LINKED + 10 * DAY);
+    await context.maintain();
+    const [clip] = await records(context);
+    expect(clip).toMatchObject({ status: 'not_saved', lookedAgainAt: Date.now() });
+    const which = { from: 0, lookedBefore: Date.now() - 7 * DAY, fullBefore: 0 };
+    expect(
+      await context.stores.clips.firstGap(account.accountId, 'd1', which),
+    ).toBeUndefined();
+  });
+
+  it('never retries what was not paid for or cannot be read', async () => {
+    const context = await linked();
+    const reasons = ['not_subscribed', 'encrypted', 'not_authorized', 'unreadable'] as const;
+    const list = reasons.map((reason, index) => event(reason, LINKED + (index + 1) * HOUR));
+    context.fake.setEvents('d1', [...list].reverse());
+    for (const [index, reason] of reasons.entries()) {
+      await context.stores.clips.add(gap(list[index]!.start, { reason }));
+    }
+    later(6 * HOUR);
+    await context.maintain();
+    expect(new Set((await records(context)).map((clip) => clip.status))).toEqual(
+      new Set(['not_saved']),
+    );
+    expect(await records(context)).toHaveLength(4);
+  });
+
+  it('goes on where it stopped when there is a lot to read', async () => {
+    const context = await linked();
+    const list = [5, 4, 3, 2, 1].map((hour) => event(`e${hour}`, LINKED + hour * HOUR));
+    context.fake.setEvents('d1', list);
+    context.fake.setEventsPerPage(1);
+    later(6 * HOUR);
+    await context.maintain();
+    await context.stores.historyPositions.put({ accountId: account.accountId, deviceId: 'd1' });
+    for (const { id } of await records(context)) await context.stores.clips.delete(id);
+
+    const check = limited(context, { maxPages: 2 });
+    await check.run();
+    expect(await ids(context)).toEqual(['e5', 'e4']);
+    expect((await position(context))!.unfinished).toBeDefined();
+    await check.run();
+    expect(await ids(context)).toEqual(['e5', 'e4', 'e3', 'e2']);
+    // Something new meanwhile does not get lost behind the old ones.
+    context.fake.setEvents('d1', [event('new', LINKED + 7 * HOUR), ...list]);
+    later(2 * HOUR);
+    for (let run = 0; run < 8; run++) await check.run();
+    expect(await ids(context)).toEqual(['new', 'e5', 'e4', 'e3', 'e2', 'e1']);
+  });
+
+  it('queues a backlog in portions, so new recordings do not wait behind all of it', async () => {
+    const context = await linked();
+    context.fake.setEvents(
+      'd1',
+      [4, 3, 2, 1].map((hour) => event(`e${hour}`, LINKED + hour * HOUR)),
+    );
+    later(6 * HOUR);
+    await context.maintain();
+    await context.stores.historyPositions.put({ accountId: account.accountId, deviceId: 'd1' });
+    for (const { id } of await records(context)) await context.stores.clips.delete(id);
+    context.fake.setEventsPerPage(1);
+
+    const check = limited(context, { maxWaiting: 2 });
+    await check.run();
+    await check.run();
+    expect(await ids(context)).toEqual(['e4', 'e3']);
+    for (let round = 0; round < 3; round++) {
+      await context.backup.runDue();
+      await context.backup.runDue();
+      await check.run();
+    }
+    expect(await ids(context)).toEqual(['e4', 'e3', 'e2', 'e1']);
+  });
+
+  it('starts again at the top when Ring refuses the key of the next page', async () => {
+    const context = await linked();
+    context.fake.setEvents('d1', [event('missed', LINKED + HOUR)]);
+    later(6 * HOUR);
+    const to = Date.now() - HOUR;
+    await context.stores.historyPositions.put({
+      accountId: account.accountId,
+      deviceId: 'd1',
+      unfinished: { key: 'old', to },
+    });
+    context.fake.failNext(`GET ${HISTORY}`, 400);
+    await context.maintain();
+    expect((await position(context))!.unfinished).toBeUndefined();
+    await context.maintain();
+    expect(await ids(context)).toEqual(['missed']);
+  });
+
+  it('ends the pass when Ring asks to slow down, and loses nothing', async () => {
+    const context = await linked();
+    context.fake.setDevices(account.accountId, [
+      { id: 'd1', name: 'Front Door' },
+      { id: 'd2', name: 'Garage' },
+    ]);
+    context.fake.setSubscriptions(account.accountId, [
+      { devices: ['d1', 'd2'], expiresAt: LINKED + 400 * DAY },
+    ]);
+    context.fake.setEvents('d1', [event('one', LINKED + HOUR)]);
+    context.fake.setEvents('d2', [event('two', LINKED + 2 * HOUR)]);
+    later(6 * HOUR);
+    await context.maintain();
+    for (const { id } of await records(context)) await context.stores.clips.delete(id);
+    for (const deviceId of ['d1', 'd2']) {
+      await context.stores.historyPositions.put({ accountId: account.accountId, deviceId });
+    }
+
+    const { RingApiError } = await import('../src/ring/http.js');
+    const asked: string[] = [];
+    const busy = createHistoryCheck({
+      ...context,
+      client: {
+        ...context.client,
+        listEventPage: async (_auth: unknown, deviceId: string) => {
+          asked.push(deviceId);
+          throw new RingApiError('history', 429);
+        },
+      } as never,
+      destination: { ready: async () => true } as never,
+      isCurrent: () => true,
+      logger: silentLogger,
+    });
+    await busy.run();
+    expect(asked).toHaveLength(1);
+    await limited(context, {}).run();
+    expect((await ids(context)).sort()).toEqual(['one', 'two']);
+  });
+
+  it('checks the other cameras when one fails', async () => {
+    const context = await linked();
+    context.fake.setDevices(account.accountId, [
+      { id: 'd1', name: 'Front Door' },
+      { id: 'd2', name: 'Garage' },
+    ]);
+    context.fake.setSubscriptions(account.accountId, [
+      { devices: ['d1', 'd2'], expiresAt: LINKED + 400 * DAY },
+    ]);
+    context.fake.setEvents('d2', [event('two', LINKED + 2 * HOUR)]);
+    later(6 * HOUR);
+    context.fake.failNext(`GET ${HISTORY}`, 404);
+    await context.maintain();
+    expect(await ids(context)).toEqual(['two']);
+    expect(await position(context)).toBeUndefined();
+  });
+
+  it('queues a clip for each module of a camera with several', async () => {
+    const context = await linked();
+    context.fake.setDevices(account.accountId, [
+      {
+        id: 'd1',
+        name: 'Front Door',
+        components: [
+          { id: 'left', name: 'Left' },
+          { id: 'right', name: 'Right' },
+        ],
+      },
+    ]);
+    context.fake.setEvents('d1', [event('both', LINKED + HOUR)]);
+    later(6 * HOUR);
+    await context.maintain();
+    await context.maintain();
+    expect((await records(context)).map((clip) => clip.componentId).sort()).toEqual([
+      'left',
+      'right',
+    ]);
+  });
+
+  it('stops when the server stops, and is erased with the account', async () => {
+    const context = await linked();
+    context.fake.setEvents('d1', [event('missed', LINKED + HOUR)]);
+    later(6 * HOUR);
+    await context.maintain();
+    expect(await position(context)).toBeDefined();
+    const before = reads(context);
+    context.historyCheck.stop();
+    await context.maintain();
+    expect(reads(context)).toBe(before);
+
+    const body = ringPayload({ accountId: account.accountId, type: 'app_integration_removed' });
+    await deliver(context.app, body).expect(200);
+    await context.queue.idle();
+    expect(await position(context)).toBeUndefined();
+    await context.stores.historyPositions.put({ accountId: account.accountId, deviceId: 'd1' });
+    expect(await position(context)).toBeUndefined();
+  });
+});

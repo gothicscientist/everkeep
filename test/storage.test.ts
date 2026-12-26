@@ -234,6 +234,7 @@ describe('after a restart', () => {
     // so a new step may only be added at the end. A later step is undone here too.
     const db = new DatabaseSync(path);
     db.exec(`
+      DROP TABLE history_positions;
       DROP INDEX incident_clips_clip;
       ALTER TABLE users DROP COLUMN tour_seen;
       PRAGMA user_version = 8;`);

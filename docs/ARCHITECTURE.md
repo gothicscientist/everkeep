@@ -239,7 +239,9 @@ Videos that a customer adds do pass through memory whole (up to 250 MB each), wi
 - Offline alerts come at most once a day, or once a week if the customer chooses that in Settings, Email alerts. A weekly email names and counts every camera that is offline then. One that an earlier email named is listed as "still offline", and never causes an email by itself. "Saving stopped" has no such choice: it always comes right away.
 - Each other kind has its own switch at `/settings/emails` and a one-click unsubscribe (RFC 8058).
 
-**Reconcile (daily):** device list and subscriptions, to repair missed or silent changes.
+**Reconcile (every 6 h and at startup):** device list and subscriptions, to repair missed or silent changes.
+
+**Missed clips (after each reconcile, `src/backup/historyCheck.ts`):** reads Ring's event history per camera, one request at a time, and queues motion and doorbell events without a saved or queued clip (lost webhook, server downtime, Google Drive disconnected). It never looks before the current link, further back than 179 days (Ring hands out media of the last 180), or at times when a check found the camera outside the plan, encrypted or removed. `history_positions` keeps how far each camera was checked, so a pass normally costs one request per camera. A 429 ends the pass and the next one goes on from there. Relinking Ring starts from the new link.
 
 **Cameras, offline gaps and the archive** (built)
 - `cameras` holds each camera's name, modules and encryption setting. A camera that Ring no longer lists is marked as removed, so its clips keep a name. Sensors are left out: a camera is a device with video codecs or camera modules.

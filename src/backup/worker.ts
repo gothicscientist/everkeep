@@ -128,7 +128,7 @@ export function createBackup(options: BackupOptions) {
 
   /** Retries for a day, then records the gap. */
   function retryForADay(record: ClipRecord, delay: number, reason: NotSavedReason): Outcome {
-    return now() - record.createdAt > GIVE_UP_AFTER
+    return now() - Math.max(record.createdAt, record.lookedAgainAt ?? 0) > GIVE_UP_AFTER
       ? giveUp(record, reason)
       : wait(record, delay, reason);
   }
@@ -229,7 +229,10 @@ export function createBackup(options: BackupOptions) {
   });
 
   async function save(record: ClipRecord, device: RingDevice, drive: boolean): Promise<Outcome> {
-    const event = await findEvent(record);
+    // The history check has read this one from Ring already, long after it ended.
+    const settled = record.recording?.settled ? record.recording : undefined;
+    const event =
+      settled && record.eventId ? { id: record.eventId, ...settled } : await findEvent(record);
     if (!event) {
       if (record.recording) return {}; // keep what we already know
       const age = now() - record.createdAt;
@@ -253,7 +256,7 @@ export function createBackup(options: BackupOptions) {
     );
     if (encrypted) return giveUp(record, 'encrypted');
     const revised = record.recording?.version !== recordingOf(event).version;
-    record.recording = recordingOf(event);
+    record.recording = settled ?? recordingOf(event);
 
     if (!drive) {
       record.attempts = 0;
@@ -275,7 +278,7 @@ export function createBackup(options: BackupOptions) {
     record.attempts = 0; // the second look gets its own retries
     record.partial = copied.partial;
     record.saved = { start, end, prerollOffset, fileIds: copied.fileIds, files: copied.files };
-    return wait(record, Math.max(end + RECHECK_AFTER - now(), 0));
+    return settled ? {} : wait(record, Math.max(end + RECHECK_AFTER - now(), 0));
   }
 
   /** One look, a few minutes later: replace the copy if Ring changed the recording. */
