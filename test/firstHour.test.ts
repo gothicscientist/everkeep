@@ -290,6 +290,91 @@ describe("a new customer's first hour", () => {
     });
   });
 
+  describe('when the customer pays in Ring before linking', () => {
+    const early = async (customer: Customer, type: 'activated' | 'deactivated', at = Date.now()) => {
+      const payload = emulator.subscription(mia.accountId, `subscription_${type}`, ['d1'], { at });
+      await deliver(customer.context.app, payload).expect(200);
+      await customer.context.queue.idle();
+    };
+
+    it('does not ask for a second payment, and saves nothing until Ring lists the plan', async () => {
+      const customer = start();
+      await early(customer, 'activated');
+      expect(customer.fake.calls('GET', '/v1/accounts/me/subscriptions')).toHaveLength(0);
+      await customer.pass(MINUTE);
+      await customer.link();
+      const page = await customer.read('/ring/linked');
+      expect(page).toContain('Already paid? Do not pay again.');
+      await look(customer, { paid: true });
+      expect(await customer.context.billing.isEntitled(mia.accountId, { deviceId: 'd1' })).toBe(false);
+
+      customer.pay();
+      await customer.connectDrive();
+      expect(await customer.read('/ring/linked')).not.toContain('Already paid?');
+      await customer.motion();
+      await customer.pass(12 * MINUTE);
+      await expectSaved(customer);
+    });
+
+    it('goes straight to the next step when Ring lists the plan by then', async () => {
+      const customer = start();
+      await early(customer, 'activated');
+      customer.pay();
+      await customer.link();
+      const page = await customer.read('/ring/linked');
+      expect(page).toContain('One step left');
+      expect(page).toContain('data-tour');
+      expect(page).not.toContain('Already paid?');
+    });
+
+    it('offers the plan again when Ring still does not list it after an hour', async () => {
+      const customer = start();
+      await early(customer, 'activated');
+      await customer.link();
+      await look(customer, { paid: true });
+      vi.setSystemTime(START + HOUR + SECOND);
+      expect(await customer.read('/ring/linked')).toContain('Start your plan');
+    });
+
+    it('believes a cancellation that follows, and not one from before', async () => {
+      const customer = start();
+      await customer.pass(MINUTE);
+      await early(customer, 'activated');
+      await early(customer, 'deactivated', START);
+      await customer.link();
+      await look(customer, { paid: true });
+
+      const other = start();
+      await early(other, 'activated');
+      await other.pass(10 * SECOND);
+      await early(other, 'deactivated');
+      await other.link();
+      expect(await other.read('/ring/linked')).toContain('Start your plan');
+    });
+
+    it('ignores a payment from more than an hour ago', async () => {
+      const customer = start();
+      await early(customer, 'activated', START - HOUR - SECOND);
+      await customer.link();
+      expect(await customer.read('/ring/linked')).toContain('Start your plan');
+    });
+
+    it('forgets the payment when the account is removed', async () => {
+      const customer = start();
+      await early(customer, 'activated');
+      await customer.link();
+      await customer.pass(MINUTE);
+      await deliver(
+        customer.context.app,
+        emulator.account(mia.accountId, 'app_integration_removed'),
+      ).expect(200);
+      await customer.context.queue.idle();
+      await customer.pass(MINUTE);
+      await customer.link();
+      expect(await customer.read('/ring/linked')).toContain('Start your plan');
+    });
+  });
+
   it('keeps waiting for the new camera when a plan with more cameras replaces the old one', async () => {
     const customer = start();
     const { billing } = customer.context;

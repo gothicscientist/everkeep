@@ -61,6 +61,16 @@ export interface Billing {
     at?: number,
     subscriptionId?: string,
   ): Promise<void>;
+  /**
+   * The same from before the link: customers pay in Ring first. It pays for nothing and asks
+   * Ring nothing, but until Ring lists the plan nobody is told to pay again.
+   */
+  onEarlySubscriptionEvent(
+    accountId: string,
+    type: 'subscription_activated' | 'subscription_deactivated',
+    deviceIds: string[],
+    at?: number,
+  ): Promise<void>;
 }
 
 export interface RingBillingOptions {
@@ -138,6 +148,12 @@ export function createRingBilling(options: RingBillingOptions): Billing {
       deviceIds: [...new Set([...(before?.deviceIds ?? []), ...deviceIds])],
       until: Math.max(before?.until ?? 0, until),
     });
+  }
+
+  /** Whether a start event from then still counts for this device, or '' for all. */
+  function holds(accountId: string, id: string, at: number): boolean {
+    const ended = endedAt.get(accountId);
+    return at > Math.max(ended?.get(id) ?? 0, ended?.get('') ?? 0);
   }
 
   function isUnconfirmed(accountId: string): boolean {
@@ -290,11 +306,8 @@ export function createRingBilling(options: RingBillingOptions): Billing {
       const sentAt = at ?? 0;
       const until = sentAt + CONFIRM_WITHIN_MS;
       if (isTest || until <= now()) return;
-      const ended = endedAt.get(accountId);
-      const holds = (id: string) =>
-        sentAt > Math.max(ended?.get(id) ?? 0, ended?.get('') ?? 0);
-      const expected = deviceIds.filter(holds);
-      if (deviceIds.length > 0 ? expected.length === 0 : !holds('')) return;
+      const expected = deviceIds.filter((id) => holds(accountId, id, sentAt));
+      if (deviceIds.length > 0 ? expected.length === 0 : !holds(accountId, '', sentAt)) return;
       // Only the signed event and the current list together identify which cameras
       // were paid for then. A different subscription covering one now is not enough.
       const matching =
@@ -309,6 +322,23 @@ export function createRingBilling(options: RingBillingOptions): Billing {
       if (lists(updated, expected)) return;
       expect(accountId, expected, until);
       throw new PlanNotListedError();
+    },
+
+    async onEarlySubscriptionEvent(accountId, type, deviceIds, at = 0) {
+      // Some of these never link, and nothing else would forget them.
+      for (const [id, { until }] of announced) if (until <= now()) announced.delete(id);
+      const until = at + CONFIRM_WITHIN_MS;
+      if (type === 'subscription_deactivated') {
+        const plan = announced.get(accountId);
+        if (plan && plan.until <= until) forget(accountId, deviceIds, undefined);
+        return;
+      }
+      if (testAccountIds.includes(accountId) || until <= now()) return;
+      const expected = deviceIds.filter((id) => holds(accountId, id, at));
+      if (deviceIds.length > 0 ? expected.length === 0 : !holds(accountId, '', at)) return;
+      const record = await store.get(accountId);
+      if (record && lists(record, expected)) return;
+      expect(accountId, expected, until);
     },
   };
 }

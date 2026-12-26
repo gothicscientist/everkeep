@@ -733,6 +733,17 @@ describe('camera coverage', () => {
     expect(text).toContain('Not in plan');
   });
 
+  it('counts a paid camera as in the plan although it is encrypted', async () => {
+    const context = await customer();
+    context.fake.setDevices(alice.accountId, [
+      { id: 'd1', name: 'Front Door', encrypted: true },
+      { id: 'd2', name: 'Driveway' },
+    ]);
+    const text = await linked(context);
+    expect(text).toContain('Encrypted');
+    expect(text).toContain('1 of 2 in plan');
+  });
+
   it('shows what it knew when Ring does not answer', async () => {
     const context = await customer();
     later(60 * MINUTE);
