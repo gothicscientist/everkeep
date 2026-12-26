@@ -2,6 +2,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHistoryCheck } from '../src/backup/historyCheck.js';
 import { silentLogger } from '../src/log.js';
+import { RingApiError } from '../src/ring/http.js';
 import type { ClipRecord } from '../src/store/types.js';
 import { createFakeRing, type FakeEvent } from './helpers/fakeRing.js';
 import { link, ORIGIN, setup } from './helpers/setup.js';
@@ -386,6 +387,198 @@ describe('check for missed clips', () => {
     });
   });
 
+  describe('a clip that Ring listed but was not ready to hand over', () => {
+    const DOWNLOAD = '/v1/devices/d1/media/video/download';
+    const START = LINKED + DAY;
+    const refuse = (context: Context, status = 425) =>
+      context.fake.failNext(`POST ${DOWNLOAD}`, ...Array<number>(500).fill(status));
+    const recover = (context: Context) => context.fake.failNext(`POST ${DOWNLOAD}`);
+    const downloads = (context: Context) => context.fake.calls('POST', DOWNLOAD).length;
+
+    /** Looks often enough for every try the worker still wants to make. */
+    async function work(context: Context) {
+      for (let i = 0; i < 12; i++) {
+        await context.backup.runDue();
+        later(31 * SECOND);
+      }
+    }
+
+    /** The server's own six-hourly check, and the saving after it. */
+    async function pass(context: Context, times = 1) {
+      for (let i = 0; i < times; i++) {
+        later(6 * HOUR);
+        await context.maintain();
+        await work(context);
+      }
+    }
+
+    /** Announced by Ring and tried until the worker gave up. */
+    async function givenUp(options: Parameters<typeof linked>[0] = {}, status = 425, seconds = 20) {
+      const context = await linked(options);
+      const listed = event('known', START, { end: START + seconds * SECOND });
+      context.fake.setEvents('d1', [listed]);
+      vi.setSystemTime(listed.end);
+      await motion(context, START + 5 * SECOND);
+      refuse(context, status);
+      await work(context);
+      expect(await records(context)).toMatchObject([
+        { status: 'not_saved', reason: 'no_recording', eventId: 'known' },
+      ]);
+      return context;
+    }
+
+    it('is saved once when Ring has it, however often the history is checked', async () => {
+      const context = await givenUp();
+      recover(context);
+      await pass(context);
+      expect(await records(context)).toMatchObject([{ status: 'saved', eventId: 'known' }]);
+      const asked = downloads(context);
+      await motion(context, START + 6 * SECOND); // a second webhook for the same recording
+      await pass(context, 8);
+      expect(await records(context)).toMatchObject([{ status: 'saved', eventId: 'known' }]);
+      expect(context.google.videos()).toHaveLength(1);
+      expect(downloads(context)).toBe(asked);
+    });
+
+    it('is found when the check was already past it before the worker gave up', async () => {
+      const context = await givenUp();
+      recover(context);
+      later(2 * DAY);
+      const checkedTo = Date.now();
+      await context.stores.historyPositions.put({
+        accountId: account.accountId,
+        deviceId: 'd1',
+        checkedTo,
+      });
+      // Newer recordings fill the first page, so the check has to look for this one.
+      context.fake.setEvents('d1', [event('newer', checkedTo - 7 * HOUR), event('known', START)]);
+      context.fake.setEventsPerPage(1);
+      await pass(context);
+      expect((await records(context)).map(({ eventId, status }) => [eventId, status])).toEqual([
+        ['newer', 'saved'],
+        ['known', 'saved'],
+      ]);
+      expect(context.google.videos()).toHaveLength(2);
+      const before = reads(context);
+      await pass(context);
+      expect(reads(context)).toBe(before + 1); // and not again once it is saved
+    });
+
+    it('is saved a week later when Ring was still not ready the first time', async () => {
+      const context = await givenUp();
+      await pass(context);
+      expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'no_recording' }]);
+      recover(context);
+      await pass(context, 4 * 8);
+      expect(await records(context)).toMatchObject([{ status: 'saved' }]);
+      expect(context.google.videos()).toHaveLength(1);
+    });
+
+    it('is left alone after two more rounds when the video is really gone', async () => {
+      const context = await givenUp({}, 416);
+      const first = downloads(context);
+      expect(first).toBeLessThanOrEqual(7);
+      await pass(context, 4 * 9);
+      const asked = downloads(context);
+      expect(asked).toBeGreaterThan(first);
+      expect(asked).toBeLessThanOrEqual(3 * 7);
+
+      recover(context);
+      await pass(context, 4 * 30);
+      expect(downloads(context)).toBe(asked);
+      expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'no_recording' }]);
+      const which = {
+        from: 0,
+        lookedBefore: { any: Date.now(), no_destination: 0, storage_full: 0 },
+        fullBefore: 0,
+        notReadyFor: 7 * DAY,
+      };
+      // Nor does it make every check read back to it.
+      expect(await context.stores.clips.firstGap(account.accountId, 'd1', which)).toBeUndefined();
+    });
+
+    it('keeps the parts of a long recording that were saved before', async () => {
+      const context = await linked();
+      const listed = event('long', START, { end: START + 20 * MINUTE });
+      context.fake.setEvents('d1', [listed]);
+      vi.setSystemTime(listed.end);
+      await motion(context, START + 5 * SECOND);
+      // The first part arrives, the second does not. The parts are asked for one by one.
+      const { downloadClip } = context.client;
+      context.client.downloadClip = (auth, deviceId, clip) =>
+        clip.start === START
+          ? downloadClip(auth, deviceId, clip)
+          : Promise.reject(new RingApiError('media download', 425));
+      await work(context);
+      expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'no_recording' }]);
+      expect(context.google.videos()).toHaveLength(1);
+
+      context.client.downloadClip = downloadClip;
+      await pass(context, 3);
+      expect(await records(context)).toMatchObject([{ status: 'saved' }]);
+      expect(context.google.videos()).toHaveLength(2);
+    });
+
+    it('stays lost when it happened before a break in the plan, or the plan is over', async () => {
+      const context = await givenUp();
+      recover(context);
+      const before = downloads(context);
+      context.fake.setSubscriptions(account.accountId, []);
+      await pass(context);
+      context.fake.setSubscriptions(account.accountId, plan);
+      await pass(context, 2);
+      expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'no_recording' }]);
+      expect(downloads(context)).toBe(before);
+    });
+
+    it('is not brought back after the customer removed the account', async () => {
+      const context = await givenUp();
+      recover(context);
+      const before = downloads(context);
+      await context.connections.remove(account.accountId);
+      await pass(context, 2);
+      expect(await records(context)).toEqual([]);
+      expect(downloads(context)).toBe(before);
+      expect(context.google.videos()).toEqual([]);
+    });
+
+    it('does not touch the same recording id of another customer', async () => {
+      const context = await givenUp();
+      const other = { accountId: 'ava1.ring.account.other', email: 'other@example.com' };
+      await link(context, other, 'code-2');
+      const theirs = gap(START + 3 * DAY, {
+        id: 'theirs',
+        accountId: other.accountId,
+        reason: 'no_recording',
+        eventId: 'known',
+      });
+      await context.stores.clips.add(theirs);
+      recover(context);
+      await pass(context, 2);
+      expect(await records(context)).toMatchObject([{ status: 'saved' }]);
+      expect(await context.stores.clips.get('theirs')).toEqual(theirs);
+      expect(context.google.videos()).toHaveLength(1);
+    });
+
+    it('is left to the computer when there is no Google Drive', async () => {
+      const context = await givenUp({ companion: true });
+      recover(context);
+      await disconnectDrive(context);
+      await context.stores.companions.add({
+        id: 'nas',
+        accountId: account.accountId,
+        name: 'NAS',
+        tokenHash: 'hash',
+        pairedAt: Date.now(),
+      });
+      // The computer still gets it offered, so "waiting" would only hide that it is missing.
+      const nas = (await context.stores.companions.listByAccount(account.accountId))[0]!;
+      expect(await context.stores.companions.pending(nas, 0, 10)).toHaveLength(1);
+      await pass(context, 2);
+      expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'no_recording' }]);
+    });
+  });
+
   it('starts soon after a computer is connected', async () => {
     const clipTime = LINKED + DAY;
     const context = await linked({ drive: false, companion: true });
@@ -700,7 +893,6 @@ describe('check for missed clips', () => {
       await context.stores.historyPositions.put({ accountId: account.accountId, deviceId });
     }
 
-    const { RingApiError } = await import('../src/ring/http.js');
     const asked: string[] = [];
     const busy = createHistoryCheck({
       ...context,
