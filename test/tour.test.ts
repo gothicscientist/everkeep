@@ -117,10 +117,10 @@ describe('first-visit tour', () => {
     };
     const eventTime = Date.now();
     const troubles: [words: string, start: () => unknown, end: () => unknown][] = [
-      ['Ring is signed out', () => ring('needs_relink'), () => ring('active')],
-      ['Google Drive stopped accepting saves', () => drive('needs_reconnect'), () => drive('active')],
+      ['Ring signed out', () => ring('needs_relink'), () => ring('active')],
+      ['Reconnect Google Drive', () => drive('needs_reconnect'), () => drive('active')],
       [
-        'Full. Free up space',
+        'Free up space',
         () =>
           stores.clips.add({
             id: 'full', accountId, deviceId: 'd1', kind: 'motion', eventTime, createdAt: eventTime,
@@ -128,15 +128,15 @@ describe('first-visit tour', () => {
           }),
         () => stores.clips.delete('full'),
       ],
-      ['Your plan ended', () => plan(-1), () => plan(30)],
-      ['Ring is not answering', () => fake.failNext('GET /v1/devices', 400), () => undefined],
+      ['Restart your plan', () => plan(-1), () => plan(30)],
+      ['Last checked', () => fake.failNext('GET /v1/devices', 400), () => undefined],
       [
         'Video encryption is on',
         () => fake.setDevices(accountId, [{ ...camera, encrypted: true }]),
         () => fake.setDevices(accountId, [camera]),
       ],
       [
-        'You are paying for a camera that cannot be saved',
+        'Encrypted camera in plan',
         () => {
           fake.setDevices(accountId, [camera, { ...second, encrypted: true }]);
           fake.setSubscriptions(accountId, [
@@ -154,7 +154,7 @@ describe('first-visit tour', () => {
         () => fake.setDevices(accountId, [camera]),
       ],
       [
-        'Motion detection is off',
+        'Motion off',
         () => fake.setDevices(accountId, [{ ...camera, motion: 'off' }]),
         () => fake.setDevices(accountId, [camera]),
       ],
@@ -181,10 +181,9 @@ describe('first-visit tour', () => {
     const porch = { id: 'd2', name: 'Porch' };
     const cookie = cookieOf(await link(context, alice));
     for (const [words, first, devices] of [
-      ['Ring shared no cameras', 'Start your plan', []],
-      // No plan could save these, so nobody is told to start one.
+      ['No cameras shared from Ring', 'Start your plan', []],
       ['Video encryption is on', 'No camera to save', [garage, porch].map((camera) => ({ ...camera, encrypted: true }))],
-      ['Offline', 'Start your plan', [{ ...garage, offline: true }]],
+      ['Not in plan', 'Start your plan', [{ ...garage, offline: true }]],
     ] as const) {
       context.fake.setDevices(accountId, [...devices]);
       const page = await open(context, cookie, '/ring/linked');

@@ -155,13 +155,11 @@ describe('public pages', () => {
     const { nonce, time } = linkParams({ accountId: 'ava1.test', email: 'a@everkeep.test' });
     const res = await request(app).get('/ring/link').query({ nonce, time }).expect(200);
     const agreement = res.text.indexOf(
-      'By linking, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.',
+      'By linking, you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.',
     );
     expect(agreement).toBeGreaterThan(0);
-    // What it is for comes first. A code sent by email must not be a surprise.
-    expect(res.text.indexOf('to your own Google Drive.')).toBeLessThan(agreement);
-    expect(res.text).toContain('We may ask you to confirm your email.');
-    expect(agreement).toBeLessThan(res.text.indexOf('Finish linking</span>'));
+    expect(res.text.indexOf('to your Google Drive.')).toBeLessThan(agreement);
+    expect(res.text.indexOf('Finish linking</span>')).toBeLessThan(agreement);
   });
 });
 

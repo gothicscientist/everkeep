@@ -32,10 +32,16 @@
     hideDismissed(document);
   });
 
-  // A first-time customer's own time zone, instead of New York's. They can still change it.
-  for (const select of document.querySelectorAll('select[data-guess-zone]')) {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if ([...select.options].some(({ value }) => value === zone)) select.value = zone;
+  // Auto-detect browser timezone silently for hidden onboarding inputs and Settings dropdowns.
+  const guessedZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (guessedZone) {
+    for (const el of document.querySelectorAll('[data-guess-zone]')) {
+      if (el.localName === 'select') {
+        if ([...el.options].some(({ value }) => value === guessedZone)) el.value = guessedZone;
+      } else if (el.localName === 'input') {
+        el.value = guessedZone;
+      }
+    }
   }
 
   // Ring did not give the picture: the plain clip tile stays, without a broken image on it.
@@ -204,6 +210,21 @@
     });
   }
 
+  // Use the larger side of the trigger, excluding the fixed mobile tabs.
+  const placeMenu = (menu) => {
+    const rect = menu.querySelector('summary').getBoundingClientRect();
+    const bottom = document.querySelector('.tabs')?.getBoundingClientRect().top || window.innerHeight;
+    menu.classList.toggle('opens-up', rect.top > bottom - rect.bottom);
+  };
+  document.addEventListener('toggle', ({ target }) => {
+    if (target.open && target.matches?.('.clip-more')) placeMenu(target);
+  }, true);
+  if (document.querySelector('[data-live-list]')) {
+    window.addEventListener('resize', () => {
+      for (const menu of document.querySelectorAll('.clip-more[open]')) placeMenu(menu);
+    });
+  }
+
   // 5. Keeps an open Clips page true. It asks for itself again and says which version it
   // shows. When any word changed, the server's status, offer and clips replace the old ones.
   // The search form stays as it is, so nothing the customer is typing gets lost.
@@ -238,10 +259,14 @@
     const show = (html) => {
       const fresh = new DOMParser().parseFromString(html, 'text/html');
       hideDismissed(fresh);
-      // An open "Add to incident" menu stays open.
-      for (const menu of document.querySelectorAll('[data-clip] .clip-add[open]')) {
+      // Keep any open clip overflow menu open across live updates.
+      for (const menu of document.querySelectorAll('[data-clip] .clip-more[open]')) {
         const row = rowOf(fresh, menu.closest('[data-clip]').dataset.clip);
-        row?.querySelector('.clip-add')?.setAttribute('open', '');
+        const next = row?.querySelector('.clip-more');
+        if (next) {
+          next.classList.toggle('opens-up', menu.classList.contains('opens-up'));
+          next.open = true;
+        }
       }
       const focused = document.activeElement;
       const focusedClip = focused?.closest('[data-clip]')?.dataset.clip;

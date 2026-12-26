@@ -28,10 +28,8 @@ import {
 } from '../ui/plan.js';
 import {
   ALL_ENCRYPTED,
-  MISSING_CLIPS,
   motionOffNotice,
   noCameras,
-  OFFLINE_MEANS,
   THESE_ENCRYPTED,
 } from '../ui/ringSettings.js';
 import { accountLabels, planState } from './accountState.js';
@@ -63,25 +61,27 @@ export const DEFAULT_TIME_ZONE = 'America/New_York';
 export const SIGN_IN = `<div class="act"><a class="btn" href="/auth/sign-in"><span>Sign in to Everkeep</span></a></div>
 ${NEW_HERE}`;
 
-/** Ring runs billing. We only point the customer at it. */
-export const CANCEL_STEPS =
-  'To stop paying, open Ring My Apps in the Ring app and change or cancel your Everkeep plan. ' +
-  'The change takes effect at the end of the billing period.';
+export const CANCEL_STEPS = 'Manage or cancel anytime in Ring My Apps.';
 
-/** The same words everywhere: nobody should delete the account to stop paying. */
-export const DELETION_BILLING = 'Deleting your account does not stop Ring from charging you.';
+export const DELETION_BILLING = 'Deleting your account does not cancel Ring billing.';
 
-/** Shown when Ring no longer accepts our access. Only opening Everkeep from Ring fixes it. */
 export const RING_SIGNED_OUT =
-  '<aside class="notice warn"><strong>Ring is signed out</strong><p>New clips are not saved. Open Everkeep from the Ring app to link it again.</p></aside>';
+  '<aside class="slim-bar warn"><span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>Ring signed out · Open Everkeep from Ring</span></span></aside>';
 
-/** Without a `saved` zone, app.js picks the browser's own. */
+/** Manual time zone selector tucked inside Settings. */
 export function timeZoneSelect(saved: string | undefined): string {
   const selected = saved ?? DEFAULT_TIME_ZONE;
-  const zones = Intl.supportedValuesOf('timeZone')
+  // Intl omits UTC and some accepted aliases. Keep the customer's exact choice.
+  const zones = [...new Set(['UTC', ...Intl.supportedValuesOf('timeZone'), selected])]
     .map((zone) => `<option${zone === selected ? ' selected' : ''}>${escapeHtml(zone)}</option>`)
     .join('');
-  return `<label>Your time zone, used in folder and file names <select name="timeZone"${saved ? '' : ' data-guess-zone'}>${zones}</select></label>`;
+  return `<label>Time zone <select name="timeZone"${saved ? '' : ' data-guess-zone'}>${zones}</select></label>`;
+}
+
+/** Silent browser-detected time zone input for frictionless onboarding. */
+export function timeZoneHidden(saved: string | undefined): string {
+  const selected = saved ?? DEFAULT_TIME_ZONE;
+  return `<input type="hidden" name="timeZone" value="${escapeHtml(selected)}"${saved ? '' : ' data-guess-zone'}>`;
 }
 
 export function send(
@@ -113,63 +113,59 @@ function cameraLine(
   accountId: string,
   planMode: CameraPlanMode,
   signedOut: boolean,
-  /** Ring answered just now. */
   answered: boolean,
-  /** Ring said just now what is in the plan. */
   planAnswered: boolean,
-): string {
-  const missed = camera.missed === 1 ? '1 event was' : `${camera.missed} events were`;
-  const status =
-    camera.encrypted === true
-      ? 'Video encryption is on, so Everkeep cannot save this camera.'
-      : !camera.inPlan && !camera.isCamera
-        ? 'Ring did not say whether this is a camera.'
-        : planMode === 'unknown'
-          ? ''
-          : !camera.inPlan
-            ? `${
-                planMode === 'none'
-                  ? 'Not saved.'
-                  : planAnswered
-                    ? 'Not in your Everkeep plan, so it is not being saved.'
-                    : 'Not in your plan when Ring last answered.'
-              }${
-                camera.missed ? ` ${missed} not saved in the past 7 days.` : ''
-              }`
-            : camera.encrypted === false
-              ? 'In your plan.'
-              : 'In your plan. Ring did not say whether video encryption is on.';
-  // The label carries the meaning; its color only repeats it.
-  // While Ring is signed out or not answering, what it said last may no longer be true.
-  const connection =
-    signedOut || !answered || camera.online === undefined
-      ? ''
-      : camera.online
-        ? '<span class="chip">Online</span>'
-        : '<span class="chip off">Offline now</span>';
-  const detail = [status, connection].filter(Boolean).join(' ');
+  destinationReady: boolean,
+): { html: string; saving: boolean } {
+  let chip: string;
+  let saving = false;
+  if (camera.encrypted === true) {
+    chip = '<span class="chip warn">Encrypted</span>';
+  } else if (signedOut) {
+    chip = '<span class="chip off">Signed out</span>';
+  } else if (planMode === 'unknown') {
+    chip = '<span class="chip warn">Unconfirmed</span>';
+  } else if (!camera.inPlan) {
+    chip = !camera.isCamera
+      ? '<span class="chip off">Not a camera</span>'
+      : `<span class="chip off">${planMode === 'active' && !planAnswered ? 'Unconfirmed' : 'Not in plan'}</span>`;
+  } else if (answered && camera.online === false) {
+    chip = '<span class="chip warn">Offline</span>';
+  } else if (answered && camera.motionOff) {
+    chip = '<span class="chip warn">Motion off</span>';
+  } else if (camera.encrypted === undefined) {
+    chip = '<span class="chip off">Unverified</span>';
+  } else {
+    saving = destinationReady;
+    chip = `<span class="chip">${saving ? 'Saving' : 'In plan'}</span>`;
+  }
+
   const check =
     signedOut || camera.encrypted === false
       ? ''
-      : `<form method="post" action="/api/cameras/check">
+      : `<form class="inline" method="post" action="/api/cameras/check">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
 <input type="hidden" name="deviceId" value="${escapeHtml(camera.id)}">
-<button class="btn soft sm" type="submit"><span>Check ${escapeHtml(camera.name)} again</span></button>
+<button class="cam-recheck" type="submit">Recheck<span class="sr-only"> ${escapeHtml(camera.name)}</span></button>
 </form>`;
-  return `<li><strong>${escapeHtml(camera.name)}</strong>${detail ? `: ${detail}` : ''}${check}</li>`;
+
+  const html = `<li><div class="grow"><strong>${escapeHtml(camera.name)}</strong></div><div class="cam-row-actions">${chip}${check}</div></li>`;
+  return { html, saving };
 }
 
-/** Never suggest paying for a sensor, or for a camera that may turn out to be encrypted. */
 const isWorthAdding = (camera: Pick<Camera, 'inPlan' | 'isCamera' | 'encrypted'>) =>
   !camera.inPlan && camera.isCamera && camera.encrypted === false;
 
-const ENCRYPTION_STEPS = `<p>To save an encrypted camera:</p>
-<ol><li>Open the Ring app.</li><li>Pause TAKE, or turn off end-to-end encryption.</li><li>Come back and check the camera again.</li></ol>
-<p><a href="https://ring.com/support/articles/m508l/Using-TAKE-Throw-Away-the-Key-Encryption">What this changes in Ring</a></p>`;
+const ENCRYPTION_STEPS = `<details class="quiet-disclosure">
+<summary>How to enable encrypted cameras</summary>
+<div class="quiet-disclosure-body">
+<ol class="ring-steps" role="list"><li>Open the Ring app</li><li>Pause TAKE or turn off video encryption</li><li>Tap Recheck above</li></ol>
+<p class="sub"><a href="https://ring.com/support/articles/m508l/Using-TAKE-Throw-Away-the-Key-Encryption">Ring encryption guide</a></p>
+</div>
+</details>`;
 
-// Google ends the whole grant, so every Ring account that saves to this login stops too.
-const SHARED_GOOGLE_LOGIN = 'Other Ring accounts using the same Google login also lose Drive access.';
-const DISCONNECT_KEEPS = 'Saved clips stay in your Drive. Ring billing continues.';
+const SHARED_GOOGLE_LOGIN = 'Other Ring accounts on this Google login stop saving too.';
+const DISCONNECT_KEEPS = 'Saved clips stay in Drive. Ring billing continues.';
 
 export function accountRouter(deps: AccountRouterDeps): Router {
   const router = Router();
@@ -188,48 +184,49 @@ export function accountRouter(deps: AccountRouterDeps): Router {
   }
 
   /** Two taps, because it stops the backup. */
-  const disconnectForm = (accountId: string) => `<details>
+  const disconnectForm = (accountId: string) => `<details class="quiet-disclosure">
 <summary>Disconnect Google Drive</summary>
-<form class="stack-sm" method="post" action="/api/drive/disconnect">
+<form class="quiet-disclosure-body" method="post" action="/api/drive/disconnect">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
-<p>Everkeep stops saving there. ${SHARED_GOOGLE_LOGIN}</p>
-<p>${DISCONNECT_KEEPS}</p>
+<p class="sub">${DISCONNECT_KEEPS} ${SHARED_GOOGLE_LOGIN}</p>
 <div><button class="btn danger sm" type="submit"><span>Disconnect</span></button></div>
 </form>
 </details>`;
 
-  /** `todo` is true while Google Drive is the thing the customer has to fix. */
   async function driveSection(
     accountId: string,
     savedZone: string | undefined,
-    /** Its button is gold only when it is the next thing to do. */
     next: boolean,
-    /** The plan comes first, and the panel above says how to get one. */
     afterPlan: boolean,
-    /** Says which Ring account this is for, when there are more. */
     label: string,
   ): Promise<{ html: string; todo: boolean; isNew: boolean }> {
     if (!deps.drive) return { html: '', todo: false, isNew: false };
     const status = await deps.drive.destination.status(accountId);
     if (status === 'active') {
       const full = await deps.stores.clips.waitingForSpace(accountId, now() - 3 * DAY_MS);
-      const html = `<h2>Google Drive</h2>${full ? label : ''}${
+      const html = `<div class="spread"><h2>Google Drive</h2><span class="chip${full ? ' warn' : ''}">${full ? 'Full' : 'Connected'}</span></div>${full ? label : ''}${
         full
-          ? `<p>Full. Free up space today and the waiting clips are saved.</p>
-<div><a class="btn ${next ? 'gold' : 'soft'}" href="${GOOGLE_STORAGE}"><span>See what fills it</span></a></div>`
-          : '<p>Connected. Clips are saved in a folder called Everkeep.</p>'
+          ? `<p class="sub">Free up space to save waiting clips.</p>
+<div class="act"><a class="btn ${next ? 'gold' : 'soft'}" href="${GOOGLE_STORAGE}"><span>Manage storage</span></a></div>`
+          : '<p class="sub">Saving plain MP4s to your Everkeep folder.</p>'
       }${disconnectForm(accountId)}`;
       return { html, todo: full, isNew: false };
     }
-    const notice =
+    const heading =
       status === 'needs_reconnect'
-        ? '<p>Google Drive stopped accepting saves. Connect it again.</p>'
-        : '<p>Everkeep can only see the files it creates there. An average home may use about 11 GB a month, so check your free space.</p>';
-    const html = `<h2>${afterPlan && status === 'none' ? 'Then connect Google Drive' : 'Google Drive'}</h2>${label}${notice}
-<form class="stack" method="post" action="/api/drive/connect">
+        ? 'Reconnect Google Drive'
+        : afterPlan
+          ? 'Then connect Google Drive'
+          : 'Connect Google Drive';
+    const sub =
+      status === 'needs_reconnect'
+        ? 'Google signed Everkeep out.'
+        : 'Saves clips as plain MP4s in your Everkeep folder.';
+    const html = `<h2>${heading}</h2>${label}<p class="sub">${sub}</p>
+<form class="stack-sm" method="post" action="/api/drive/connect">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
-${timeZoneSelect(savedZone)}
-<div><button class="btn ${next ? 'gold' : 'soft'}" type="submit"><span>${status === 'needs_reconnect' ? 'Reconnect' : 'Connect'} Google Drive</span></button></div>
+${timeZoneHidden(savedZone)}
+<div class="act"><button class="btn ${next ? 'gold' : 'soft'}" type="submit"><span>${status === 'needs_reconnect' ? 'Reconnect' : 'Connect'} Google Drive</span></button></div>
 </form>${status === 'needs_reconnect' ? disconnectForm(accountId) : ''}`;
     return { html, todo: true, isNew: status === 'none' };
   }
@@ -237,6 +234,7 @@ ${timeZoneSelect(savedZone)}
   async function cameraSection(
     accountId: string,
     timeZone: string,
+    destinationReady: boolean,
   ): Promise<{
     html: string;
     plan: PlanAnswer;
@@ -316,21 +314,21 @@ ${timeZoneSelect(savedZone)}
           !camera.motionOff,
       );
     const old = !signedOut && asOf !== undefined ? dateAndTime(asOf, timeZone) : undefined;
-    const planLine = signedOut
-      ? '<p>Your plan can be checked after Ring is linked again.</p>'
+    const rows = cameras.map((camera) =>
+      cameraLine(camera, accountId, planMode, signedOut, answered, planAnswered, destinationReady),
+    );
+    const saving = rows.filter((row) => row.saving).length;
+    const headerMeta = signedOut
+      ? 'Ring signed out'
       : planMode === 'unknown'
-        ? '<p>We could not check your plan.</p>'
+        ? 'Plan unconfirmed'
         : total > 0 && planMode === 'active'
-          ? `<p>${covered} of ${total} cameras covered.</p>`
+          ? `${destinationReady ? saving : covered} of ${total} ${destinationReady ? 'saving' : 'in plan'}`
           : '';
     const html = [
-      old ? `<p>Ring is not answering. This is from ${old.date}, ${old.time}.</p>` : '',
-      planLine,
-      `<ul>${cameras.map((camera) => cameraLine(camera, accountId, planMode, signedOut, answered, planAnswered)).join('')}</ul>`,
-      !signedOut && answered && cameras.some((camera) => camera.online === false)
-        ? `<p>${OFFLINE_MEANS}</p>`
-        : '',
-      // Only what Ring said just now, and only for cameras Everkeep saves.
+      `<div class="spread"><h2>Cameras</h2>${headerMeta ? `<span class="muted">${escapeHtml(headerMeta)}</span>` : ''}</div>`,
+      old ? `<p class="sub">Last checked ${old.date}, ${old.time}.</p>` : '',
+      `<ul class="rows bare">${rows.map((row) => row.html).join('')}</ul>`,
       answered && planMode === 'active'
         ? motionOffNotice(
             cameras
@@ -339,17 +337,12 @@ ${timeZoneSelect(savedZone)}
           )
         : '',
       canAdd
-        ? '<p>To add a camera, open Ring My Apps in the Ring app and change your Everkeep plan.</p>'
+        ? `<p class="sub">Add cameras in Ring My Apps · ${PRICE}.</p>`
+        : '',
+      paidButUnsavable
+        ? `<p class="sub"><strong class="bad">Encrypted camera in plan.</strong> ${CANCEL_STEPS}</p>`
         : '',
       cameras.some((camera) => camera.encrypted) ? ENCRYPTION_STEPS : '',
-      paidButUnsavable
-        ? `<p><strong>You are paying for a camera that cannot be saved.</strong> ${CANCEL_STEPS}</p>`
-        : '',
-      // Without a plan, or signed out of Ring, those are the reason and not the camera's settings.
-      planMode === 'active'
-        ? `<details><summary>Is a clip missing?</summary><p>${MISSING_CLIPS}</p></details>`
-        : '',
-      '<p class="sub"><a href="/help">Is a camera missing here?</a></p>',
     ].join('');
     return { html, ...facts, savable: covered > 0, working };
   }
@@ -390,13 +383,12 @@ ${whose}${planUnknown({ page: '/ring/linked', ended, offer: offerFor(accounts), 
     const kept = accounts.reduce((sum, account) => sum + account.kept, 0);
     const why =
       kind === 'ended'
-        ? `${alone ? `Your plan ended ${ended}.` : 'Your plans ended.'} New clips are not saved. ${clipsStay(kept)}`.trim()
+        ? `${alone ? `Ended ${ended}.` : 'Plans ended.'} ${clipsStay(kept)}`.trim()
         : WHAT_YOU_GET;
     const plans = alone ? 'your plan' : 'your plans';
     return `${open}<h2>${kind === 'ended' ? 'Restart' : 'Start'} ${plans}</h2>
 ${whose}${checked ? checkedNotice('none') : ''}
-<p>${why}</p>
-<p><strong>${PRICE}.</strong> Billed by Ring.</p>
+<p class="sub">${why} <strong>${PRICE}</strong> · Billed by Ring.</p>
 ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}</div>`;
   }
 
@@ -431,7 +423,17 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
     const sections = [];
     const read = [];
     for (const connection of connections) {
-      read.push({ connection, cameras: await cameraSection(connection.accountId, timeZone) });
+      const driveOk =
+        deps.drive !== undefined &&
+        (await deps.drive.destination.status(connection.accountId)) === 'active' &&
+        !(await deps.stores.clips.waitingForSpace(connection.accountId, now() - 3 * DAY_MS));
+      const pcOk =
+        deps.companionSection !== undefined &&
+        (await deps.stores.companions.listByAccount(connection.accountId)).length > 0;
+      read.push({
+        connection,
+        cameras: await cameraSection(connection.accountId, timeZone, driveOk || pcOk),
+      });
     }
     const labels = accountLabels(
       read.map(({ connection: { accountId, linkedAt }, cameras: { names } }) => ({
@@ -503,7 +505,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
       const noneReadable = noSavableCamera && cameras.encrypted;
       if (noneReadable || (noSavableCamera && drive.isNew)) {
         const lead = noneReadable
-          ? `<h2>No camera to save</h2><p>${several ? THESE_ENCRYPTED : ALL_ENCRYPTED} You can keep it on, or change it in the Ring app.</p>`
+          ? `<h2>No camera to save</h2><p class="sub">${several ? THESE_ENCRYPTED : ALL_ENCRYPTED}</p>`
           : '';
         const later = blocked
           ? planLater(
@@ -511,18 +513,19 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
             )
           : '';
         panels.push(
-          `<div class="panel${todo}">${lead}${whose}${cameras.html}${later}${drive.todo ? '' : drive.html}${computer}</div>`,
+          `<div class="panel${todo}">${lead}${whose}${cameras.html}${later}${computer}</div>`,
         );
-        if (drive.todo) panels.push(`<div class="panel">${drive.html}</div>`);
+        if (drive.html) panels.push(`<div class="panel">${drive.html}</div>`);
       } else {
         if (drive.todo) {
-          panels.push(
-            `<div class="panel${todo}">${drive.html}</div>`,
-          );
+          panels.push(`<div class="panel${todo}">${drive.html}</div>`);
         }
         panels.push(
-          `<div class="panel${drive.todo ? '' : todo}">${whose}${cameras.html}${drive.todo ? '' : drive.html}${computer}</div>`,
+          `<div class="panel${drive.todo ? '' : todo}">${whose}${cameras.html}${computer}</div>`,
         );
+        if (!drive.todo && drive.html) {
+          panels.push(`<div class="panel">${drive.html}</div>`);
+        }
       }
     }
     if (deps.drive) {
@@ -567,10 +570,6 @@ ${showChecked && answer === 'no_answer' ? checkButton('/ring/linked', true, 'sof
 ${showChecked && goToClips ? clipsButton : ''}
 ${done}
 ${panels.join('')}
-<div class="panel">
-<p>Everkeep saves motion and doorbell clips recorded after linking, without sound.</p>
-${goToClips && !showChecked ? clipsButton : ''}<p class="sub">Signed in as ${escapeHtml(user.email)}. <a href="/account/delete">Delete my account</a></p>
-</div>
 ${user.tourSeen || trouble ? '' : tour({ auto: true, pc: deps.companionSection !== undefined, end: left > 0 ? 'Finish setup' : 'Done' })}`,
       { nav: 'settings' },
     );
@@ -633,6 +632,21 @@ ${user.tourSeen || trouble ? '' : tour({ auto: true, pc: deps.companionSection !
               : 'Everkeep could not check your plan. Your cameras lets you check it again.';
       send(res, 200, `${camera.name} is not encrypted`, `<p>${next}</p>${back}`);
     }
+  });
+
+  router.post('/api/settings/timezone', form, async (req, res) => {
+    const user = await signedIn(req);
+    if (!user || req.get('origin') !== deps.publicBaseUrl) {
+      send(res, 403, 'Request refused', SIGN_IN);
+      return;
+    }
+    const timeZone: unknown = req.body?.timeZone;
+    if (typeof timeZone !== 'string' || !isTimeZone(timeZone)) {
+      send(res, 400, 'Invalid time zone', '<p><a href="/settings">Back to Settings</a></p>');
+      return;
+    }
+    await deps.stores.users.setTimeZone(user.id, timeZone);
+    res.redirect(303, '/settings?tz=1');
   });
 
   router.post('/api/drive/connect', form, async (req, res) => {

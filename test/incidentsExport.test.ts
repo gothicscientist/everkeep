@@ -158,7 +158,7 @@ describe('incident timeline lanes', () => {
         const from = random();
         return clip(statuses[Math.floor(random() * 5)]!, from, from + random() * 0.2);
       });
-      for (const size of [{ min: 11, step: 1 }, { min: 1.5, step: 0.25 }]) {
+      for (const size of [{ min: 19, step: 1 }, { min: 1.5, step: 0.25 }]) {
         const { blocks, rows } = layoutLane(items, size);
         expect(blocks.flatMap((b) => b.items).sort()).toEqual(items.map((i) => i.item).sort());
         expect(rows).toBeLessThanOrEqual(5);
@@ -200,7 +200,7 @@ describe('incident timeline lanes', () => {
     const track = page.split('class="lane-track')[1]!.split('</div>')[0]!;
     expect(track).toMatch(/^ rows-2"/);
     expect(track).toMatch(/lane-seg l-0 w-\d+" [^>]*title="28 clips, 10:00 AM to 2:30 PM. Saved"[^>]*><b>28<\/b>/);
-    expect(track).toMatch(/lane-seg unsaved l-\d+ w-11 r-1"/);
+    expect(track).toMatch(/lane-seg unsaved l-\d+ w-19 r-1"/);
   });
 });
 
@@ -223,7 +223,7 @@ describe('what an incident download can hold', () => {
 
     const page = (await context.get(context.incident).expect(200)).text;
     expect(page).toContain('btn gold" data-export-trigger');
-    expect(page).toContain('1 saved clip is only on your PC or NAS, so the ZIP leaves it out.');
+    expect(page).toContain('1 clip only on PC/NAS left out of ZIP.');
   });
 
   it('reports nothing left out when every saved video is in the ZIP', async () => {
@@ -243,17 +243,16 @@ describe('what an incident download can hold', () => {
     const context = await customer({ companion: true });
     await context.attach('pc', 'pc');
     const page = (await context.get(context.incident).expect(200)).text;
-    expect(page).toContain('This video is only on your PC or NAS');
-    expect(page).toContain('Summary PDF only. The ZIP has no videos.');
+    expect(page).toContain('Clips only on PC/NAS · PDF only');
     expect(page).not.toContain('btn gold" data-export-trigger');
     expect(page).not.toContain('Plain MP4s');
-    expect((await context.get('/incidents')).text).toContain('Not in Google Drive');
+    expect((await context.get('/incidents')).text).toContain('Not in Drive');
 
     // Without the PC and NAS program there is no word about a PC.
     const other = await customer();
     await other.attach('nowhere', 'nowhere');
     const plain = (await other.get(other.incident).expect(200)).text;
-    expect(plain).toContain('This video is not in Google Drive');
+    expect(plain).toContain('Clips not in Drive · PDF only');
     expect(plain).not.toMatch(/\bPC\b|\bNAS\b/);
     expect(plain).not.toContain('btn gold" data-export-trigger');
   });
@@ -261,11 +260,11 @@ describe('what an incident download can hold', () => {
   it('does not call an incident ready for export while Google Drive is disconnected', async () => {
     const context = await customer();
     await context.attach('kept', 'drive');
-    expect((await context.get('/incidents')).text).toContain('>Export ready<');
+    expect((await context.get('/incidents')).text).toContain('>Ready<');
     await context.stores.drive.remove(alice.accountId);
     const index = (await context.get('/incidents')).text;
-    expect(index).not.toContain('Export ready');
-    expect(index).toContain('Google Drive disconnected');
+    expect(index).not.toContain('>Ready<');
+    expect(index).toContain('Drive off');
     const page = (await context.get(context.incident)).text;
     expect(page).toContain('1 fingerprint<');
     expect(page).not.toContain('verified');
@@ -317,7 +316,7 @@ describe('case summary PDF words', () => {
       // The bar fades out, and the key says why, only while the end is not known.
       const open = words === unknown;
       expect(/class="lane-seg gap open /.test(texts[0]!)).toBe(open);
-      expect(texts[0]!.includes('Fading = offline, end not known')).toBe(open);
+      expect(texts[0]!.includes('End unknown')).toBe(open);
       for (const pdf of texts.slice(1)) {
         expect(pdf.includes('Fading orange = offline, end not known')).toBe(open);
       }

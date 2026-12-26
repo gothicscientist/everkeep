@@ -30,7 +30,7 @@ describe('account linking', () => {
     const cookie = res.headers['set-cookie']![0]!;
     expect(cookie).toContain('HttpOnly');
 
-    const done = await request(context.app).get('/ring/linked').set('Cookie', cookie);
+    const done = await request(context.app).get('/settings').set('Cookie', cookie);
     expect(done.text).toContain('alice@example.com');
 
     const stored = await context.stores.connections.get(alice.accountId);

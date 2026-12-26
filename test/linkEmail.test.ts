@@ -63,7 +63,7 @@ describe('when Ring fails to give the email', () => {
 
     w.fake.failNext(PROFILE, status);
     const res = await w.post('/api/link', {}, linkParams(alice)).expect(303);
-    const done = await request(w.app).get('/ring/linked').set('Cookie', res.headers['set-cookie']!);
+    const done = await request(w.app).get('/settings').set('Cookie', res.headers['set-cookie']!);
     expect(done.text).toContain('alice@example.com');
     expect(w.sent).toEqual([]);
   });
@@ -131,7 +131,7 @@ describe('typed email', () => {
     const code = w.code();
     const res = await w.enter(`${code.slice(0, 3)} ${code.slice(3)}`).expect(303);
     expect(res.headers.location).toBe('/ring/linked');
-    const done = await request(w.app).get('/ring/linked').set('Cookie', res.headers['set-cookie']!);
+    const done = await request(w.app).get('/settings').set('Cookie', res.headers['set-cookie']!);
     expect(done.text).toContain('quinn@example.com');
     const [verify] = w.fake.calls('POST', INTEGRATIONS);
     expect(JSON.parse(verify!.body).account_identifier).toBe('q***n@example.com');
