@@ -183,6 +183,38 @@ async function ended() {
 }
 const no = { plan: false };
 
+/** An ordinary week with nothing wrong, for the pictures of the app on the front page. */
+async function calmWeek() {
+  const house = await connected();
+  const clips = [];
+  for (let day = 1; day <= 6; day++) {
+    for (const [camera, time, seconds, kind, subType] of [
+      ['drive', '07:48:12', 31, 'motion', 'vehicle'],
+      ['front', '12:06:40', 26, 'motion', 'package_delivery'],
+      ['front', '15:22:08', 24, 'ding'],
+      ['drive', '17:41:10', 38, 'motion', 'vehicle'],
+    ]) clips.push([camera, at(`0${day}`, time), seconds, kind, subType]);
+  }
+  for (const clip of clips.filter(([, start]) => start > now)) {
+    await house.event(...clip);
+    await house.work();
+    now += 10 * MINUTE;
+    await house.ctx.backup.runDue();
+    await house.ctx.maintain();
+  }
+  now = at('06', '18:00:00');
+  await house.ctx.maintain();
+  return house;
+}
+
+/** The server without Ring keys: only the public pages. */
+async function beforeKeys() {
+  const { createApp } = await vite.ssrLoadModule('/src/app.ts');
+  const { publicPagesRouter } = await vite.ssrLoadModule('/src/routes/publicPages.ts');
+  const company = { name: 'Sample Company', address: '1 Sample Street', state: 'Delaware', since: '2026', emailDomain: 'example.com', effectiveDate: '2026-12-01' };
+  return { ctx: { app: createApp({ notReady: () => 'not_configured', routers: [publicPagesRouter({ company, pc: false, app: false })] }) }, cookie: '' };
+}
+
 const scenes = {
   '01-link-ring': async () => ({
     ...(await linked(no)),
@@ -209,6 +241,13 @@ const scenes = {
   }),
   '15-clips-one-motion-off': async () => ({ ...(await connected({ cameras: MOTION_OFF })), path: '/clips' }),
   '31-settings-no-plan': async () => ({ ...(await linked(no)), path: '/settings' }),
+  '41-front': async () => ({ ...(await linked(no)), cookie: '', path: '/' }),
+  '42-how-it-works': async () => ({ ...(await linked(no)), cookie: '', path: '/how-it-works' }),
+  '43-how-signed-in': async () => ({ ...(await connected()), path: '/how-it-works' }),
+  '44-front-before-keys': async () => ({ ...(await beforeKeys()), path: '/' }),
+  '51-app-clips': async () => ({ ...(await calmWeek()), path: '/clips', picture: 'clips' }),
+  '52-app-plan': async () => ({ ...(await linked(no)), path: '/ring/linked', picture: 'plan' }),
+  '53-app-drive': async () => ({ ...(await linked()), path: '/ring/linked', picture: 'drive' }),
   '32-settings-plan-ended': async () => ({ ...(await ended()), path: '/settings' }),
 };
 
@@ -328,6 +367,13 @@ try {
       for (const fault of res.faults) problems.push(`${name}-${size}: ${fault}`);
       const { data } = await call('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(out, `${name}-${size}.png`), data, 'base64');
+      // The app inside the phone on the public pages: copy these to assets/ui/front.
+      if (current.picture && size === 'mobile') {
+        const webp = await call('Page.captureScreenshot', {
+          format: 'webp', quality: 90, clip: { x: 0, y: 0, width, height, scale: 0.75 },
+        });
+        writeFileSync(join(out, `${current.picture}.webp`), webp.data, 'base64');
+      }
       // The whole page too, to read what is under the fold.
       if (size === 'mobile') {
         const full = await call('Page.captureScreenshot', {

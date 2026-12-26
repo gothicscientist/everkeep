@@ -386,7 +386,15 @@ async function downloads(where, view) {
     if (kind === 'zip') await shoot(`zip-4-page-${where}`, { check: true });
     await sleep(3000);
     await shoot(`${kind}-5-later-${where}`, { part });
-    if (kind === 'zip') continue;
+    if (kind === 'zip') {
+      // Then a PDF that fails: its red words must not sit inside the green ring of the ZIP.
+      await press('[data-pdf]');
+      await letIn(0.42);
+      await evaluate('window.cut()');
+      await sleep(200);
+      await shoot(`zip-6-then-pdf-cut-${where}`, { part, check: true });
+      continue;
+    }
     // The connection breaks half way: no check.
     await press(selector);
     await letIn(0.42);

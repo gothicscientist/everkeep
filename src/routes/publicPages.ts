@@ -2,6 +2,7 @@
 import { Router } from 'express';
 import type { CompanyDetails } from '../config.js';
 import { page } from '../html.js';
+import { frontPage } from '../ui/front.js';
 import { publicPages, renderPublicPage } from '../publicPages.js';
 
 export interface PublicPagesDeps {
@@ -28,6 +29,9 @@ export function publicPagesRouter({ company, pc, app }: PublicPagesDeps): Router
     });
   }
   // The start page belongs to the app. Before the Ring keys exist, this one stands in for it.
-  router.get('/', (_req, res) => res.redirect(302, '/support'));
+  router.get('/', (_req, res) => {
+    if (company) res.type('html').send(frontPage({ pc, app }));
+    else res.redirect(302, '/support');
+  });
   return router;
 }
