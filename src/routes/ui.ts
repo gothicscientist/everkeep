@@ -31,6 +31,7 @@ import {
   planSteps,
   planUnknown,
   PRICE,
+  PRICE_LINE,
 } from '../ui/plan.js';
 import {
   ALL_ENCRYPTED,
@@ -368,7 +369,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
           ? `<li><span class="tick" aria-hidden="true">✓</span><div class="grow">${name}<div class="sub">Connected</div></div><a href="/ring/linked">Manage</a></li>`
           : driveStatus === 'needs_reconnect'
             ? `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow">${name}<div class="bad">Signed out</div></div><a class="btn soft sm" href="/ring/linked"><span>Reconnect</span></a></li>`
-            : `<li><span class="tick muted" aria-hidden="true">·</span><div class="grow">${name}<div class="sub">Not connected</div></div><a class="btn sm" href="/ring/linked"><span>Connect</span></a></li>`;
+            : `<li><span class="tick muted" aria-hidden="true">·</span><div class="grow">${name}<div class="sub">Not connected</div></div><a class="btn${need === 'active' ? '' : ' soft'} sm" href="/ring/linked"><span>Connect</span></a></li>`;
     };
     const sameDrive = accounts.every(
       ({ place }) =>
@@ -416,7 +417,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
   <h2>Plan</h2>
   ${notice}
   ${planCopy}
-  ${paidCount || showPrice ? `<p class="sub">${paidCount ? `${paidCount} ${paidCount === 1 ? 'camera' : 'cameras'} · ` : ''}${showPrice ? `${PRICE} · Billed by Ring` : ''}</p>` : ''}
+  ${paidCount ? `<p class="sub">${paidCount} ${paidCount === 1 ? 'camera' : 'cameras'}${showPrice ? ` · ${PRICE} · Billed by Ring` : ''}</p>` : showPrice ? PRICE_LINE : ''}
   ${steps}
 </section>
 
@@ -456,7 +457,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
 <section class="panel">
   <div class="spread">
     <div><strong>Account</strong><p class="sub">${escapeHtml(user.email)}</p></div>
-    <a class="btn danger sm" href="/account/delete"><span>Delete my account</span></a>
+    <a class="btn soft sm bad" href="/account/delete"><span>Delete my account</span></a>
   </div>
 </section>`;
 
@@ -749,8 +750,8 @@ ${tour({ pc })}`;
           signed_out: planDone ? `Paid through ${paidThrough.join(' & ')}` : 'Link Ring to check',
           unknown: `${whose}Plan unconfirmed. ${DO_NOT_PAY_AGAIN}${encryptedBefore ? ` ${ENCRYPTED_BEFORE}` : ''}`,
           blocked: 'Turn off encryption first',
-          ended: `${whose}${ended ? `Ended ${ended}` : 'Ended'} · ${PRICE}`,
-          new: `${whose}${PRICE} · Billed by Ring`,
+          ended: `${whose}${ended ? `Ended ${ended}` : 'Ended'}<br>${PRICE}`,
+          new: `${whose}${PRICE}`,
         }[need],
         action:
           need === 'unknown'

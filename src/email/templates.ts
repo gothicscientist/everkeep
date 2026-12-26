@@ -377,6 +377,12 @@ function joinList(items: string[]): string {
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
+/** On a narrow phone a line never breaks inside "Dec 25, 2026" or "2:20 PM". For HTML only. */
+const wholeTimes = (words: string) =>
+  words
+    .replace(/\b[A-Z][a-z]{2} \d{1,2}, \d{4}\b/g, (date) => date.replaceAll(' ', '\u00a0'))
+    .replace(/\s(?=[AP]M\b)/g, '\u00a0');
+
 export function renderOfflineGapEmail(input: {
   cameras: string[];
   sinceText: string;
@@ -428,7 +434,7 @@ export function renderOfflineGapEmail(input: {
     ? `<ul style="margin:0 0 14px 0;padding:0;list-style:none;">${rows
         .map(
           (row) =>
-            `<li style="padding:8px 0;border-bottom:1px solid #EAE5D5;"><strong>${escapeHtml(row.name)}</strong><br><span style="color:#55665E;">${escapeHtml(row.detail)}</span></li>`,
+            `<li style="padding:8px 0;border-bottom:1px solid #EAE5D5;"><strong>${escapeHtml(row.name)}</strong><br><span style="color:#55665E;">${escapeHtml(wholeTimes(row.detail))}</span></li>`,
         )
         .join('')}</ul>`
     : `<p style="margin:0 0 8px 0;">${escapeHtml(effect)}</p>`;
@@ -441,7 +447,7 @@ ${others ? `<p style="margin:0 0 8px;color:#146445;">${escapeHtml(others)}</p>` 
     preview: `${since} ${effect}`,
     bannerTone: 'quiet',
     headline: title,
-    subline: showList ? effect : since,
+    subline: showList ? effect : wholeTimes(since),
     bodyHtml,
     cta: { label: 'Open Everkeep', url: input.openUrl },
     footer: {
@@ -489,9 +495,9 @@ export function renderBackOnlineEmail(input: {
 
   // The headline already names a single camera.
   const offline = (c: { times: string; duration: string }) => `Offline ${c.times} (${c.duration})`;
-  // On a narrow phone the line breaks between these parts, never inside "2:20 PM" or "(1 hr 25 min)".
+  // The line breaks between these parts, never inside "(1 hr 25 min)".
   const offlineHtml = (c: { times: string; duration: string }) =>
-    escapeHtml(`Offline ${c.times.replace(/\s(?=[AP]M\b)/g, '\u00a0')} (${c.duration.replaceAll(' ', '\u00a0')})`);
+    escapeHtml(`Offline ${wholeTimes(c.times)} (${c.duration.replaceAll(' ', '\u00a0')})`);
   const bodyHtml = several
     ? `<ul style="margin:0;padding:0;list-style:none;">${input.cameras
         .map(

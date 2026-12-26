@@ -302,8 +302,9 @@ export interface ClipStore {
    */
   cancel(id: string, reason: NotSavedReason): Promise<boolean>;
   /**
-   * Records whose nextAttemptAt has arrived. Accounts take turns, each with its oldest
-   * first, so one with a long backlog does not hold up the others.
+   * Records whose nextAttemptAt has arrived. Accounts take turns, so one with a long
+   * backlog does not hold up the others. Each begins with its clips of the past hour, so
+   * its own backlog does not hold up what its cameras see now. Then its oldest comes first.
    */
   listDue(now: number, limit?: number): Promise<ClipRecord[]>;
   /** Every record of the account that still has a nextAttemptAt. */

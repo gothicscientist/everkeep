@@ -337,6 +337,18 @@ describe('Pine v4 Aurora review fixes: honest glow, marks, contrast and artwork'
       expect(cy - r).toBeGreaterThan(0);
     }
   });
+
+  it('keeps stars off the words of the status card', () => {
+    const stars = (svg: string) =>
+      [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="[\d.]+" fill="#fff" opacity/g)].map(
+        ([, x, y]) => [Number(x), Number(y)] as const,
+      );
+    const onWords = ([x, y]: readonly [number, number]) => x < 700 && y > 22;
+    expect(stars(auroraBannerSvg(960, 220, 't')).some(onWords)).toBe(true);
+    const kept = stars(auroraBannerSvg(960, 220, 't', true));
+    expect(kept.length).toBeGreaterThan(5);
+    expect(kept.some(onWords)).toBe(false);
+  });
 });
 
 describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
@@ -1296,7 +1308,9 @@ describe('from first opening the app to a paid camera', () => {
     }
     expect(start).toContain('Automatic MP4 backup to your Google Drive.');
     expect(start).toContain('Not in plan');
-    expect(start.indexOf('Start your plan')).toBeLessThan(start.indexOf('Connect Google Drive'));
+    expect(start.indexOf('Start your plan')).toBeLessThan(start.indexOf('Then connect Google Drive'));
+    expect(start).toContain('action="/api/drive/connect"');
+    expect(start).toContain(`<p class="price"><strong>${PRICE}</strong> <span class="sub">Billed by Ring</span></p>`);
     expect(start.match(/panel todo/g)).toHaveLength(1);
     expect(start.match(/btn gold/g)).toHaveLength(1);
     expect(start).not.toContain('No active plan found yet.');

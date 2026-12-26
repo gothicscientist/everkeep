@@ -50,9 +50,10 @@ Nothing here has been tested on Ring's store yet. Treat every number as a reason
 3. **Headline of two to five short words, at least 130 px tall in the 1024 px file.** It should read before the eye reaches the picture. Name the thing: "Keep clips past 180 days", not "Keep past 180 days".
 4. **Sell the result.** "Outlives 180 days", not "Unlimited retention". ([Jorge Castillo](https://x.com/JorgeCastilloPr/status/1959518319393796405), C)
 5. **No caveats, footnotes or helper sentences on a picture.** Limits belong in the listing text beside it.
-6. **Show only what the app really does.** Ring requires accurate pictures. If the pine is in the picture, the pine is in the app.
+6. **Every frame shows the real app.** Only the price frame may stand without a picture. Ring requires accurate pictures. Only the pine world and the headline are drawn. Mark sample footage SAMPLE until it is our own.
 7. **Pine in every frame, a different light in each.** Aurora, morning, moonlight, dawn, night. The row should look like one place.
-8. **Show two or three large parts of the real page, not the whole screen.** The words that sell need about 48 px or more in the 1024 px file to be read at 160 px. Never redraw a part to make it look better. (Our judgment, C. See [before and after](design-boards/006-conversion-and-certification-pack.md#before-and-after).)
+8. **One enlarged piece of the real page, not the whole screen.** A row, a card or a button. The words that sell need about 48 px or more in the 1024 px file to be read at 160 px. Never redraw a part to make it look better. (Our judgment, C. See [before and after](design-boards/006-conversion-and-certification-pack.md#before-and-after).)
+9. **Two lines, and the second one pays off.** Give it the accent color: "Plain MP4s. **Yours to keep.**" (Seen at rivals, A. That it sells more is our judgment, C.)
 
 ## 3. Words & Clean UI Rules
 
@@ -197,7 +198,7 @@ Before and after pictures: [Clips archive](design-boards/clips-archive/README.md
 Ring sells the plan and takes the payment. We cannot link to the listing or charge anyone, so our screens have two jobs: say exactly where to go, and notice when they come back.
 
 1. **Start is the Ring Appstore. Restart is Ring My Apps.** Never mix them, and never show a Subscribe button that cannot subscribe.
-2. **The price sits beside the place it is paid:** "$2.99 per camera, per month. Billed by Ring." One place in the code holds these words: `src/ui/plan.ts`.
+2. **The price sits beside the place it is paid:** "$2.99/camera/mo", large and on its own line, then "Billed by Ring". One place in the code holds these words: `src/ui/plan.ts`.
 3. **Coming back must show a change.** **Check my plan** asks Ring and always answers: active, none yet, or no answer. After the first answer the button says **Check again**.
 4. **"Ring did not answer" is not "no plan".** Never tell a paying customer that they have not paid. Every page says "Plan not confirmed" until Ring answers, and the way to pay stays closed under "If you have no plan yet".
 5. **Tick only what is true now.** A setup step goes back to undone when Google Drive signs out.
@@ -210,8 +211,10 @@ Ring sells the plan and takes the payment. We cannot link to the listing or char
 11. **Someone who left sees what they still own first,** then one way back. No pressure and no countdown.
 12. **Can we save it? Then the price.** When every camera is encrypted, say so first and show no price. A plan would save nothing yet.
 13. **One panel for one job.** Two Ring accounts without a plan share one panel that names the cameras of each. Never the same panel twice.
+14. **One wide gold button on a phone.** It fills the card. Any other button beside it is quiet, and Google Drive before a plan is one row.
+15. **Before the first clip, the picture is the page.** Clips shows a tall night sky with the next step under it. It shrinks to a normal card when there is something to list.
 
-Before and after pictures: [The paid path](design-boards/paid-path/README.md).
+Before and after pictures: [The paid path](design-boards/paid-path/README.md) and [Pay and get started](design-boards/start-and-pay/README.md).
 
 ## 8. Checklists
 
@@ -221,7 +224,7 @@ Before and after pictures: [The paid path](design-boards/paid-path/README.md).
 - [ ] Two to five short words in the headline, and one promise. It names the thing
 - [ ] The pine is there and the color is rich
 - [ ] No caveats and no helper sentences
-- [ ] The screen exists in the app and looks the same
+- [ ] One real capture, taken from the current app code, and it looks the same in the app (the price frame needs none)
 - [ ] No banned claim, real person, house number or number plate
 - [ ] 1024 × 1024, under 2 MB
 
@@ -267,3 +270,4 @@ When a design choice is about to be made or a result comes in, add one line belo
 | 2026-12-25 | Without a plan, "Check my plan" was the first gold button, before anyone had been told where to start or what they get. The screens promised that new clips save, but not that the clips stay theirs | Captures of 20 screens on the paid path at 320, 390 and 1280 px | Rules 8 to 11 of the paid path in section 7 |
 | 2026-12-25 | After "Ring did not answer", the next page still said "No active plan". With every camera encrypted, three pages asked for payment before saying that nothing could be saved | Codex review of the paid path, then captures of 10 more screens | Rules 4, 12 and 13 of the paid path, and two rows in the first-week table |
 | 2026-12-25 | Stacked warning/upsell boxes, repeated per-row "Saved on Google Drive" / "Open in Google Drive" copy, onboarding storage math, and raw timezone dropdowns made primary screens cluttered and hard to scan | Founder review of live screens + mobile design research (`RESEARCH.md`) | Clean UI & Copy Declutter Overhaul: Halving Rule, 0.5-second squint test, visual-first 2-line clip cards with `⋯` overflow, single slim status bar max, 1–2 word camera chips, silent browser timezone auto-detection on onboarding with manual override in Settings |
+| 2026-12-25 | The closest paid rivals (Footage Forever, Vault, Save To Google Drive, VideoArchiver) all offer a 7-day trial. Most show whole laptop or desktop screens that turn gray at store size. The two apps with the highest link rates we looked at show one thing, large: Video Wall (37.24%) fills the picture with footage, Cam Uptime Alerts (16.83%) enlarges one card. They sell other things, so this is a hint, not proof | Listing pictures in Ring's public catalog, and [Pubstoop](https://pubstoop.com/index.md) figures as of Dec 1, 2026 | **Borrowed:** a two-line headline with the payoff in color, one enlarged real card per frame, footage as the hero of the clip frame. **Left out:** device mockups, provider logos, captions. Rules 6, 8 and 9 in section 2. See [Board 006](design-boards/006-conversion-and-certification-pack.md#rival-pictures-looked-at-again) |

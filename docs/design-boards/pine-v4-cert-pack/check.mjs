@@ -4,15 +4,16 @@
 // 3. CERTIFICATION_SUBMISSION_PACK.md portal blocks satisfy Ring char limits & Program Requirements §3 (zero "Ring"/"Amazon" in descriptions)
 // 4. Zero banned claims across Board 006 docs
 // 5. Headless Chrome strict-CSP + prefers-reduced-motion zero-leak + event-gated success check on motion-app.css
-// The words inside app captures are pixels, so this script cannot read them. Look at frames 2 and 4 by eye.
+// The words inside app captures are pixels, so this script cannot read them. Look at every frame by eye.
 // Run: node check.mjs
+// After a change to a portal block: node check.mjs --write-counts, which also updates the count under each block
 
 import { spawn } from 'node:child_process';
 import { log } from 'node:console';
-import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { env, exit } from 'node:process';
+import { argv, env, exit } from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const here = import.meta.dirname;
@@ -58,29 +59,36 @@ for (const frame of STORE_FRAMES) {
 
 // 2d. Sample clip pictures have no Ring watermark, so the sheet must hold frame 2 back until they are replaced
 const source = JSON.parse(readFileSync(join(here, 'captures', 'source.json'), 'utf8'));
-const { pictures } = source.clips;
+const { pictures } = source;
 check('frame 2 is held back while its pictures are samples', pictures === 'test cameras' || readFileSync(join(here, 'html', 'listing-sheet.html'), 'utf8').includes('Do not submit yet. Needs our own camera pictures'));
 
-// 2c. The captures hold real saves, so the drawn file list is not empty and shows no future day
-const savedFiles = JSON.parse(readFileSync(join(here, 'captures', 'drive-files.json'), 'utf8'));
-const today = new Date().toISOString().slice(0, 10);
-check('captured file names present and not in the future', savedFiles.length === 4 && savedFiles.every((f) => f.split('/')[2] <= today), savedFiles.join(', '));
-check('frame 1 lists two files', (readFileSync(join(here, 'html', '1-plain-mp4.html'), 'utf8').match(/class="mp4-row/g) ?? []).length === 2);
+// 2c. Every frame shows one capture of the real app and nothing drawn that could pass for it (DEC-011).
+// Frame 5 is the exception: the price alone, with no picture of the app
+for (const frame of STORE_FRAMES) {
+  const html = readFileSync(join(here, 'html', `${frame}.html`), 'utf8');
+  const shown = [...html.matchAll(/<img src="\.\.\/captures\/([\w-]+\.png)"/g)].map(([, file]) => file);
+  const words = html.replace(/<title>.*?<\/title>/, '').replace(/<h1.*?<\/h1>/s, '').replace(/<[^>]+>/g, ' ').trim();
+  if (frame === '5-price') check(`only the price in ${frame}`, !html.includes('<img') && !html.includes('cutout'));
+  else check(`real app capture in ${frame}`, shown.length === 1 && existsSync(join(here, 'captures', shown[0])), shown.join(', '));
+  check(`no drawn words but the headline in ${frame}`, words === (frame === '5-price' ? 'per camera, per month' : ''), words);
+}
+const headlineOf = (frame) => (readFileSync(join(here, 'html', `${frame}.html`), 'utf8').match(/<h1[^>]*>(.*?)<\/h1>/)?.[1] ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+check('"Plain MP4s. Yours to keep." leads', headlineOf('1-plain-mp4') === 'Plain MP4s. Yours to keep.');
+check('price frame says $2.99', headlineOf('5-price') === '$2.99');
 
 // 2e. No "Ring" in a headline, and both documents name the app commits that were photographed
 for (const frame of STORE_FRAMES) {
-  const headline = (readFileSync(join(here, 'html', `${frame}.html`), 'utf8').match(/<h1[^>]*>(.*?)<\/h1>/)?.[1] ?? '').replace(/<[^>]+>/g, ' ');
+  const headline = headlineOf(frame);
   check(`headline without "Ring" ${frame}`, headline !== '' && !/\b(ring|amazon)\b/i.test(headline), headline);
 }
 for (const file of ['CERTIFICATION_SUBMISSION_PACK.md', 'design-boards/006-conversion-and-certification-pack.md']) {
   const text = readFileSync(join(docsDir, file), 'utf8');
-  for (const [part, { appCommits }] of Object.entries(source)) {
-    check(`${file} names the ${part} commit`, appCommits.every((commit) => text.includes(commit.slice(0, 7))), appCommits.map((commit) => commit.slice(0, 7)).join(', '));
-  }
+  check(`${file} names the photographed commit`, source.appCommits.every((commit) => text.includes(commit.slice(0, 7))), source.appCommits.map((commit) => commit.slice(0, 7)).join(', '));
 }
 
 // 3. Ring Developer Portal copy checks in CERTIFICATION_SUBMISSION_PACK.md
-const certMd = readFileSync(join(docsDir, 'CERTIFICATION_SUBMISSION_PACK.md'), 'utf8');
+const certFile = join(docsDir, 'CERTIFICATION_SUBMISSION_PACK.md');
+let certMd = readFileSync(certFile, 'utf8');
 const extractBlock = (tag) => {
   const re = new RegExp(`\`\`\`portal:${tag}\\r?\\n([\\s\\S]*?)\\r?\\n\`\`\``);
   const match = certMd.match(re);
@@ -102,9 +110,17 @@ const blocks = [
   ['reviewer-e2e', 20, 4000, false],
 ];
 
+const countLine = (tag) => new RegExp(`(\`\`\`portal:${tag}\\r?\\n[^\`]*\\n\`\`\`\\r?\\n\\*\\()(.*?)(?= characters)`);
+const realCount = (tag, max) => `${(extractBlock(tag)?.replaceAll('\r', '').length ?? 0).toLocaleString('en-US')} / ${max.toLocaleString('en-US')}`;
+
+if (argv.includes('--write-counts')) {
+  for (const [tag, , max] of blocks) certMd = certMd.replace(countLine(tag), (_, before) => `${before}${realCount(tag, max)}`);
+  writeFileSync(certFile, certMd);
+}
+
 for (const [tag, min, max, noRingBrand] of blocks) {
   const text = extractBlock(tag);
-  const len = text?.length ?? 0;
+  const len = text?.replaceAll('\r', '').length ?? 0;
   check(`portal:${tag} length (${min}-${max})`, text !== null && len >= min && len <= max, `${len} chars`);
   if (noRingBrand && text !== null) {
     const hasBrand = /\b(ring|amazon)\b/i.test(text);
@@ -112,10 +128,11 @@ for (const [tag, min, max, noRingBrand] of blocks) {
   }
 }
 
-// The count printed under each block must be the real one.
-for (const [, tag, body, printed] of certMd.matchAll(/```portal:([\w-]+)\r?\n([\s\S]*?)\r?\n```\r?\n\*\(([\d,]+) \//g)) {
-  const count = body.replaceAll('\r', '').trim().length;
-  check(`printed count portal:${tag}`, Number(printed.replace(',', '')) === count, `${printed} printed, ${count} real`);
+// Every block has "*(N / LIMIT characters" right under it, with the real count and limit.
+for (const [tag, , max] of blocks) {
+  const printed = certMd.match(countLine(tag))?.[2] ?? 'no count line';
+  const real = realCount(tag, max);
+  check(`printed count portal:${tag}`, printed === real, `${printed} printed, ${real} real`);
 }
 
 const shortDrive = extractBlock('short-drive') ?? '';

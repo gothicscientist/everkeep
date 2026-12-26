@@ -175,7 +175,7 @@ function world(overrides: Partial<World> = {}) {
     templatePath: '/repo/deploy/cloudformation.yaml',
     stackPolicy: 'the policy',
     nameServers: async (domain) =>
-      state.registered && domain === 'example.com' ? ['NS-1.awsdns.com.'] : [],
+      state.registered && ['example.com', 'geteverkeep.app'].includes(domain) ? ['NS-1.awsdns.com.'] : [],
     addresses: async () => state.dns,
     answers: async () => true,
     smokeTest: async (baseUrl) => {
@@ -367,5 +367,13 @@ describe('the settings text', () => {
     const example = readFileSync(join(process.cwd(), 'deploy', 'staging.env.example'), 'utf8');
     const { text } = await world({ settings: example.replaceAll(/^(\w+)=$/gm, '$1=x') }).run(false);
     expect(text).not.toContain('Unknown names');
+  });
+
+  it('needs only the alarm address on top of the example file', async () => {
+    const example = readFileSync(join(process.cwd(), 'deploy', 'staging.env.example'), 'utf8');
+    const needed = async (settings: string) =>
+      /Needed before a deploy\n([^]*?)\n\n/.exec((await world({ settings }).run(false)).text)?.[1];
+    expect(await needed(example)).toBe('  - ALARM_EMAIL\n    Gets a message when the server is down');
+    expect(await needed(example.replace('ALARM_EMAIL=', 'ALARM_EMAIL=alarm@example.com'))).toBeUndefined();
   });
 });

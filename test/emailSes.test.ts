@@ -526,7 +526,7 @@ describe('offline email with cameras from an earlier email', () => {
     expect(one.text).not.toContain('dropped together');
     const oneBody = one.html.slice(one.html.indexOf('<table'));
     expect(oneBody.split('Garage').length - 1).toBe(1);
-    expect(oneBody.split('Since 1:40 PM').length - 1).toBe(1);
+    expect(oneBody.split('Since 1:40\u00a0PM').length - 1).toBe(1);
     expect(oneBody.split('Front Door').length - 1).toBe(1);
     expect(oneBody.split('Still offline').length - 1).toBe(1);
     const four = render(['Garage', 'Backyard'], ['Front Door', 'Driveway']);
@@ -540,6 +540,29 @@ describe('offline email with cameras from an earlier email', () => {
       expect(fourBody.split(camera).length - 1).toBe(1);
     }
     expect(fourBody.split('Still offline').length - 1).toBe(2);
+  });
+
+  it('never splits a date or a time over two lines', () => {
+    const since = 'Dec 25, 2026, 1:40 PM';
+    const whole = 'Dec\u00a025,\u00a02026, 1:40\u00a0PM';
+    const list = render(['Garage', 'Backyard'], undefined, [since, since]);
+    expect(list.html.split(`Since ${whole}`).length - 1).toBe(2);
+    expect(list.text).toContain(`Garage since ${since}`);
+
+    const back = renderBackOnlineEmail({
+      cameras: [
+        { camera: 'Garage', times: 'Dec 25, 2026 11:40 PM to Dec 26, 2026 1:05 AM', duration: '1 hr 25 min' },
+      ],
+      openUrl: 'https://everkeep.test/clips',
+      emailsUrl: 'https://everkeep.test/settings/emails',
+      stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
+      companyName: 'Everkeep LLC',
+      postalAddress: '123 Pine St',
+    });
+    expect(back.html).toContain(
+      '>Offline Dec\u00a025,\u00a02026 11:40\u00a0PM to Dec\u00a026,\u00a02026 1:05\u00a0AM (1\u00a0hr\u00a025\u00a0min)</p>',
+    );
+    expect(back.text).toContain('Garage offline, Dec 25, 2026 11:40 PM to Dec 26, 2026 1:05 AM (1 hr 25 min)');
   });
 
   it('stays as it was without one', () => {
