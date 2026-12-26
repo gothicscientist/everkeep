@@ -46,7 +46,7 @@ We collect only the information needed to save new recordings to your own Google
 - Transfer new motion and doorbell clips to your own Google Drive as plain MP4 files.
 - Show your searchable clip index, camera online/offline gaps, and subscription status. The small pictures next to your clips come from Ring when you open the page; our servers do not store them.
 - Group clips into incidents and generate downloadable case exports and clear summaries when you ask.
-- Send sign-in codes, and the emails you can turn off in Settings: once when your first clip is saved, when saving stops, when a camera goes offline or comes back, and a monthly summary.
+- Send sign-in codes, and the emails you can turn off in Settings: once when your first clip is saved, when saving stops, once when a camera you add is not in your plan, when a camera goes offline or comes back, and a monthly summary.
 - Count totals, such as how many customers saved a clip, to improve Everkeep. The totals name nobody.
 - Protect accounts against unauthorized access, troubleshoot issues you report, and meet legal obligations.
 

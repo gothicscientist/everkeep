@@ -4,30 +4,35 @@
  * Every progress or success state is driven solely by real network/server events.
  */
 (() => {
-  // 1. Dismissible coverage card on Clips (reappears if the uncovered camera set changes).
+  // 1. Remember each dismissed camera, even if another one joins the plan.
   // The card can come and go while the page is open, so this works on any page it is in.
   const dismissed = new Set(); // still remembers when the browser blocks storage
+  const cameraKeys = (nudge) =>
+    nudge.dataset.coverageKey.split(' ').map((id) => `everkeep.nudge.dismissed.${id}`);
   const hideDismissed = (page) => {
     const nudge = page.querySelector('[data-coverage-nudge]');
     if (!nudge) return;
-    const key = `everkeep.nudge.dismissed.${nudge.dataset.coverageKey || ''}`;
-    try {
-      if (window.localStorage.getItem(key) === '1') dismissed.add(key);
-    } catch {
-      // Ignore storage restrictions.
+    for (const key of cameraKeys(nudge)) {
+      try {
+        if (window.localStorage.getItem(key) === '1') dismissed.add(key);
+      } catch {
+        // Ignore storage restrictions.
+      }
+      if (!dismissed.has(key)) return;
     }
-    if (dismissed.has(key)) nudge.parentElement.hidden = true;
+    nudge.parentElement.hidden = true;
   };
   hideDismissed(document);
   document.addEventListener('click', (event) => {
     if (!event.target.closest?.('[data-dismiss-nudge]')) return;
     const nudge = event.target.closest('[data-coverage-nudge]');
-    const key = `everkeep.nudge.dismissed.${nudge.dataset.coverageKey || ''}`;
-    dismissed.add(key);
-    try {
-      window.localStorage.setItem(key, '1');
-    } catch {
-      // Ignore storage restrictions.
+    for (const key of cameraKeys(nudge)) {
+      dismissed.add(key);
+      try {
+        window.localStorage.setItem(key, '1');
+      } catch {
+        // Ignore storage restrictions.
+      }
     }
     hideDismissed(document);
   });

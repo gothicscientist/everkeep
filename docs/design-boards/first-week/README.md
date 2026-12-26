@@ -26,6 +26,9 @@ A customer pays $2.99 per camera before they first open Everkeep, and there is n
 ![Link page, Settings, Settings after the plan ended, cameras](png/phone-4-billing.png)
 ![No camera from Ring, two cameras offline with a very long name](png/phone-5-edge.png)
 
+![A camera added outside the plan: one, two, a long name, and Your cameras](png/phone-6-added-camera.png)
+![The one email about it: one camera, two, and a long name](png/email-added-camera.png)
+
 ## Desktop
 
 ![No Drive yet, first clip saved](png/desktop-1.png)

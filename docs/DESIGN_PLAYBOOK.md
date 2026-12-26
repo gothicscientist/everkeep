@@ -203,7 +203,7 @@ Ring sells the plan and takes the payment. We cannot link to the listing or char
 4. **"Ring did not answer" is not "no plan".** Never tell a paying customer that they have not paid. Every page says "Plan not confirmed" until Ring answers, and the way to pay stays closed under "If you have no plan yet".
 5. **Tick only what is true now.** A setup step goes back to undone when Google Drive signs out.
 6. **A dead end gets a way on.** Signed out and expired-link pages both offer sign-in.
-7. **An email says what happened and what to do.** No button when only the Ring app can fix it. The first-clip email comes once and sells nothing: camera data is not for marketing.
+7. **An email says what happened and what to do.** No button when only the Ring app can fix it. The first-clip email comes once and sells nothing: camera data is not for marketing. The email about an added camera outside the plan comes once per camera, says only that it is not being saved, and leaves the price to the page.
 
 8. **Say what they get beside the price,** in one sentence that is true today, before any step.
 9. **A button names what the next page gives.** "How to start" opens the steps. It never looks like the payment itself.

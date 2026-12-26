@@ -246,6 +246,7 @@ a.btn.bad { color: #a3330f; }
 .slim-bar.info { background: #edf7f0; border-color: #c5e2cf; color: var(--pine-900); }
 .slim-bar[hidden] { display: none; }
 .slim-bar-text { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+[data-coverage-nudge] .slim-bar-text > :last-child { text-wrap: balance; overflow-wrap: anywhere; }
 .slim-bar-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); flex: none; }
 .slim-bar.warn .slim-bar-dot { background: var(--ember); }
 .slim-bar-actions { display: flex; align-items: center; gap: 4px; flex: none; }
