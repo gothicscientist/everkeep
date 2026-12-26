@@ -47,6 +47,8 @@ export interface AccountRouterDeps {
     destination: DriveDestination;
     oauth: GoogleOAuth;
     authUrl: string;
+    /** Drive takes clips from now on, for the first time or again. */
+    onConnected: (accountId: string) => void;
   };
   /** Absent while the PC and NAS program is switched off. */
   companionSection?: (connection: RingConnection, timeZone: string) => Promise<string>;
@@ -734,6 +736,7 @@ ${user.tourSeen || trouble ? '' : tour({ auto: true, pc: deps.companionSection !
       await deps.stores.watchErasures((watch) =>
         destination.connect(connection.accountId, code, watch),
       );
+      deps.drive.onConnected(connection.accountId);
     } catch (error) {
       const refused = error instanceof GoogleAuthError;
       const unexpected = !refused && !(error instanceof NoDestinationError);

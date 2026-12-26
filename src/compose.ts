@@ -167,6 +167,8 @@ export function compose(deps: ComposeDeps) {
     now: deps.now,
   });
 
+  /** Google Drive was connected since the last check for missed clips. */
+  const justConnected = new Set<string>();
   let drive;
   if (deps.drive) {
     const redirectUri = `${config.publicBaseUrl}/api/drive/callback`;
@@ -182,7 +184,12 @@ export function compose(deps: ComposeDeps) {
     connections.onRemoval(async (_, erased) => {
       if (erased.drive) await destination.withdraw(erased.drive);
     });
-    drive = { destination, oauth, authUrl: deps.drive.authUrl };
+    drive = {
+      destination,
+      oauth,
+      authUrl: deps.drive.authUrl,
+      onConnected: (accountId: string) => void justConnected.add(accountId),
+    };
   }
   // Without a destination, events are still recorded, so the gap is visible.
   const nowhere: Destination = {
@@ -310,6 +317,9 @@ export function compose(deps: ComposeDeps) {
 
   let maintaining: Promise<void> | undefined;
   let checkingNew: Promise<void> | undefined;
+  let checkingConnected: Promise<void> | undefined;
+  /** Ends with the last history check asked for. There are never two at once. */
+  let historyChecked = Promise.resolve();
 
   /** Reads the plan and the cameras again. */
   async function refresh(accountId: string): Promise<void> {
@@ -328,18 +338,20 @@ export function compose(deps: ComposeDeps) {
     }
   }
 
-  async function checkHistory(only?: string[]): Promise<void> {
-    try {
-      await historyCheck.run(only);
-    } catch (error) {
-      logger.error('history check failed', {
-        error: error instanceof Error ? error.name : 'unknown',
-      });
-    }
+  function checkHistory(only?: string[]): Promise<void> {
+    historyChecked = historyChecked.then(async () => {
+      try {
+        await historyCheck.run(only);
+      } catch (error) {
+        logger.error('history check failed', {
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+      }
+    });
+    return historyChecked;
   }
 
   async function runMaintain(): Promise<void> {
-    await checkingNew?.catch(() => {}); // never two history checks at once
     await connections.refreshStale();
     for (const { accountId, status } of await stores.connections.list()) {
       if (status === 'active') await refresh(accountId);
@@ -383,8 +395,28 @@ export function compose(deps: ComposeDeps) {
     await checkingNew;
   }
 
+  async function runCheckConnected(): Promise<void> {
+    const accountIds = [...justConnected];
+    justConnected.clear();
+    for (const accountId of accountIds) {
+      if ((await stores.connections.get(accountId))?.status === 'active') await refresh(accountId);
+    }
+    await checkHistory(accountIds);
+  }
+
+  /**
+   * The same for customers who just connected Google Drive: clips given up while it was off
+   * must not wait hours. A restart forgets who they are, but begins with a check of everybody.
+   */
+  async function checkConnected(): Promise<void> {
+    if (justConnected.size === 0) return;
+    checkingConnected ??= runCheckConnected().finally(() => (checkingConnected = undefined));
+    await checkingConnected;
+  }
+
   async function maintainIdle(): Promise<void> {
-    await Promise.all([maintaining, checkingNew].map((work) => work?.catch(() => {})));
+    const works = [maintaining, checkingNew, checkingConnected];
+    await Promise.all(works.map((work) => work?.catch(() => {})));
   }
 
   const app = createApp({
@@ -399,6 +431,7 @@ export function compose(deps: ComposeDeps) {
     app,
     backup,
     billing,
+    checkConnected,
     checkNew,
     cipher,
     client,

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHistoryCheck } from '../src/backup/historyCheck.js';
 import { silentLogger } from '../src/log.js';
 import type { ClipRecord } from '../src/store/types.js';
-import type { FakeEvent } from './helpers/fakeRing.js';
+import { createFakeRing, type FakeEvent } from './helpers/fakeRing.js';
 import { link, ORIGIN, setup } from './helpers/setup.js';
 import { deliver, ringPayload } from './helpers/webhooks.js';
 
@@ -36,8 +36,12 @@ const event = (id: string, start: number, more: Partial<FakeEvent> = {}): FakeEv
 
 const plan = [{ devices: ['d1'], expiresAt: LINKED + 400 * DAY }];
 
-async function linked({ drive = true, paid = true } = {}) {
-  const context = setup();
+async function linked({
+  drive = true,
+  paid = true,
+  fake = createFakeRing(),
+}: { drive?: boolean; paid?: boolean; fake?: ReturnType<typeof createFakeRing> } = {}) {
+  const context = setup({ fake });
   const response = await link(context, account);
   const cookie = response.headers['set-cookie']![0]!.split(';')[0]!;
   context.fake.setDevices(account.accountId, [{ id: 'd1', name: 'Front Door' }]);
@@ -244,6 +248,104 @@ describe('check for missed clips', () => {
       ['known', 'saved'],
     ]);
     expect(context.google.videos()).toHaveLength(2);
+  });
+
+  describe('soon after Google Drive is connected', () => {
+    /** Two clips of the first days: one given up, and one whose webhook got lost. */
+    async function missed(context: Context) {
+      const known = event('known', LINKED + DAY);
+      context.fake.setEvents('d1', [event('lost', LINKED + 2 * DAY), known]);
+      vi.setSystemTime(known.end);
+      await motion(context, known.start + 5 * SECOND);
+      await context.backup.runDue();
+      later(25 * HOUR);
+      await context.backup.runDue();
+      expect(await records(context)).toMatchObject([
+        { status: 'not_saved', reason: 'no_destination' },
+      ]);
+      vi.setSystemTime(LINKED + 3 * DAY);
+    }
+
+    async function expectCaughtUp(context: Context) {
+      await context.backup.runDue();
+      await context.backup.runDue();
+      expect((await records(context)).map(({ eventId, status }) => [eventId, status])).toEqual([
+        ['lost', 'saved'],
+        ['known', 'saved'],
+      ]);
+      expect(context.google.videos()).toHaveLength(2);
+    }
+
+    it('saves what was missed when it is connected again, and asks Ring once', async () => {
+      const context = await linked();
+      await context.maintain();
+      await context.checkConnected();
+      await request(context.app)
+        .post('/api/drive/disconnect')
+        .set('Cookie', context.cookie)
+        .set('Origin', ORIGIN)
+        .type('form')
+        .send({ accountId: account.accountId })
+        .expect(200);
+      await missed(context);
+      const before = reads(context);
+      await context.checkConnected();
+      expect(reads(context)).toBe(before); // nobody connected anything
+
+      await connectDrive(context);
+      await context.checkConnected();
+      expect(reads(context)).toBe(before + 1);
+      await context.checkConnected();
+      expect(reads(context)).toBe(before + 1);
+      await expectCaughtUp(context);
+    });
+
+    it('saves what was missed when it is connected days after linking', async () => {
+      const context = await linked({ drive: false });
+      await context.maintain();
+      await missed(context);
+      await connectDrive(context);
+      await context.checkConnected();
+      await expectCaughtUp(context);
+    });
+
+    it('does not ask about other customers', async () => {
+      const context = await linked({ drive: false });
+      const other = { accountId: 'ava1.ring.account.other', email: 'other@example.com' };
+      await link(context, other);
+      context.fake.setDevices(other.accountId, [{ id: 'd2', name: 'Garage' }]);
+      await context.maintain();
+      const lists = () => context.fake.calls('GET', '/v1/devices').length;
+      const before = lists();
+      await connectDrive(context);
+      await context.checkConnected();
+      expect(lists()).toBe(before + 1);
+    });
+
+    it('never reads event history twice at the same time', async () => {
+      const fake = createFakeRing();
+      let open = 0;
+      let most = 0;
+      const context = await linked({
+        drive: false,
+        fake: {
+          ...fake,
+          fetch: async (input, init) => {
+            if (!String(input instanceof Request ? input.url : input).includes('/history/')) {
+              return fake.fetch(input, init);
+            }
+            most = Math.max(most, (open += 1));
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            return fake.fetch(input, init).finally(() => (open -= 1));
+          },
+        },
+      });
+      later(HOUR);
+      await connectDrive(context);
+      await Promise.all([context.maintain(), context.checkConnected(), context.checkNew()]);
+      expect(reads(context)).toBe(2);
+      expect(most).toBe(1);
+    });
   });
 
   it('retries an old failure once, even when everything since was checked', async () => {
