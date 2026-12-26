@@ -131,6 +131,7 @@ async function saving(
     });
   return {
     stores,
+    client,
     backup,
     add,
     started,
@@ -238,6 +239,50 @@ describe('saving for many customers', () => {
     expect(await context.status('second')).toBe('waiting'); // asked again, not given up
     const second = await context.stores.clips.get('second');
     expect(second?.nextAttemptAt).toBeGreaterThan(context.clock.now);
+  });
+
+  it('does not count the wait behind other customers as time that Ring was not ready', async () => {
+    const context = await saving(['alice', 'bob'], { maxParallel: 1 });
+    const { clips } = context.stores;
+    context.clock.notReady = 'garage';
+    await context.add('alice', 'late', { deviceId: 'garage' });
+    await context.backup.runDue(); // not ready, the first time
+
+    // Every slot is taken for ten minutes before her clip gets its next turn.
+    const release = context.hold('long');
+    await context.add('bob', 'long', { eventTime: NOW - 5 * 60 * MINUTE });
+    context.clock.now += 10 * SECOND;
+    const all = context.backup.runDue();
+    await vi.waitFor(() => expect(context.started).toEqual(['long']));
+    context.clock.now += 10 * MINUTE;
+    release();
+    await all;
+    expect(await clips.get('late')).toMatchObject({ status: 'waiting' }); // not ready, the second time
+
+    context.clock.notReady = '';
+    context.clock.now += MINUTE;
+    await context.backup.runDue();
+    await context.backup.runDue();
+    expect(context.saved).toEqual(['long', 'late']);
+  });
+
+  it('gives up on a video that never comes, however long the queue is', async () => {
+    for (const between of [31 * SECOND, 3 * MINUTE, 2 * 60 * MINUTE]) {
+      const context = await saving(['alice']);
+      const { clips } = context.stores;
+      const download = vi.spyOn(context.client, 'downloadClip');
+      context.clock.notReady = 'garage';
+      // An earlier problem of another kind takes nothing away from the tries.
+      await context.add('alice', 'gone', { deviceId: 'garage', attempts: 6 });
+      for (let i = 0; i < 40; i++) {
+        await context.backup.runDue();
+        context.clock.now += between;
+      }
+      expect(await clips.get('gone')).toMatchObject({ status: 'not_saved', reason: 'no_recording' });
+      expect((await clips.get('gone'))!.nextAttemptAt).toBeUndefined();
+      expect(download).toHaveBeenCalledTimes(5);
+      expect(context.saved).toEqual([]);
+    }
   });
 
   it('finishes what is in progress on a stop, and leaves the rest due', async () => {
