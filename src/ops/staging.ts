@@ -584,6 +584,10 @@ async function finishedStack(deps: StagingDeps): Promise<Stack> {
   });
 }
 
+/** AWS refuses a policy that names a part the stack does not have. Staging has a zone, not a fixed address. */
+export const stagingPolicy = (policy: string) =>
+  policy.replace('LogicalResourceId/Address', 'LogicalResourceId/Zone');
+
 async function makeStack(deps: StagingDeps, { place, budgetName, stack }: Preflight): Promise<Stack> {
   const { aws, say } = deps;
   if (!stack) {
@@ -592,7 +596,7 @@ async function makeStack(deps: StagingDeps, { place, budgetName, stack }: Prefli
     await aws(['cloudformation', 'create-stack'], {
       StackName: STACK,
       TemplateBody: deps.template,
-      StackPolicyBody: deps.stackPolicy,
+      StackPolicyBody: stagingPolicy(deps.stackPolicy),
       Capabilities: ['CAPABILITY_IAM'],
       // Otherwise a failed first try leaves a paid server behind.
       RetainExceptOnCreate: true,

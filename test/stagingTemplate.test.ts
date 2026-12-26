@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse, type ScalarTag } from 'yaml';
-import { LONGEST_MINUTES } from '../src/ops/staging.js';
+import { LONGEST_MINUTES, stagingPolicy } from '../src/ops/staging.js';
 
 type Mode = 'launch' | 'staging';
 interface Part {
@@ -87,6 +87,22 @@ const setupOf = (mode: Mode) =>
   (evaluate(mode).resources.Server!.Properties.UserData as { 'Fn::Base64': string })['Fn::Base64'];
 const diskOf = (mode: Mode) =>
   (evaluate(mode).resources.Server!.Properties.BlockDeviceMappings as { Ebs: { VolumeSize: number } }[])[0]!.Ebs;
+
+describe('the stack policy', () => {
+  // AWS refuses to make a stack when its policy names a part that the stack does not have.
+  it.each(['launch', 'staging'] as const)('protects what cannot be made again, and only parts that %s has', (mode) => {
+    const launch = readFileSync(join(process.cwd(), 'deploy', 'stack-policy.json'), 'utf8');
+    const { Statement } = JSON.parse(mode === 'staging' ? stagingPolicy(launch) : launch) as {
+      Statement: { Effect: string; Resource: string | string[] }[];
+    };
+    const names = [Statement.find(({ Effect }) => Effect === 'Deny')!.Resource]
+      .flat()
+      .map((name) => name.replace('LogicalResourceId/', ''));
+    expect(names.sort()).toEqual(['Server', 'Key', 'Backups', mode === 'staging' ? 'Zone' : 'Address'].sort());
+    const { resources } = evaluate(mode);
+    for (const name of names) expect(resources).toHaveProperty(name);
+  });
+});
 
 describe('the server that is always on', () => {
   it('has a fixed address, its alarms and nothing that turns it off', () => {
