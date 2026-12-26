@@ -3,6 +3,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FakeDevice } from './helpers/fakeRing.js';
 import { link, linkParams, ORIGIN, setup } from './helpers/setup.js';
+import { OFFLINE_MEANS } from '../src/ui/ringSettings.js';
 
 const NOW = Date.parse('2026-12-25T20:00:00Z');
 const MINUTE = 60_000;
@@ -66,7 +67,13 @@ describe('camera status', () => {
     const context = await customer([DOOR, { ...GARAGE, offline: true }]);
     for (const path of ['/ring/linked', '/settings']) {
       expect(await context.row(path, 'Front Door'), path).toContain('In plan');
-      expect(await context.row(path, 'Garage'), path).toContain('Offline');
+      expect(await context.row(path, 'Front Door'), path).toContain('Online');
+      // Ring wants the camera's own state next to the plan, dimmed, and said what it means, once.
+      const row = await context.row(path, 'Garage');
+      expect(row, path).toContain('Offline');
+      expect(row, path).toContain('In plan');
+      expect(await context.read(path), path).toContain('class="grow cam-off"');
+      expect((await context.read(path)).split(OFFLINE_MEANS), path).toHaveLength(2);
     }
     context.fake.setDevices(alice.accountId, [DOOR, GARAGE]);
     for (const path of ['/ring/linked', '/settings']) {
@@ -134,7 +141,7 @@ describe('camera status', () => {
     for (const path of ['/ring/linked', '/settings']) {
       const text = await context.read(path);
       expect(text, path).toContain('<p class="sub">No cameras shared from Ring.</p>');
-      expect(text.split('Find Everkeep in Appstore'), path).toHaveLength(2);
+      expect(text.split('Find Everkeep in the Ring Appstore'), path).toHaveLength(2);
       expect(text.split('Check my plan'), path).toHaveLength(2);
       expect(text, path).not.toContain('Check again');
     }
@@ -376,6 +383,35 @@ describe('Clips before Ring has listed the cameras', () => {
   });
 });
 
+describe('right after linking', () => {
+  it('names the Ring account and says which cameras work', async () => {
+    const context = await customer([DOOR, { id: 'd9', name: 'Hallway', encrypted: true }]);
+    const text = await context.read('/ring/linked');
+    expect(text).toContain('✓ Ring linked');
+    expect(text).toContain(alice.email);
+    expect(text).toContain('Works with unencrypted Ring cameras and doorbells.');
+    await context.signOut();
+    expect(await context.read('/ring/linked')).not.toContain('✓ Ring linked');
+  });
+
+  it('names the plan in Settings, the way to change it, and what a cancellation does', async () => {
+    const context = await customer([DOOR]);
+    const active = await context.read('/settings');
+    expect(active).toContain('Automatic backup');
+    expect(active).toContain('In the Ring app: My Apps → Everkeep.');
+    expect(active).toContain('If you cancel, new clips save through the paid date.');
+    expect(active).not.toContain('Reactivate it first');
+
+    context.fake.setSubscriptions(alice.accountId, []);
+    await context.maintain();
+    for (const path of ['/settings', '/ring/linked']) {
+      const ended = await context.read(path);
+      expect(ended, path).toContain('Ring subscription cancelled too? Reactivate it first in the Ring app.');
+      expect(ended, path).not.toContain('If you cancel');
+    }
+  });
+});
+
 describe('after a restart', () => {
   it('asks Ring before Settings shows a status from before', async () => {
     const before = await customer([DOOR, { ...GARAGE, offline: true }]);
@@ -521,6 +557,10 @@ describe('Ring settings that stop clips', () => {
     expect(text).toContain(`${OFF}: Door &#60;b&#62;`);
     const settings = await context.read('/settings');
     expect(settings.split('>Motion off<')).toHaveLength(2);
+
+    // What is wrong, what it costs, and where to change it. Motion Zones are named once.
+    expect(text).toContain('No motion clips. Ring app → Device Settings → Motion Settings and Motion Zones.');
+    expect(text.split('Motion Zones')).toHaveLength(2);
 
     context.fake.setDevices(alice.accountId, [DOOR, GARAGE]);
     expect(await context.read('/ring/linked')).not.toContain(OFF);

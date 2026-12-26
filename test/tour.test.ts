@@ -7,6 +7,8 @@ import { link, ORIGIN, setup } from './helpers/setup.js';
 
 const alice = { accountId: 'account-alice', email: 'alice@example.com' };
 const bob = { accountId: 'account-bob', email: 'bob@example.com' };
+const garage = { id: 'd1', name: 'Garage' };
+const porch = { id: 'd2', name: 'Porch' };
 type Context = ReturnType<typeof setup>;
 
 const cookieOf = (res: request.Response) => res.headers['set-cookie']![0]!.split(';')[0]!;
@@ -89,7 +91,7 @@ describe('first-visit tour', () => {
         help.click('[data-tour-next]');
       }
       titles.push(help.title());
-      expect(titles).toEqual(['New clips save themselves.', 'Find any clip fast.', 'Show what happened.']);
+      expect(titles).toEqual(['Clips that save themselves.', 'Find any clip fast.', 'Show what happened.']);
       expect(help.document.querySelector('[data-tour-skip]')!.hasAttribute('hidden')).toBe(true);
       help.click('[data-tour-next]');
       expect(help.isOpen()).toBe(false);
@@ -97,104 +99,107 @@ describe('first-visit tour', () => {
     expect(await help.answers()).toEqual([]);
   });
 
-  it('waits while the page says that clips are not saved, and opens on the next good visit', async () => {
+  /** Each one is wrong on a customer's very first visit, with a plan and Google Drive in place. */
+  const troubles: [words: string, start: (of: Awaited<ReturnType<typeof firstVisit>>) => unknown][] = [
+    ['Ring signed out', ({ signOut }) => signOut()],
+    ['Reconnect Google Drive', ({ drive }) => drive('needs_reconnect')],
+    ['Free up space', ({ fillDrive }) => fillDrive()],
+    ['Restart your plan', ({ plan }) => plan(-1)],
+    ['Your plan is not confirmed', ({ context, plan }) => {
+      plan(-1);
+      context.fake.failNext('GET /v1/accounts/me/subscriptions', 403);
+    }],
+    ['We could not read your cameras', ({ context }) => context.fake.failNext('GET /v1/devices', 400)],
+    ['Video encryption is on', ({ devices }) => devices([{ ...garage, encrypted: true }])],
+    ['Encrypted camera in plan', ({ devices, plan }) => {
+      devices([garage, { ...porch, encrypted: true }]);
+      plan(30, ['d1', 'd2']);
+    }],
+    ['Offline', ({ devices }) => devices([{ ...garage, offline: true }])],
+    ['Motion off', ({ devices }) => devices([{ ...garage, motion: 'off' }])],
+  ];
+
+  async function firstVisit() {
     const context = setup();
-    const cookie = cookieOf(await link(context, alice));
     const { accountId } = alice;
     const { stores, fake } = context;
-    const camera = { id: 'd1', name: 'Garage' };
-    const second = { id: 'd2', name: 'Porch' };
-    const plan = (days: number) =>
-      fake.setSubscriptions(accountId, [{ devices: ['d1'], expiresAt: Date.now() + days * 86_400_000 }]);
+    const cookie = cookieOf(await link(context, alice));
+    const devices = (list: Parameters<typeof fake.setDevices>[1]) => fake.setDevices(accountId, list);
+    const plan = (days: number, ids = ['d1']) =>
+      fake.setSubscriptions(accountId, [{ devices: ids, expiresAt: Date.now() + days * 86_400_000 }]);
     const drive = (status: 'active' | 'needs_reconnect') =>
       stores.drive.put({ accountId, sealedTokens: 'sealed', status, connectedAt: Date.now() });
-    const ring = async (status: 'active' | 'needs_relink') => {
+    const signOut = async () => {
       const connection = (await stores.connections.get(accountId))!;
       await stores.connections.replace(
-        { ...connection, status, version: connection.version + 1 },
+        { ...connection, status: 'needs_relink', version: connection.version + 1 },
         connection.version,
       );
     };
-    const eventTime = Date.now();
-    const troubles: [words: string, start: () => unknown, end: () => unknown][] = [
-      ['Ring signed out', () => ring('needs_relink'), () => ring('active')],
-      ['Reconnect Google Drive', () => drive('needs_reconnect'), () => drive('active')],
-      [
-        'Free up space',
-        () =>
-          stores.clips.add({
-            id: 'full', accountId, deviceId: 'd1', kind: 'motion', eventTime, createdAt: eventTime,
-            status: 'waiting', reason: 'storage_full', attempts: 1,
-          }),
-        () => stores.clips.delete('full'),
-      ],
-      ['Restart your plan', () => plan(-1), () => plan(30)],
-      ['Last checked', () => fake.failNext('GET /v1/devices', 400), () => undefined],
-      [
-        'Video encryption is on',
-        () => fake.setDevices(accountId, [{ ...camera, encrypted: true }]),
-        () => fake.setDevices(accountId, [camera]),
-      ],
-      [
-        'Encrypted camera in plan',
-        () => {
-          fake.setDevices(accountId, [camera, { ...second, encrypted: true }]);
-          fake.setSubscriptions(accountId, [
-            { devices: ['d1', 'd2'], expiresAt: Date.now() + 30 * 86_400_000 },
-          ]);
-        },
-        () => {
-          fake.setDevices(accountId, [camera]);
-          plan(30);
-        },
-      ],
-      [
-        'Offline',
-        () => fake.setDevices(accountId, [{ ...camera, offline: true }]),
-        () => fake.setDevices(accountId, [camera]),
-      ],
-      [
-        'Motion off',
-        () => fake.setDevices(accountId, [{ ...camera, motion: 'off' }]),
-        () => fake.setDevices(accountId, [camera]),
-      ],
-    ];
-    fake.setDevices(accountId, [camera]);
+    const fillDrive = () => {
+      const eventTime = Date.now();
+      return stores.clips.add({
+        id: 'full', accountId, deviceId: 'd1', kind: 'motion', eventTime, createdAt: eventTime,
+        status: 'waiting', reason: 'storage_full', attempts: 1,
+      });
+    };
+    devices([garage]);
     plan(30);
     await drive('active');
-    for (const [words, start, end] of troubles) {
-      await start();
-      const page = await open(context, cookie, '/ring/linked');
-      expect(page.document.body.textContent).toContain(words);
-      expect(page.document.querySelector('[data-tour]'), words).toBeNull();
-      expect(await page.answers()).toEqual([]);
-      await end();
-    }
-    expect((await stores.users.findByEmail(alice.email))!.tourSeen).toBe(false);
-    expect((await open(context, cookie, '/ring/linked')).isOpen()).toBe(true);
+    return { context, cookie, devices, plan, drive, signOut, fillDrive };
+  }
+
+  // Ring asks for the tour on the first visit and names no exception.
+  it.each(troubles)('opens on the first visit, also when the page says "%s"', async (words, start) => {
+    const visit = await firstVisit();
+    await start(visit);
+    const page = await open(visit.context, visit.cookie, '/ring/linked');
+    expect(page.document.body.textContent).toContain(words);
+    expect(page.isOpen()).toBe(true);
+    expect(await page.answers()).toEqual([204]);
+    // So it must stay true over a page that says something is wrong.
+    expect(page.document.querySelector('[data-tour]')!.textContent).not.toMatch(/Saved|Saving/);
+    expect(page.document.body.textContent).not.toContain('All set');
   });
 
-  it('waits before a plan too, while no shared camera could be saved', async () => {
-    const context = setup();
-    const { accountId } = alice;
-    const garage = { id: 'd1', name: 'Garage' };
-    const porch = { id: 'd2', name: 'Porch' };
-    const cookie = cookieOf(await link(context, alice));
+  it('says that all is set only when nothing is left or wrong', async () => {
+    const { context, cookie } = await firstVisit();
+    const page = await open(context, cookie, '/ring/linked');
+    expect(page.isOpen()).toBe(true);
+    expect(page.document.body.textContent).toContain('All set');
+  });
+
+  it('does not say that all is set while one of two cameras in the plan cannot save', async () => {
+    for (const fault of [{ offline: true }, { motion: 'off' as const }, { encrypted: true }]) {
+      const { context, cookie, devices, plan } = await firstVisit();
+      devices([garage, { ...porch, ...fault }]);
+      plan(30, ['d1', 'd2']);
+      const page = await open(context, cookie, '/ring/linked');
+      expect(page.document.body.textContent).toContain('1 of 2 saving');
+      expect(page.document.body.textContent).not.toContain('All set');
+      // A camera outside the plan is a choice, not a fault.
+      plan(30, ['d1']);
+      const chosen = await open(context, cookie, '/ring/linked');
+      expect(chosen.document.body.textContent).toContain('All set');
+    }
+  });
+
+  it('opens before a plan too, while no shared camera could be saved', async () => {
     for (const [words, first, devices] of [
       ['No cameras shared from Ring', 'Start your plan', []],
       ['Video encryption is on', 'No camera to save', [garage, porch].map((camera) => ({ ...camera, encrypted: true }))],
       ['Not in plan', 'Start your plan', [{ ...garage, offline: true }]],
+      ['Not in plan', 'Start your plan', [garage, { ...porch, encrypted: true }]],
     ] as const) {
-      context.fake.setDevices(accountId, [...devices]);
+      const context = setup();
+      const cookie = cookieOf(await link(context, alice));
+      context.fake.setDevices(alice.accountId, [...devices]);
       const page = await open(context, cookie, '/ring/linked');
       expect(page.document.body.textContent).toContain(words);
       expect(page.document.querySelector('.panel.todo h2')!.textContent).toBe(first);
-      expect(page.document.querySelector('[data-tour]'), words).toBeNull();
-      expect(await page.answers()).toEqual([]);
+      expect(page.isOpen(), words).toBe(true);
+      expect(await page.answers()).toEqual([204]);
     }
-    // One camera that can be saved is enough to start a plan for.
-    context.fake.setDevices(accountId, [garage, { ...porch, encrypted: true }]);
-    expect((await open(context, cookie, '/ring/linked')).isOpen()).toBe(true);
   });
 
   it('hands over to the first open setup step', async () => {

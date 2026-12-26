@@ -6,6 +6,9 @@ import { createHash } from 'node:crypto';
 
 export const PRICE = '$2.99/camera/mo';
 
+/** The plan as the Ring Appstore names it. */
+export const PLAN_NAME = 'Automatic backup';
+
 /** Target the right account's Ring instructions without putting its id in the URL. */
 export const addCamerasAnchor = (accountId: string) =>
   'add-' + createHash('sha256').update(accountId).digest('base64url').slice(0, 16);
@@ -25,17 +28,19 @@ export const clipsNotSaved = (count: number) =>
 
 const START_STEPS = [
   'Open the Ring app',
-  'Find Everkeep in Appstore',
+  'Find Everkeep in the Ring Appstore',
   'Choose your cameras',
 ];
 const RESTART_STEPS = ['Open Ring My Apps', 'Restart Everkeep'];
+/** Ring ends app plans together with its own, and does not tell us which of the two was cancelled. */
+const RING_PLAN_ENDED = 'Ring subscription cancelled too? Reactivate it first in the Ring app.';
 const ADD_STEPS = ['Open the Ring app', 'Go to My Apps, then Everkeep', 'Add the cameras you want'];
 
 export type PlanAnswer = 'active' | 'none' | 'no_answer';
 
 export function planSteps(ended: boolean, page: string, asked: boolean, look = 'gold'): string {
   return `${stepList(ended)}
-${checkButton(page, asked, look)}`;
+${ended ? `<p class="sub">${RING_PLAN_ENDED}</p>\n` : ''}${checkButton(page, asked, look)}`;
 }
 
 /** Where every offer of another camera leads. Ring describes no link to My Apps, so this says the way. */

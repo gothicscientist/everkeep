@@ -124,7 +124,7 @@ async function check(houses: House[]) {
   // In Settings each camera has the plan of its own Ring account.
   for (const [index, { plan, drive, encrypted }] of houses.entries()) {
     for (const name of NAMES[index]!) {
-      const row = new RegExp(`<strong>${name}</strong></div><span class="chip[^"]*">([^<]*)`).exec(texts['/settings']!)![1]!;
+      const row = new RegExp(`<strong>${name}</strong>(?:<div class="cam-online"><span>Online</span></div>)?</div><span class="chip[^"]*">([^<]*)`).exec(texts['/settings']!)![1]!;
       expect(row, `${name}: ${houses.map(said).join(' + ')}`).toMatch(
         encrypted
           ? /^Encrypted$/

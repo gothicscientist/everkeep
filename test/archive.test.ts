@@ -637,7 +637,7 @@ describe('camera coverage', () => {
     expect(text).toContain('1 of 2 in plan');
     expect(text).toContain('Not in plan');
     // The clip from 8 days ago does not count.
-    expect(text).toContain('<strong>Garage</strong><div class="sub">1 clip not saved in 7 days</div>');
+    expect(text).toContain('<strong>Garage</strong><div class="cam-online"><span>Online</span></div><div class="sub">1 clip not saved in 7 days</div>');
     expect(text.match(/not saved in 7 days/g)).toHaveLength(1);
     expect(text).toContain('Add cameras in Ring My Apps');
     expect(text).toContain('<li>Go to My Apps, then Everkeep</li>');
