@@ -148,6 +148,8 @@ export function compose(deps: ComposeDeps) {
     client,
     connections,
     testAccountIds: deps.billing.testAccountIds,
+    onActivated: (accountId, deviceIds, since) =>
+      stores.clips.retryAfterPayment(accountId, deviceIds, since, (deps.now ?? Date.now)()),
     onRevoked: async (accountId, deviceIds) => {
       const cameras = new Map(
         (await stores.cameras.list([accountId])).map((camera) => [camera.deviceId, camera]),

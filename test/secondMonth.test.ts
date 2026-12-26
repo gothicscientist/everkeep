@@ -169,6 +169,99 @@ async function expectNoSecondPayment(customer: Customer) {
 
 vi.setConfig({ testTimeout: 30_000 });
 
+describe('when motion arrives before confirmation of an added camera', () => {
+  const yard = { id: 'd2', name: 'Yard' };
+  const gate = { id: 'd3', name: 'Gate' };
+
+  async function beforeConfirmation() {
+    const customer = await settled();
+    await customer.pass(2 * DAY);
+    customer.fake.setDevices(mia.accountId, [DOOR, yard, gate]);
+    await customer.tell(emulator.device(mia.accountId, 'device_added', yard.id));
+    await customer.motion({ device: yard.id }); // before payment
+    await customer.pass(3 * MINUTE);
+    const at = Date.now();
+    await customer.pass(MINUTE);
+    await customer.motion({ device: yard.id }); // paid, but Ring still lists only the door
+    await customer.motion({ device: gate.id }); // not part of this purchase
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(1);
+    const activation = (subscriptionId = 'subscription-1') =>
+      emulator.subscription(mia.accountId, 'subscription_activated', [yard.id], { at, subscriptionId });
+    const confirm = () => customer.fake.setSubscriptions(mia.accountId, [
+      { devices: [DOOR.id] },
+      { devices: [yard.id] },
+    ]);
+    return { customer, activation, confirm };
+  }
+
+  it('recovers the first paid clip once, without importing earlier motion or the other camera', async () => {
+    const { customer, activation, confirm } = await beforeConfirmation();
+    confirm();
+    await customer.tell(activation());
+    await customer.tell(activation());
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(2);
+    await customer.tell(activation());
+    await customer.pass(7 * HOUR);
+    const clips = await customer.context.stores.clips.listByAccount(mia.accountId);
+    expect(clips).toHaveLength(4);
+    expect(clips).toContainEqual(expect.objectContaining({ eventId: 'e3', status: 'saved' }));
+    expect(clips.filter((clip) => clip.reason === 'not_subscribed')).toHaveLength(2);
+    expect(customer.saved()).toBe(2);
+  });
+
+  it('waits for the same subscription and device to appear in the Ring list', async () => {
+    const { customer, activation, confirm } = await beforeConfirmation();
+    await customer.tell(activation());
+    await customer.pass(MINUTE);
+    expect(customer.saved()).toBe(1);
+    confirm();
+    await customer.pass(8 * MINUTE);
+    expect(customer.saved()).toBe(2);
+  });
+
+  it('ignores an old subscription even if another now covers that camera', async () => {
+    const { customer, activation, confirm } = await beforeConfirmation();
+    confirm();
+    await customer.tell(activation('previous-subscription'));
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(1);
+  });
+
+  it('does not reopen old gaps after the one-hour confirmation window', async () => {
+    const { customer, activation, confirm } = await beforeConfirmation();
+    await customer.pass(HOUR);
+    confirm();
+    await customer.tell(activation());
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(1);
+  });
+
+  it('does not use a different camera on the same plan as proof of payment', async () => {
+    const { customer, activation } = await beforeConfirmation();
+    customer.fake.setSubscriptions(mia.accountId, [
+      { devices: [DOOR.id, yard.id] },
+      { devices: [gate.id] },
+    ]);
+    await customer.tell(activation());
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(1);
+  });
+
+  it('stops again if the payment ends before the worker runs', async () => {
+    const { customer, activation, confirm } = await beforeConfirmation();
+    confirm();
+    await customer.tell(activation());
+    expect(await customer.context.stores.clips.listScheduled(mia.accountId)).toHaveLength(1);
+    customer.pay();
+    await customer.tell(emulator.subscription(mia.accountId, 'subscription_deactivated', [yard.id]));
+    await customer.tell(activation());
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(1);
+  });
+});
+
 describe('when Ring renews the plan', () => {
   it('goes on although Ring never told us', async () => {
     const customer = await settled();

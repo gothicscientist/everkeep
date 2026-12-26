@@ -1064,6 +1064,22 @@ export function openSqliteStores(
           ) === 1
         );
       },
+      async retryAfterPayment(accountId, deviceIds, since, now) {
+        // A single conditional update leaves duplicates, saved copies and other failures alone.
+        run(
+          `UPDATE clips SET next_attempt_at = ?1, data = json_remove(
+             json_set(data, '$.status', 'waiting', '$.nextAttemptAt', ?1, '$.attempts', 0),
+             '$.reason')
+           WHERE account_id = ?2 AND event_time BETWEEN ?3 AND ?1
+             AND device_id IN (SELECT value FROM json_each(?4))
+             AND status = 'not_saved' AND next_attempt_at IS NULL AND event_id IS NULL
+             AND json_extract(data, '$.reason') = 'not_subscribed'`,
+          now,
+          accountId,
+          since,
+          JSON.stringify(deviceIds),
+        );
+      },
       // Both name the small index of scheduled clips. Left to choose, SQLite can go through
       // the whole archive for the account order, which takes seconds.
       async listDue(now, limit = 100) {
