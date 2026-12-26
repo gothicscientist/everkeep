@@ -299,7 +299,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
     const whose = several
       ? `<p class="sub">${group.map(({ label }) => escapeHtml(label)).join(' & ')}</p>`
       : '';
-    const cancel = `<p class="sub">${CANCEL_STEPS} Saved clips stay in Drive.</p>`;
+    const cancel = `<p class="sub">${CANCEL_STEPS} <span class="whole">Saved clips stay in Drive.</span></p>`;
     const reviewCameras = (look: string) =>
       `<div class="act"><a class="btn ${look}" href="/ring/linked"><span>Review cameras</span></a></div>`;
     const steps = {
@@ -359,7 +359,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
         : driveStatus === 'active'
           ? `<li><span class="tick" aria-hidden="true">✓</span><div class="grow">${name}<div class="sub">Connected</div></div><a href="/ring/linked">Manage</a></li>`
           : driveStatus === 'needs_reconnect'
-            ? `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow">${name}<div class="bad">Signed out</div></div><a class="btn soft sm" href="/ring/linked"><span>Reconnect</span></a></li>`
+            ? `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow">${name}<div class="bad">Signed out</div></div><a class="btn sm" href="/ring/linked"><span>Reconnect</span></a></li>`
             : `<li><span class="tick muted" aria-hidden="true">·</span><div class="grow">${name}<div class="sub">Not connected</div></div><a class="btn${need === 'active' ? '' : ' soft'} sm" href="/ring/linked"><span>Connect</span></a></li>`;
     };
     const sameDrive = accounts.every(
@@ -430,8 +430,9 @@ export function uiRouter(deps: UiRouterDeps): Router {
 
 <section class="stack-sm">
   <h2>Preferences</h2>
+  <div class="group">
   <ul class="rows">
-    <li><div class="grow"><strong>Email alerts</strong><div class="sub">${escapeHtml(user.email)}</div></div><a href="/settings/emails">Manage</a></li>
+    <li><div class="grow"><strong>Email alerts</strong></div><a href="/settings/emails">Manage</a></li>
     <li><div class="grow"><strong>Setup checklist</strong></div><a href="/onboarding">Open</a></li>
   </ul>
   <details class="panel inc-disclosure">
@@ -443,13 +444,15 @@ export function uiRouter(deps: UiRouterDeps): Router {
       </form>
     </div>
   </details>
+  </div>
 </section>
 
-<section class="panel">
-  <div class="spread">
-    <div><strong>Account</strong><p class="sub">${escapeHtml(user.email)}</p></div>
-    <a class="btn soft sm bad" href="/account/delete"><span>Delete my account</span></a>
-  </div>
+<section class="stack-sm">
+  <h2>Account</h2>
+  <div class="group"><ul class="rows">
+    <li><div class="grow">${escapeHtml(user.email)}</div></li>
+    <li><a class="bad" href="/account/delete"><span>Delete my account</span></a></li>
+  </ul></div>
 </section>`;
 
     res.set('Referrer-Policy', 'same-origin');

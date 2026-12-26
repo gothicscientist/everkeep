@@ -208,7 +208,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
 <section class="panel inc-empty">
   <div class="stack-sm">
     <h2>No incidents yet</h2>
-    <p class="sub">Group clips and notes to export a single ZIP and PDF.</p>
+    <p class="sub even">Put clips and notes together. Download one ZIP and PDF.</p>
   </div>
   ${newIncidentForm('Create incident')}
 </section>
@@ -369,11 +369,9 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     let heroHtml: string;
     if (totalClips === 0) {
       const nextStepCopy =
-        availableClips.length > 0
-          ? 'Add a saved Ring clip below or drop in your own MP4. Once clips are attached, you can download the full case bundle here.'
-          : driveReady
-            ? 'Drop in your own MP4 below, or come back after your cameras save a clip. Once clips are attached, you can download the full case bundle here.'
-            : 'Connect Google Drive to start saving clips and adding your own MP4s. Once clips are attached, you can download the full case bundle here.';
+        availableClips.length > 0 || driveReady
+          ? 'Then download them as one ZIP and PDF.'
+          : 'Clips and your own MP4s are kept in your Google Drive.';
       const notesPdfBtn = incident.note.trim()
         ? `<div class="row"><a class="btn soft" data-pdf href="/incidents/${encodedId}/summary.pdf"><span>Download summary (PDF)</span></a></div>
   <p class="pack-status" data-export-status role="status"></p>`
@@ -384,7 +382,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       heroHtml = `<section class="panel inc-empty-guide">
   <div class="stack-sm">
     <h2>Add clips to build this record</h2>
-    <p class="sub">${nextStepCopy}</p>
+    <p class="sub even">${nextStepCopy}</p>
   </div>
   ${driveLinkBtn}${notesPdfBtn}
 </section>`;
@@ -558,23 +556,31 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   </div>
 </div>`;
 
+      // Only what this timeline shows. When every clip is saved, the rows below say so.
+      const key = [
+        [savedRingCount > 0, 'saved', '✓', 'Saved'],
+        [waitingCount > 0, 'waiting', '…', 'Copying'],
+        [manualCount > 0, 'owner', '+', 'Added'],
+        [notSavedCount > 0, 'unsaved', '—', 'Not saved'],
+        [timeline.gaps.some((gap) => !endNotKnown(gap)), 'gap', '!', 'Offline'],
+        [timeline.gaps.some(endNotKnown), 'gap open', '!', 'Offline · End unknown'],
+      ].filter(([shown]) => shown);
+      const legendHtml =
+        key.length > 1 || savedRingCount === 0
+          ? `<ul class="lane-legend" aria-label="Timeline key">${key
+              .map(
+                ([, look, mark, word]) =>
+                  `<li><span class="leg-swatch ${look}" aria-hidden="true">${mark}</span><span>${word}</span></li>`,
+              )
+              .join('')}</ul>`
+          : '';
+
       laneBarHtml = `<section class="time-card" aria-label="Multi-camera timeline">
   <div class="spread">
     <h2>Timeline</h2>
     <span class="lane-window">${escapeHtml(windowDateLabel)} · ${escapeHtml(startDt.time)} – ${escapeHtml(endDt.time)}</span>
   </div>
-  <ul class="lane-legend" aria-label="Timeline key">
-    <li><span class="leg-swatch saved" aria-hidden="true">✓</span><span>Saved</span></li>
-    <li><span class="leg-swatch waiting" aria-hidden="true">…</span><span>Copying</span></li>
-    <li><span class="leg-swatch owner" aria-hidden="true">+</span><span>Added</span></li>
-    <li><span class="leg-swatch unsaved" aria-hidden="true">—</span><span>Not saved</span></li>
-    <li><span class="leg-swatch gap" aria-hidden="true">!</span><span>Offline</span></li>${
-      timeline.gaps.some(endNotKnown)
-        ? `
-    <li><span class="leg-swatch gap open" aria-hidden="true">!</span><span>End unknown</span></li>`
-        : ''
-    }
-  </ul>
+  ${legendHtml}
   <div class="lane-grid">${axisRow}${lanes}</div>
 </section>`;
     }
@@ -582,6 +588,11 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     // ---- 4. Timeline clip & gap rows with real thumbnails & clean human copy ----
     const verificationRows: { label: string; fileName: string; bytes?: number; sha256: string }[] =
       [];
+
+    // The timeline above names the day. Rows repeat it only when there is more than one.
+    const dayOf = (time?: number) => time !== undefined && dateAndTime(time, timeZone).date;
+    const oneDay = laneBarHtml !== '' && dayOf(timeline.windowStart) === dayOf(timeline.windowEnd);
+    const onDay = (date: string) => (oneDay ? '' : ` <span>${date}</span>`);
 
     const entriesHtml =
       timeline.entries.length > 0
@@ -611,9 +622,9 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   <span class="thumb owner"><span class="thumb-label" aria-hidden="true">MP4</span><span class="tick busy" aria-hidden="true">+</span></span>
   <div class="grow inc-row-body">
     <div class="inc-row-top"><strong>${escapeHtml(item.cameraName)}</strong> <span class="tag">Added</span></div>
-    <p class="inc-row-sub dots"><span>${when.time}</span>${dur ? ` <span>${dur}</span>` : ''} <span>${when.date}</span></p>
+    <p class="inc-row-sub dots"><span>${when.time}</span>${dur ? ` <span>${dur}</span>` : ''}${onDay(when.date)}</p>
   </div>
-  <form class="inline" method="post" action="/api/incidents/${encodedId}/manual/${encodeURIComponent(item.manual.id)}/remove"><button class="cam-recheck" type="submit">Remove</button></form>
+  <form class="inline" method="post" action="/api/incidents/${encodedId}/manual/${encodeURIComponent(item.manual.id)}/remove"><button class="icon-btn" type="submit" title="Remove from incident" aria-label="${escapeHtml(`Remove from incident: ${item.cameraName}, ${when.time}`)}">×</button></form>
 </li>`;
               }
               const { item } = entry;
@@ -643,20 +654,20 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   <span class="thumb">${picture}${clipTick(item.clip.status)}</span>
   <div class="grow inc-row-body">
     <div class="inc-row-top dots"><strong>${escapeHtml(item.eventLabel)}</strong> <span class="inc-row-meta">${escapeHtml(item.cameraName)}</span></div>
-    <p class="inc-row-sub dots"><span>${when.time}</span>${dur ? ` <span>${dur}</span>` : ''} <span>${when.date}</span>${statusExtra}</p>
+    <p class="inc-row-sub dots"><span>${when.time}</span>${dur ? ` <span>${dur}</span>` : ''}${onDay(when.date)}${statusExtra}</p>
   </div>
-  <form class="inline" method="post" action="/api/incidents/${encodedId}/clips/${encodeURIComponent(item.clip.id)}/remove"><button class="cam-recheck" type="submit">Remove</button></form>
+  <form class="inline" method="post" action="/api/incidents/${encodedId}/clips/${encodeURIComponent(item.clip.id)}/remove"><button class="icon-btn" type="submit" title="Remove from incident" aria-label="${escapeHtml(`Remove from incident: ${item.eventLabel}, ${item.cameraName}, ${when.time}`)}">×</button></form>
 </li>`;
             })
             .join('')}</ul>`
-        : '<div class="panel"><p class="sub">No clips in this incident yet.</p></div>';
+        : '';
 
     const verifyHtml =
       verificationRows.length > 0
         ? `<details class="panel inc-disclosure inc-verify">
-  <summary><span>File fingerprints</span><span class="inc-summary-hint">${plural(verificationRows.length, 'fingerprint', 'fingerprints')}</span></summary>
+  <summary><span>File fingerprints</span><span class="inc-summary-hint">${plural(verificationRows.length, 'file', 'files')}</span></summary>
   <div class="inc-disclosure-body">
-    <p class="sub">Calculated when Everkeep saved each file. This page does not check the files again. Full SHA-256 fingerprints are included in the summary PDF.</p>
+    <p class="sub">SHA-256, made when each file was saved and not checked again here. Also in the summary PDF.</p>
     <ul class="inc-hash-list">${verificationRows
       .map(
         (r) =>
@@ -676,18 +687,21 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       : '';
 
     // ---- 6. Secondary tools in clean progressive disclosures ----
+    // A phone cuts a long choice off, so the camera and the time come first.
+    const thisYear = /, \d{4}$/.exec(dateAndTime(at, timeZone).date)?.[0] ?? '';
     const attachForm =
       availableClips.length > 0
         ? `<details class="panel inc-disclosure"${totalClips === 0 ? ' open' : ''}>
-  <summary><span>Add a Ring clip</span><span class="inc-summary-hint">${plural(availableClips.length, 'recent clip', 'recent clips')}</span></summary>
+  <summary><span>Add a Ring clip</span><span class="inc-summary-hint">${availableClips.length} recent</span></summary>
   <div class="inc-disclosure-body">
     <form class="filter-bar" method="post" action="/api/incidents/${encodedId}/clips">
       <label>Ring clip <select name="clipId">${availableClips
         .map((clip) => {
           const when = dateAndTime(clip.eventTime, timeZone);
           const cam = cameraById.get(clip.deviceId)?.name ?? clip.deviceName ?? 'Camera';
-          const status = CLIP_OPTION_STATUS[clip.status];
-          const label = `${when.date}, ${when.time} · ${cam} · ${clipType(clip)} (${status})`;
+          const status = clip.status === 'saved' ? '' : ` (${CLIP_OPTION_STATUS[clip.status]})`;
+          const date = when.date.replace(thisYear, '');
+          const label = `${cam} · ${date}, ${when.time} · ${clipType(clip)}${status}`;
           return `<option value="${escapeHtml(clip.id)}">${escapeHtml(label)}</option>`;
         })
         .join('')}</select></label>
@@ -704,10 +718,10 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       )
       .join('');
 
-    const uploadSection = `<details class="panel inc-disclosure"${totalClips === 0 && availableClips.length === 0 ? ' open' : ''}>
-  <summary><span>Add your own MP4 clip</span><span class="inc-summary-hint">Encrypted camera or neighbor</span></summary>
+    const uploadSection = `<details class="panel inc-disclosure"${totalClips === 0 && availableClips.length === 0 && driveReady ? ' open' : ''}>
+  <summary><span>Add your own MP4 clip</span></summary>
   <div class="inc-disclosure-body">
-    <p class="sub">For an encrypted camera or a clip from a neighbor. Stored in your Google Drive and marked Added by you.</p>
+    <p class="sub">From an encrypted camera or a neighbor. Kept in your Google Drive, marked Added by you.</p>
     ${
       driveReady
         ? `<form class="stack-sm" method="post" action="/api/incidents/${encodedId}/upload" enctype="multipart/form-data" data-upload>
@@ -719,13 +733,13 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       <p class="sub" role="status" data-upload-status></p>
       <div><button class="btn sm" type="submit"><span>Add clip to incident</span></button></div>
     </form>`
-        : `<p>Connect Google Drive first to add your own MP4 clips.</p><div><a class="btn soft" href="/ring/linked"><span>Connect Google Drive</span></a></div>`
+        : `<p class="sub">Your MP4 is kept in your Google Drive.</p><div><a class="btn soft" href="/ring/linked"><span>Connect Google Drive</span></a></div>`
     }
   </div>
 </details>`;
 
     const editSection = `<details class="panel inc-disclosure">
-  <summary><span>Edit title &amp; notes</span><span class="inc-summary-hint">${incident.note.trim() ? 'Update' : 'Add notes'}</span></summary>
+  <summary><span>Edit title &amp; notes</span></summary>
   <div class="inc-disclosure-body">
     <form class="stack-sm" method="post" action="/api/incidents/${encodedId}">
       <label>Title <input name="title" value="${escapeHtml(incident.title)}" maxlength="${MAX_TITLE_LEN}" required></label>
@@ -736,15 +750,15 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
 </details>`;
 
     const keepCopy = pcEnabled
-      ? 'This removes only this incident folder and its notes. Saved clips stay in your Google Drive and on your computer.'
-      : 'This removes only this incident folder and its notes. Saved clips stay in your Google Drive.';
+      ? 'Removes this incident and its notes. Saved clips stay in your Google Drive and on your computer.'
+      : 'Removes this incident and its notes. Saved clips stay in your Google Drive.';
 
     const deleteSection = `<details class="panel inc-danger" data-delete-incident>
-  <summary><span>Delete incident folder</span></summary>
+  <summary><span>Delete incident</span></summary>
   <div class="inc-disclosure-body">
     <p class="sub">${keepCopy}</p>
     <form method="post" action="/api/incidents/${encodedId}/delete">
-      <button class="btn danger" type="submit"><span>Yes, delete incident folder</span></button>
+      <button class="btn danger" type="submit"><span>Yes, delete incident</span></button>
     </form>
   </div>
 </details>`;
@@ -757,19 +771,23 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       `<div class="inc-page stack">
 ${heroHtml}
 ${laneBarHtml}
-<section class="stack-sm">
+${
+  entriesHtml || timeline.untrackedCameras.length
+    ? `<section class="stack-sm">
   <h2>Clips</h2>
   ${entriesHtml}
   ${timeline.untrackedCameras.length ? `<p class="sub">Untracked for gaps: ${escapeHtml(timeline.untrackedCameras.join(', '))}.</p>` : ''}
-</section>
-${verifyHtml}
+</section>`
+    : ''
+}
 ${notesPreviewHtml}
-<div class="stack-sm">
+<div class="group">
   ${attachForm}
   ${uploadSection}
   ${editSection}
+  ${verifyHtml}
+  ${deleteSection}
 </div>
-${deleteSection}
 </div>`,
       { nav: 'incidents' },
     );

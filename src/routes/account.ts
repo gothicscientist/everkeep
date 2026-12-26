@@ -52,7 +52,7 @@ export interface AccountRouterDeps {
     onConnected: (accountId: string) => void;
   };
   /** Absent while the PC and NAS program is switched off. */
-  companionSection?: (connection: RingConnection, timeZone: string) => Promise<string>;
+  companionSection?: (connection: RingConnection, savedZone: string | undefined) => Promise<string>;
   now?: () => number;
 }
 
@@ -497,7 +497,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
       const todo: string = next && (noSavableCamera || drive.todo) ? ' todo' : '';
       marked ||= todo !== '';
       const whose = several ? `<p class="sub"><strong>${escapeHtml(label)}</strong></p>` : '';
-      const computer = (await deps.companionSection?.(connection, timeZone)) ?? '';
+      const computer = await deps.companionSection?.(connection, user.timeZone);
       planOpen ||= unknown;
       toStart ||= needsPlan && cameras.until === undefined;
       toConnect ||= drive.isNew && !deps.companionSection;
@@ -523,20 +523,19 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
             )
           : '';
         panels.push(
-          `<div class="panel${todo}">${lead}${whose}${cameras.html}${later}${computer}</div>`,
+          `<div class="panel${todo}">${lead}${whose}${cameras.html}${later}</div>`,
         );
         if (drive.html) panels.push(`<div class="panel">${drive.html}</div>`);
       } else {
         if (drive.todo) {
           panels.push(`<div class="panel${todo}">${drive.html}</div>`);
         }
-        panels.push(
-          `<div class="panel${drive.todo ? '' : todo}">${whose}${cameras.html}${computer}</div>`,
-        );
+        panels.push(`<div class="panel${drive.todo ? '' : todo}">${whose}${cameras.html}</div>`);
         if (!drive.todo && drive.html) {
           panels.push(`<div class="panel">${drive.html}</div>`);
         }
       }
+      if (computer) panels.push(`<div class="panel">${whose}${computer}</div>`);
     }
     if (deps.drive) {
       // The Drive form redirects to Google, which browsers check against form-action.
