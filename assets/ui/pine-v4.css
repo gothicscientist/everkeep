@@ -143,7 +143,7 @@ summary { padding: 11px 0; min-height: 44px; cursor: pointer; }
 .vault .num { font-size: 52px; line-height: .96; font-weight: 800; letter-spacing: -.04em; }
 .vault .what { font: 700 17px/1.2 var(--display); letter-spacing: -.01em; color: #d8f3e1; }
 .vault .headline { font: 800 26px/1.12 var(--display); letter-spacing: -.025em; text-wrap: balance; overflow-wrap: normal; }
-.vault .headline + .sub, .vault .what + .sub { margin-top: 6px; }
+.vault .headline + .sub, .vault-stat + .sub { margin-top: 6px; }
 .vault .sub { color: #d5f2de; font-size: 14px; }
 .vault .btn { margin-top: 14px; text-shadow: none; }
 .m-first.go .headline { animation: ease-up calc(.55s * var(--t)) calc(.5s * var(--t)) var(--out) backwards; }
@@ -184,6 +184,7 @@ summary { padding: 11px 0; min-height: 44px; cursor: pointer; }
 .btn.gold > span { background: linear-gradient(#ffd66b, #ffb538); box-shadow: inset 0 1px 0 rgb(255 255 255 / .62); }
 .btn.soft { background: #ded2b7; color: var(--ink); filter: none; }
 .btn.soft > span { background: linear-gradient(#ffffff, #f8f2e4); box-shadow: inset 0 0 0 1px #e4d8bc; }
+a.btn.bad { color: #a3330f; }
 .btn.danger { background: #7a2409; color: #fff; filter: none; }
 .btn.danger > span { background: linear-gradient(#cf4d1f, #a3330f); box-shadow: inset 0 1px 0 rgb(255 255 255 / .24); }
 .btn.sm > span { min-height: 44px; padding: 8px 16px; font-size: 14px; border-radius: 12px; }
@@ -284,10 +285,19 @@ summary { padding: 11px 0; min-height: 44px; cursor: pointer; }
   border-radius: 50%; background: #e8f4ec; color: var(--pine-900); font-weight: 700; font-size: 13px;
 }
 
+/* The price, where the customer is about to pay it */
+.price { font: 800 22px/1.2 var(--display); letter-spacing: -.02em; }
+.price .sub { font: 500 14px/1.4 var(--body); letter-spacing: 0; white-space: nowrap; margin-left: 4px; }
+/* What comes after the panel above: one quiet row */
+.next-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.next-row h2 { font-size: 16px; }
+.next-row .btn { flex: none; }
+
 [data-live-list]:empty { display: none; }
 
 /* The one panel that needs the customer now */
 .panel.todo { box-shadow: 0 0 0 2px var(--gold), var(--lift); }
+.panel.todo > .sub { text-wrap: balance; }
 
 /* Notices (clean, quiet) */
 .notice {
@@ -729,6 +739,8 @@ a.clip-main:hover .clip-title { color: #137347; }
 .tour-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; padding: 24px 24px 20px; }
 .tour-foot .btn { justify-self: start; white-space: nowrap; }
 .tour-foot .btn:last-child { justify-self: end; }
+.tour-foot [data-tour-skip], .tour-foot [data-tour-skip] > span { background: none; box-shadow: none; color: var(--ink-2); }
+.tour-foot [data-tour-skip] > span { padding-inline: 12px; margin-left: -12px; }
 .tour-dots { display: flex; gap: 7px; }
 .tour-dots i { width: 8px; height: 8px; border-radius: 4px; background: #a89d82; }
 .tour-dots i.on { width: 20px; background: var(--green); }
@@ -736,3 +748,22 @@ a.clip-main:hover .clip-title { color: #137347; }
 .panel.todo h2:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; border-radius: 4px; }
 .tour section:not([hidden]) .tour-picture { animation: tour-in .4s ease-out backwards; }
 @keyframes tour-in { from { transform: translateY(calc(-50% + 14px)); opacity: 0; } }
+
+/* Phones: the one thing to do now is as wide as its card. */
+@media (max-width: 560px) {
+  .act:not(.row) > .btn:not(.soft), .act:not(.row) > .btn:not(.soft) > span { width: 100%; }
+  .vault .sub .dot { display: block; height: 0; overflow: hidden; }
+
+  /* Clips before the first clip: the night sky is on top and the next step stands under it. */
+  .vault[data-kept="0"]:has(~ [data-live-list]:empty) {
+    min-height: 408px; padding: 20px 22px 22px; background: #042117;
+    & > .land { bottom: auto; height: 244px; }
+    & .stage { height: 200px; right: 16px; }
+    & > div:last-child { max-width: none; text-shadow: none; }
+    & .headline { font-size: 29px; }
+    & .sub { font-size: 16px; }
+    & .sub .dot { display: inline; }
+    & .btn, & .btn > span { width: 100%; }
+    & .btn { margin-top: 18px; }
+  }
+}

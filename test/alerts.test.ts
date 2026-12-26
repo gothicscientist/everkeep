@@ -492,7 +492,7 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect(await run()).toEqual(['Front Door is offline']);
     expect(mail.sent[0]!.text).toContain('Since 3:00 PM.');
     const firstBody = mail.sent[0]!.html.slice(mail.sent[0]!.html.indexOf('<table'));
-    expect(firstBody.split('Since 3:00 PM.').length - 1).toBe(1);
+    expect(firstBody.split('Since 3:00\u00a0PM.').length - 1).toBe(1);
 
     // Two more go offline on different days. A day later is too soon to say so.
     await turn('b', 'offline');
@@ -519,8 +519,8 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
       "Garage since Dec 20, 2026, 4:00 PM; Backyard since Dec 22, 2026, 4:00 PM. Front Door is still offline. New clips can't be saved until they reconnect.",
     );
     const weeklyBody = html.slice(html.indexOf('<table'));
-    expect(weeklyBody.split('Dec 20, 2026, 4:00 PM').length - 1).toBe(1);
-    expect(weeklyBody.split('Dec 22, 2026, 4:00 PM').length - 1).toBe(1);
+    expect(weeklyBody.split('Dec\u00a020,\u00a02026, 4:00\u00a0PM').length - 1).toBe(1);
+    expect(weeklyBody.split('Dec\u00a022,\u00a02026, 4:00\u00a0PM').length - 1).toBe(1);
     expect(weeklyBody.split('Front Door').length - 1).toBe(1);
     expect(weeklyBody.split('Still offline').length - 1).toBe(1);
     expect(text).toContain('Check power and Wi-Fi.');

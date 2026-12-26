@@ -1296,7 +1296,9 @@ describe('from first opening the app to a paid camera', () => {
     }
     expect(start).toContain('Automatic MP4 backup to your Google Drive.');
     expect(start).toContain('Not in plan');
-    expect(start.indexOf('Start your plan')).toBeLessThan(start.indexOf('Connect Google Drive'));
+    expect(start.indexOf('Start your plan')).toBeLessThan(start.indexOf('Then connect Google Drive'));
+    expect(start).toContain('action="/api/drive/connect"');
+    expect(start).toContain(`<p class="price"><strong>${PRICE}</strong> <span class="sub">Billed by Ring</span></p>`);
     expect(start.match(/panel todo/g)).toHaveLength(1);
     expect(start.match(/btn gold/g)).toHaveLength(1);
     expect(start).not.toContain('No active plan found yet.');

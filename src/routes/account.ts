@@ -23,6 +23,7 @@ import {
   planSteps,
   planUnknown,
   PRICE,
+  PRICE_LINE,
   WHAT_YOU_GET,
   type PlanAnswer,
 } from '../ui/plan.js';
@@ -208,16 +209,21 @@ export function accountRouter(deps: AccountRouterDeps): Router {
         full
           ? `<p class="sub">Free up space to save waiting clips.</p>
 <div class="act"><a class="btn ${next ? 'gold' : 'soft'}" href="${GOOGLE_STORAGE}"><span>Manage storage</span></a></div>`
-          : '<p class="sub">Saving plain MP4s to your Everkeep folder.</p>'
+          : '<p class="sub">Plain MP4s in your Everkeep folder.</p>'
       }${disconnectForm(accountId)}`;
       return { html, todo: full, isNew: false };
     }
-    const heading =
-      status === 'needs_reconnect'
-        ? 'Reconnect Google Drive'
-        : afterPlan
-          ? 'Then connect Google Drive'
-          : 'Connect Google Drive';
+    // Before a plan this is only what comes after it: one quiet row, so the plan stays the one thing to do.
+    if (status === 'none' && afterPlan) {
+      const html = `<form class="next-row" method="post" action="/api/drive/connect">
+<input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
+${timeZoneHidden(savedZone)}
+<div class="grow"><h2>Then connect Google Drive</h2>${label}</div>
+<button class="btn soft sm" type="submit"><span>Connect<span class="sr-only"> Google Drive</span></span></button>
+</form>`;
+      return { html, todo: true, isNew: true };
+    }
+    const heading = status === 'needs_reconnect' ? 'Reconnect Google Drive' : 'Connect Google Drive';
     const sub =
       status === 'needs_reconnect'
         ? 'Google signed Everkeep out.'
@@ -388,7 +394,8 @@ ${whose}${planUnknown({ page: '/ring/linked', ended, offer: offerFor(accounts), 
     const plans = alone ? 'your plan' : 'your plans';
     return `${open}<h2>${kind === 'ended' ? 'Restart' : 'Start'} ${plans}</h2>
 ${whose}${checked ? checkedNotice('none') : ''}
-<p class="sub">${why} <strong>${PRICE}</strong> · Billed by Ring.</p>
+<p class="sub">${why}</p>
+${PRICE_LINE}
 ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}</div>`;
   }
 

@@ -4,6 +4,9 @@
  */
 export const PRICE = '$2.99/camera/mo';
 
+/** The price on a line of its own, where the customer is about to pay it. */
+export const PRICE_LINE = `<p class="price"><strong>${PRICE}</strong> <span class="sub">Billed by Ring</span></p>`;
+
 export const START_IN_RING = 'Open Ring Appstore, find Everkeep, and pick your cameras.';
 
 export const NEW_HERE = `<p class="sub">New here? ${START_IN_RING}</p>`;
