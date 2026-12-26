@@ -5,6 +5,7 @@
 import type { Readable } from 'node:stream';
 import Busboy from 'busboy';
 import type { Request } from 'express';
+import { createMemoryBudget } from '../backup/memoryBudget.js';
 import type { FilePart } from '../drive/api.js';
 import { createMp4Inspector, type Mp4Info } from './mp4.js';
 
@@ -22,6 +23,33 @@ export class UploadError extends Error {
     super(message);
     this.name = 'UploadError';
   }
+}
+
+/**
+ * Lets `total` uploads run at once, and `perCustomer` of one customer. Those of a customer
+ * who is at that limit wait outside the shared queue, so they never hold up anybody else.
+ */
+export function createUploadTurns(total: number, perCustomer: number) {
+  const inSharedTurn = createMemoryBudget(total);
+  const customers = new Map<
+    string,
+    { inOwnTurn: ReturnType<typeof createMemoryBudget>; uploads: number }
+  >();
+
+  return async function inTurn<T>(userId: string, work: () => Promise<T>): Promise<T> {
+    let own = customers.get(userId);
+    if (!own) {
+      own = { inOwnTurn: createMemoryBudget(perCustomer), uploads: 0 };
+      customers.set(userId, own);
+    }
+    own.uploads += 1;
+    try {
+      return await own.inOwnTurn(1, () => inSharedTurn(1, work));
+    } finally {
+      own.uploads -= 1;
+      if (own.uploads === 0) customers.delete(userId);
+    }
+  };
 }
 
 const interrupted = () => new UploadError(400, 'Upload interrupted.');

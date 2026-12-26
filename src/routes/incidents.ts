@@ -11,7 +11,6 @@ import { crc32 } from 'node:zlib';
 import express, { type Request, Router } from 'express';
 import type { Coverage } from '../backup/coverage.js';
 import { NoDestinationError } from '../backup/destination.js';
-import { createMemoryBudget } from '../backup/memoryBudget.js';
 import { safeName } from '../backup/naming.js';
 import { DriveError } from '../drive/api.js';
 import type { DriveDestination } from '../drive/destination.js';
@@ -25,7 +24,13 @@ import {
   exportState,
   notInDrive,
 } from '../incidents/timeline.js';
-import { checkedParts, openUpload, type Upload, UploadError } from '../incidents/upload.js';
+import {
+  checkedParts,
+  createUploadTurns,
+  openUpload,
+  type Upload,
+  UploadError,
+} from '../incidents/upload.js';
 import { streamZip, ZipContentError } from '../incidents/zip.js';
 import type { Logger } from '../log.js';
 import { allowLongRequest } from '../requestTime.js';
@@ -44,6 +49,8 @@ import { clipTick, clipType, gapTimes, RING_KEEPS_MS } from './archive.js';
 const DEFAULT_MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
 /** Each holds a part of 8 MB, and for a moment the next one. The rest wait their turn. */
 const UPLOADS_AT_ONCE = 32;
+/** So that slow uploads of one customer cannot take every turn. */
+const UPLOADS_PER_CUSTOMER = 4;
 const MAX_TITLE_LEN = 120;
 const MAX_NOTE_LEN = 8_000;
 const MAX_CAMERA_NAME_LEN = 80;
@@ -154,7 +161,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   const { sessions, stores, logger, publicBaseUrl, drive } = deps;
   const pcEnabled = deps.pc ?? false;
   const maxUploadBytes = deps.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
-  const inUploadTurn = createMemoryBudget(UPLOADS_AT_ONCE);
+  const inUploadTurn = createUploadTurns(UPLOADS_AT_ONCE, UPLOADS_PER_CUSTOMER);
   const now = deps.now ?? Date.now;
   const router = Router();
   const form = express.urlencoded({ extended: false, limit: '32kb' });
@@ -927,7 +934,7 @@ ${deleteSection}
 
     allowLongRequest(req);
     // The body waits in the network until it is this one's turn.
-    await inUploadTurn(1, async () => {
+    await inUploadTurn(user.id, async () => {
       let upload: Upload | undefined;
       let saved = false;
       try {

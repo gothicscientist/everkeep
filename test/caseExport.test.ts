@@ -50,10 +50,9 @@ function unzip(zip: Buffer): Map<string, Buffer> {
   return files;
 }
 
-async function customer() {
-  const context = setup();
-  const cookie = (await link(context, alice)).headers['set-cookie']![0]!.split(';')[0]!;
-  context.fake.setDevices(alice.accountId, [{ id: 'd1', name: 'Porch' }]);
+async function customer(context = setup(), account = alice) {
+  const cookie = (await link(context, account, `code-${account.accountId}`)).headers['set-cookie']![0]!.split(';')[0]!;
+  context.fake.setDevices(account.accountId, [{ id: 'd1', name: 'Porch' }]);
   const post = (path: string, body: object) =>
     request(context.app)
       .post(path)
@@ -63,7 +62,7 @@ async function customer() {
       .send(body)
       .expect(303);
   const connect = await post('/api/drive/connect', {
-    accountId: alice.accountId,
+    accountId: account.accountId,
     timeZone: 'America/New_York',
   });
   context.google.addCode('google-code');
@@ -83,7 +82,7 @@ async function customer() {
     const at = Date.now();
     const clip: ClipRecord = {
       id: name,
-      accountId: alice.accountId,
+      accountId: account.accountId,
       deviceId: 'd1',
       deviceName: 'Porch',
       kind: 'motion',
@@ -111,7 +110,7 @@ async function customer() {
     };
     context.google.putFile({ id: name, name: `${name}.mp4`, appProperties: {}, data });
     await context.stores.clips.add(clip);
-    expect(await context.stores.incidents.addClip(id, name, alice.accountId, at)).toBeTruthy();
+    expect(await context.stores.incidents.addClip(id, name, account.accountId, at)).toBeTruthy();
   }
 
   const download = () =>
@@ -316,50 +315,71 @@ describe('case download', () => {
 });
 
 describe('uploads and memory', () => {
+  type Customer = Awaited<ReturnType<typeof customer>>;
+  const pause = () => new Promise((done) => setTimeout(done, 150));
+
+  async function others(context: Customer, count: number): Promise<Customer[]> {
+    const list: Customer[] = [];
+    for (let i = 0; i < count; i++) {
+      const account = { accountId: `ava1.ring.account.other${i}`, email: `other${i}@example.com` };
+      list.push(await customer(context, account));
+    }
+    return list;
+  }
+
+  const target = (who: Customer) => ({
+    path: `/api${who.incident}/upload`,
+    headers: { Cookie: who.cookie, Origin: ORIGIN },
+  });
+
+  /** Announces a large video and sends only its first bytes. */
+  function start(port: number, who: Customer): ClientRequest {
+    const { path, headers } = target(who);
+    const field = (name: string, value: string) =>
+      `--x\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+    const upload = httpRequest({
+      port,
+      path,
+      method: 'POST',
+      headers: {
+        ...headers,
+        'Content-Type': 'multipart/form-data; boundary=x',
+        'Content-Length': 250 * MB,
+      },
+    });
+    upload.on('error', () => {});
+    upload.write(
+      field('cameraName', 'Porch') +
+        field('date', '2026-12-25') +
+        field('time', '14:30') +
+        '--x\r\nContent-Disposition: form-data; name="file"; filename="a.mp4"\r\n' +
+        'Content-Type: video/mp4\r\n\r\nabc',
+    );
+    return upload;
+  }
+
+  function small(port: number, who: Customer) {
+    const { path, headers } = target(who);
+    return request(`http://127.0.0.1:${port}`)
+      .post(path)
+      .set(headers)
+      .field('cameraName', 'Porch')
+      .field('date', '2026-12-25')
+      .field('time', '14:30')
+      .attach('file', fakeMp4('a small video'), 'clip.mp4');
+  }
+
   it('lets uploads wait for their turn, and forgets one that left while waiting', async () => {
     const context = await customer();
     const port = await context.listen();
-    const path = `/api${context.incident}/upload`;
-    const headers = { Cookie: context.cookie, Origin: ORIGIN };
-    const pause = () => new Promise((done) => setTimeout(done, 150));
-    const field = (name: string, value: string) =>
-      `--x\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
-    /** Announces a large video and sends only its first bytes. */
-    const start = (): ClientRequest => {
-      const upload = httpRequest({
-        port,
-        path,
-        method: 'POST',
-        headers: {
-          ...headers,
-          'Content-Type': 'multipart/form-data; boundary=x',
-          'Content-Length': 250 * MB,
-        },
-      });
-      upload.on('error', () => {});
-      upload.write(
-        field('cameraName', 'Porch') +
-          field('date', '2026-12-25') +
-          field('time', '14:30') +
-          '--x\r\nContent-Disposition: form-data; name="file"; filename="a.mp4"\r\n' +
-          'Content-Type: video/mp4\r\n\r\nabc',
-      );
-      return upload;
-    };
-    const busy = Array.from({ length: 32 }, start);
+    const busy = (await others(context, 8)).flatMap((who) =>
+      Array.from({ length: 4 }, () => start(port, who)),
+    );
     await pause();
-    const left = start();
-    const small = () =>
-      request(`http://127.0.0.1:${port}`)
-        .post(path)
-        .set(headers)
-        .field('cameraName', 'Porch')
-        .field('date', '2026-12-25')
-        .field('time', '14:30')
-        .attach('file', fakeMp4('a small video that waits'), 'clip.mp4');
+    const left = start(port, context);
     await pause();
     let status: number | undefined;
-    const waiting = small().then((res) => (status = res.status));
+    const waiting = small(port, context).then((res) => (status = res.status));
     await pause();
     expect(status).toBeUndefined();
     left.destroy();
@@ -369,7 +389,27 @@ describe('uploads and memory', () => {
     await waiting;
     expect(status).toBe(303);
     // The turn of the one that left is free again, too.
-    await small().expect(303);
+    await small(port, context).expect(303);
+  });
+
+  it('runs 4 uploads of one customer at once, and the rest of them hold up nobody else', async () => {
+    const context = await customer();
+    const port = await context.listen();
+    const [other] = await others(context, 1);
+    const three = Array.from({ length: 3 }, () => start(port, context));
+    await pause();
+    await small(port, context).expect(303);
+
+    const more = Array.from({ length: 40 }, () => start(port, context));
+    await pause();
+    let status: number | undefined;
+    const waiting = small(port, context).then((res) => (status = res.status));
+    await pause();
+    await small(port, other!).expect(303);
+    expect(status).toBeUndefined();
+    for (const upload of [...three, ...more]) upload.destroy();
+    await waiting;
+    expect(status).toBe(303);
   });
 });
 
