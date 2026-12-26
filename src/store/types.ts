@@ -315,6 +315,8 @@ export interface ClipStore {
    * not saved for this reason. False if there was nothing left to do.
    */
   cancel(id: string, reason: NotSavedReason): Promise<boolean>;
+  /** Retry only unmatched motion or presses declined while a payment was being confirmed. */
+  retryAfterPayment(accountId: string, deviceIds: string[], since: number, now: number): Promise<void>;
   /**
    * Records whose nextAttemptAt has arrived. Accounts take turns, so one with a long
    * backlog does not hold up the others. Each begins with its clips of the past hour, so

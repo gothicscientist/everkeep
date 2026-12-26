@@ -79,6 +79,8 @@
 | Plan rules | Ring bills: needs a **US legal entity and US bank account**, W-9 and Stripe Connect. One plan, one monthly USD price per device, no annual or tiers. 0-day trial is allowed. Fee 10%. Plan cannot be edited after submission; a price change takes 45 days or more. Payout is about 30 days after a sale. |
 | Management | Customers manage and cancel only in Ring My Apps. The app must show state for active paid, active trial, cancelled trial, no plan and cancelled (preflight UX-16). |
 
+When motion or a doorbell press reaches Everkeep before Ring confirms a purchase, the worker may already have declined it as unpaid. Within the one-hour confirmation window, a signed activation can requeue those unmatched events from the notification time onward. The subscription ID and camera must match the current active, unexpired Ring listing. A later cancellation takes precedence. The worker still checks access and encryption before saving.
+
 ### 2.6 Certification, release, policy
 
 - Certification needs validated production settings, a privacy and legal questionnaire, reviewer notes and identity verification. Ring estimates 1 to 2 business days. Billing option cannot change once review starts.
