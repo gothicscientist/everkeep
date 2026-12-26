@@ -108,17 +108,17 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect(email!.subject).toBe('Everkeep: Ring is signed out, saving has stopped');
     for (const body of [email!.html, email!.text]) {
       expect(body).toContain('Ring is signed out');
-      expect(body).toContain('New clips are not saved until you link Ring again.');
-      expect(body).toContain('Open Everkeep from the Ring app to link it again.');
+      expect(body).toContain('Saving paused.');
+      expect(body).toContain('Reopen Everkeep in the Ring app to reconnect.');
       expect(body).toContain(
-        'Do not remove Everkeep in the Ring app. If this is your last linked Ring account, removal deletes your Everkeep account.',
+        'Removing your last Ring link deletes your Everkeep account.',
       );
-      expect(body).toContain('Clips already saved stay in your Google Drive.');
+      expect(body).toContain('Saved clips stay in Google Drive.');
       expect(body).not.toContain('To start saving again');
       expect(body).not.toContain('Finish linking');
       expect(body).not.toContain('/ring/link');
     }
-    expect(email!.text).toContain('Open Everkeep from the Ring app to link it again.');
+    expect(email!.text).toContain('Reopen Everkeep in the Ring app to reconnect.');
     expect(email!.html).not.toContain('display:inline-block;background:#1B6B4F');
 
     // Linked again, and that link ends too: a new email.
@@ -406,7 +406,7 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect((await ctx.alerts.runDue()).sent).toBe(1);
     expect(mail.sent).toHaveLength(1);
     expect(mail.sent[0]!.subject).toBe('2 cameras are offline');
-    expect(mail.sent[0]!.text).toContain('Check your Wi-Fi. They dropped together.');
+    expect(mail.sent[0]!.text).toContain('They dropped together. Check Wi-Fi and power.');
     expect(mail.sent[0]!.text).toContain('Front Door is still saving.');
 
     // Repeated run does not spam.
@@ -523,7 +523,7 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect(weeklyBody.split('Dec 22, 2026, 4:00 PM').length - 1).toBe(1);
     expect(weeklyBody.split('Front Door').length - 1).toBe(1);
     expect(weeklyBody.split('Still offline').length - 1).toBe(1);
-    expect(text).toContain('1. Check your Wi-Fi.\n');
+    expect(text).toContain('Check power and Wi-Fi.');
     expect(text).not.toContain('dropped together');
     expect(text).not.toContain('still saving');
     expect(html).toContain('Front Door is still offline.');
@@ -613,10 +613,11 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect(mail.sent).toHaveLength(1);
     expect(mail.sent[0]!.subject).toBe('1 clip saved in April');
     expect(mail.sent[0]!.text).not.toContain('past 180 days');
-    expect(mail.sent[0]!.text).toContain('Your first clips turn 180 days old on');
+    expect(mail.sent[0]!.text).toContain('First clips reach 180 days on');
     expect(mail.sent[0]!.text).toContain("1 clip wasn't saved.");
     expect(mail.sent[0]!.text).toContain('Google Drive was full');
 
+    expect(mail.sent[0]!.html).not.toContain('Plan ended');
     // Idempotent: second run sends 0.
     expect((await ctx.alerts.runDue()).sent).toBe(0);
 
@@ -638,7 +639,20 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect((await ctx.alerts.runDue()).sent).toBe(1);
     expect(mail.sent[1]!.subject).toBe('1 clip saved in October');
     expect(mail.sent[1]!.text).toContain('past 180 days');
-    expect(mail.sent[1]!.text).not.toContain('in your plan'); // it ended in June
+    expect(mail.sent[1]!.text).not.toContain('in your plan');
+    // A stale expiry is not confirmation that the customer stopped paying.
+    for (const body of [mail.sent[1]!.html, mail.sent[1]!.text]) {
+      expect(body).not.toContain('Plan ended');
+    }
+    // The last subscription ended on June 1 in New York, June 2 UTC.
+    await ctx.stores.billing.put({
+      accountId: 'acct-dig',
+      coverage: [
+        { deviceIds: ['cam-a'], locationIds: [], expiresAt: Date.parse('2027-05-20T12:00:00Z') },
+        { deviceIds: ['cam-b'], locationIds: [], expiresAt: Date.parse('2027-06-02T01:00:00Z') },
+      ],
+      updatedAt: clock,
+    });
 
     // Five offline times in November: three are named, the rest are counted.
     const nov10 = Date.parse('2027-11-10T15:00:00Z');
@@ -652,6 +666,10 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     await ctx.alerts.runDue();
     const november = mail.sent.at(-1)!;
     expect(november.subject).toBe('No clips saved in November');
+    for (const body of [november.html, november.text]) {
+      expect(body).toContain('Plan ended Jun 1, 2027');
+      expect(body).not.toContain('in your plan');
+    }
     expect(november.text.match(/Front Door was offline for/g)).toHaveLength(3);
     expect(november.text).toContain('There were 2 more offline times.');
 
@@ -719,10 +737,12 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
       monthlyDigest: false,
     });
     const weekly = await request(ctx.app).get('/settings/emails').set('Cookie', cookie).expect(200);
-    expect(weekly.text).toContain('<option value="week" selected>once a week</option>');
+    expect(weekly.text).toContain('<option value="week" selected>Once a week</option>');
     expect(weekly.text).not.toContain('<option value="day" selected>');
-    expect(weekly.text).toContain('If it comes back before that email is sent, no email goes out.');
-    expect(weekly.text).toContain('Saving stopped alerts always come right away.');
+    expect(weekly.text.match(/type="checkbox"/g)).toHaveLength(3);
+    expect(weekly.text).toContain('name="savingStopped" value="yes" checked');
+    expect(weekly.text).toContain('name="cameraOffline" value="yes" checked');
+    expect(weekly.text).toContain('name="monthlyDigest" value="yes">');
 
     // A missing or unknown choice changes nothing.
     for (const offlineEvery of [undefined, 'never']) {

@@ -636,9 +636,9 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
             });
           }
 
-          // Reserve the tap width before grouping, so adjoining links never overlap.
-          // At 320 px the lane is 244 px wide, and 19% gives each link at least 46 px.
-          const { blocks, rows } = layoutLane(items, { min: 19, step: 1 });
+          // The style sheet draws each block at least 44 px wide. That is 6% of a desktop lane
+          // and up to 19% of the 244 px lane on a 320 px phone, so each block keeps 19% free.
+          const { blocks, rows } = layoutLane(items, { min: 6, step: 1, reserve: 19 });
           const segs = blocks.map(({ status, left, width, row, open, items: held }) => {
             const look = LANE_LOOK[status];
             const cls = open ? `${look.cls} open` : look.cls;
@@ -658,7 +658,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
         .join('');
 
       const axisRow = `<div class="lane-axis" aria-hidden="true">
-  <span class="lane-axis-spacer">${escapeHtml(windowDateLabel)}</span>
+  <span class="lane-axis-spacer"></span>
   <div class="lane-axis-times">
     <span>${escapeHtml(startDt.time)}</span>
     ${span >= 120_000 ? `<span class="lane-axis-mid">${escapeHtml(midDt.time)}</span>` : ''}
@@ -719,7 +719,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   <span class="thumb owner"><span class="thumb-label" aria-hidden="true">MP4</span><span class="tick busy" aria-hidden="true">+</span></span>
   <div class="grow inc-row-body">
     <div class="inc-row-top"><strong>${escapeHtml(item.cameraName)}</strong> <span class="tag">Added</span></div>
-    <p class="inc-row-sub">${when.time} · ${when.date}${dur ? ` · ${dur}` : ''}</p>
+    <p class="inc-row-sub dots"><span>${when.time}</span>${dur ? ` <span>${dur}</span>` : ''} <span>${when.date}</span></p>
   </div>
   <form class="inline" method="post" action="/api/incidents/${encodedId}/manual/${encodeURIComponent(item.manual.id)}/remove"><button class="cam-recheck" type="submit">Remove</button></form>
 </li>`;
@@ -744,14 +744,14 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
               const statusExtra =
                 item.clip.status === 'saved'
                   ? item.clip.partial
-                    ? ' · <span class="clip-state waiting">Partial</span>'
+                    ? ' <span class="clip-state waiting">Partial</span>'
                     : ''
-                  : ` · <span class="${item.clip.status === 'not_saved' ? 'bad' : 'sub'}">${escapeHtml(item.statusLabel)}</span>`;
+                  : ` <span class="${item.clip.status === 'not_saved' ? 'bad' : 'sub'}">${escapeHtml(item.statusLabel)}</span>`;
               return `<li${idAttr} class="inc-row">
   <span class="thumb">${picture}${clipTick(item.clip.status)}</span>
   <div class="grow inc-row-body">
-    <div class="inc-row-top"><strong>${escapeHtml(item.eventLabel)}</strong> <span class="inc-row-meta">· ${escapeHtml(item.cameraName)}</span></div>
-    <p class="inc-row-sub">${when.time}${dur ? ` · ${dur}` : ''} · ${when.date}${statusExtra}</p>
+    <div class="inc-row-top dots"><strong>${escapeHtml(item.eventLabel)}</strong> <span class="inc-row-meta">${escapeHtml(item.cameraName)}</span></div>
+    <p class="inc-row-sub dots"><span>${when.time}</span>${dur ? ` <span>${dur}</span>` : ''} <span>${when.date}</span>${statusExtra}</p>
   </div>
   <form class="inline" method="post" action="/api/incidents/${encodedId}/clips/${encodeURIComponent(item.clip.id)}/remove"><button class="cam-recheck" type="submit">Remove</button></form>
 </li>`;

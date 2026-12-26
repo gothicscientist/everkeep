@@ -13,11 +13,18 @@ import { escapeHtml } from '../html.js';
 import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
 import type { Stores } from '../store/types.js';
-import { NEW_HERE } from '../ui/plan.js';
 import { send } from './account.js';
 
-const EMAIL_OFF =
-  "<p>We can't send sign-in emails right now. To sign in, open Everkeep from the Ring app.</p>";
+const EMAIL_OFF = "<p>Email unavailable. Please open Everkeep from the Ring app.</p>";
+
+function codeForm(email: string, retry = false): string {
+  return `<p class="sub">${escapeHtml(email)}</p>
+<form class="stack" method="post" action="/auth/verify">
+<input type="hidden" name="email" value="${escapeHtml(email)}">
+<label>6-digit code${retry ? '' : ' · 10 minutes'}<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+<div class="row"><button class="btn" type="submit"><span>Sign in</span></button></div>
+</form>`;
+}
 
 export interface AuthRouterDeps {
   auth: EmailAuth;
@@ -40,12 +47,12 @@ export function authRouter(deps: AuthRouterDeps): Router {
     }
     const notice =
       req.query.signed_out === '1'
-        ? '<p>You are signed out. Your backups keep running.</p>'
+        ? '<p class="sub">Signed out.</p>'
         : req.query.expired === '1'
-          ? '<p>Your session expired. Sign in again to view your clips. Your backups keep running.</p>'
+          ? '<p class="sub">Your session expired.</p>'
           : '';
     if (!auth.canSend) {
-      send(res, 200, 'Sign in to Everkeep', `${notice}\n${EMAIL_OFF}\n${NEW_HERE}`);
+      send(res, 200, 'Sign in to Everkeep', `${notice}\n${EMAIL_OFF}`);
       return;
     }
     res.set('Referrer-Policy', 'same-origin');
@@ -54,12 +61,11 @@ export function authRouter(deps: AuthRouterDeps): Router {
       200,
       'Sign in to Everkeep',
       `${notice}
-<p>Enter the email on your Ring account. We will send a one-time link and 6-digit code.</p>
-<form class="stack-sm" method="post" action="/auth/email">
-<p><label>Email address <input type="email" name="email" autocomplete="email" required></label></p>
-<button class="btn" type="submit"><span>Send sign-in link</span></button>
+<form class="stack" method="post" action="/auth/email">
+<label>Ring email<input type="email" name="email" autocomplete="email" autocapitalize="none" required></label>
+<div class="row"><button class="btn" type="submit"><span>Send code</span></button></div>
 </form>
-${NEW_HERE}`,
+<p class="muted">New here? Start in the Ring Appstore.</p>`,
     );
   });
 
@@ -80,8 +86,7 @@ ${NEW_HERE}`,
         res,
         400,
         'Enter a valid email address',
-        `<p>Check the email address and try again.</p>
-<p><a href="/auth/sign-in">Back to sign in</a></p>`,
+        `<p><a href="/auth/sign-in">Back to sign in</a></p>`,
       );
       return;
     }
@@ -98,14 +103,7 @@ ${NEW_HERE}`,
       res,
       200,
       'Check your email',
-      `<p>If <strong>${escapeHtml(email)}</strong> is linked to Everkeep, we sent a sign-in link and 6-digit code. Expires in 10 minutes.</p>
-<form class="stack-sm" method="post" action="/auth/verify">
-<input type="hidden" name="email" value="${escapeHtml(email)}">
-<p><label>6-digit code <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label></p>
-<button class="btn" type="submit"><span>Sign in</span></button>
-</form>
-<p class="sub">No email after a few minutes? Check your spam folder, or open Everkeep from the Ring app.</p>
-<p><a href="/auth/sign-in">Use a different email</a></p>`,
+      `${codeForm(email)}<p><a href="/auth/sign-in">Use a different email</a></p>`,
     );
   });
 
@@ -121,14 +119,9 @@ ${NEW_HERE}`,
       send(
         res,
         400,
-        'Code did not work',
-        `<p>That code was wrong or has expired. Enter the 6-digit code again${auth.canSend ? ' or request a fresh one' : ''}.</p>
-<form class="stack-sm" method="post" action="/auth/verify">
-<input type="hidden" name="email" value="${escapeHtml(email)}">
-<p><label>6-digit code <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label></p>
-<button class="btn" type="submit"><span>Sign in</span></button>
-</form>
-${auth.canSend ? '<p><a href="/auth/sign-in">Send a new code</a></p>' : EMAIL_OFF}`,
+        'Wrong or expired code',
+        `${codeForm(email, true)}
+${auth.canSend ? '<p><a href="/auth/sign-in">Get a new code</a></p>' : EMAIL_OFF}`,
       );
       return;
     }
@@ -144,9 +137,7 @@ ${auth.canSend ? '<p><a href="/auth/sign-in">Send a new code</a></p>' : EMAIL_OF
         res,
         400,
         'Sign-in link expired',
-        auth.canSend
-          ? '<p>This sign-in link is not valid. Request a fresh link.</p><p><a href="/auth/sign-in">Sign in</a></p>'
-          : `<p>This sign-in link is not valid.</p>${EMAIL_OFF}`,
+        auth.canSend ? '<p><a href="/auth/sign-in">Get a new link</a></p>' : EMAIL_OFF,
       );
       return;
     }
@@ -155,8 +146,7 @@ ${auth.canSend ? '<p><a href="/auth/sign-in">Send a new code</a></p>' : EMAIL_OF
       res,
       200,
       'Confirm sign in',
-      `<p>Tap below to finish signing in to Everkeep.</p>
-<form class="stack-sm" method="post" action="/auth/magic">
+      `<form class="stack-sm" method="post" action="/auth/magic">
 <input type="hidden" name="token" value="${escapeHtml(token)}">
 <button class="btn" type="submit"><span>Continue to Everkeep</span></button>
 </form>`,
@@ -174,7 +164,7 @@ ${auth.canSend ? '<p><a href="/auth/sign-in">Send a new code</a></p>' : EMAIL_OF
         res,
         400,
         'Sign-in link expired',
-        `<p>This sign-in link was already used or has expired.</p>${auth.canSend ? '<p><a href="/auth/sign-in">Send a new link</a></p>' : EMAIL_OFF}`,
+        auth.canSend ? '<p><a href="/auth/sign-in">Get a new link</a></p>' : EMAIL_OFF,
       );
       return;
     }

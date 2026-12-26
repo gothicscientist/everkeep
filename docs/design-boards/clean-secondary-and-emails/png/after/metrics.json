@@ -1,0 +1,106 @@
+{
+  "01-auth-sign-in-mobile": {
+    "words": 19,
+    "height": 844
+  },
+  "01-auth-sign-in-desktop": {
+    "words": 19,
+    "height": 800
+  },
+  "02-auth-verify-mobile": {
+    "words": 19,
+    "height": 844
+  },
+  "02-auth-verify-desktop": {
+    "words": 19,
+    "height": 800
+  },
+  "03-auth-verify-error-mobile": {
+    "words": 17,
+    "height": 844
+  },
+  "03-auth-verify-error-desktop": {
+    "words": 17,
+    "height": 800
+  },
+  "04-auth-magic-mobile": {
+    "words": 10,
+    "height": 844
+  },
+  "04-auth-magic-desktop": {
+    "words": 10,
+    "height": 800
+  },
+  "05-auth-email-off-mobile": {
+    "words": 20,
+    "height": 844
+  },
+  "05-auth-email-off-desktop": {
+    "words": 20,
+    "height": 800
+  },
+  "06-alerts-emails-mobile": {
+    "words": 25,
+    "height": 844
+  },
+  "06-alerts-emails-desktop": {
+    "words": 27,
+    "height": 800
+  },
+  "07-alerts-unsubscribe-mobile": {
+    "words": 17,
+    "height": 844
+  },
+  "07-alerts-unsubscribe-desktop": {
+    "words": 17,
+    "height": 800
+  },
+  "email-01-first-clip-320": {
+    "words": 37,
+    "height": 760
+  },
+  "email-01-first-clip-390": {
+    "words": 37,
+    "height": 844
+  },
+  "email-02-link-ended-320": {
+    "words": 43,
+    "height": 760
+  },
+  "email-02-link-ended-390": {
+    "words": 43,
+    "height": 844
+  },
+  "email-03-offline-320": {
+    "words": 48,
+    "height": 760
+  },
+  "email-03-offline-390": {
+    "words": 48,
+    "height": 844
+  },
+  "email-04-monthly-summary-320": {
+    "words": 64,
+    "height": 770
+  },
+  "email-04-monthly-summary-390": {
+    "words": 64,
+    "height": 844
+  },
+  "email-05-monthly-ended-320": {
+    "words": 36,
+    "height": 760
+  },
+  "email-05-monthly-ended-390": {
+    "words": 36,
+    "height": 844
+  },
+  "email-06-sign-in-320": {
+    "words": 28,
+    "height": 760
+  },
+  "email-06-sign-in-390": {
+    "words": 28,
+    "height": 844
+  }
+}

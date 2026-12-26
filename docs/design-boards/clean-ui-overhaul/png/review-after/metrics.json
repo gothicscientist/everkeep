@@ -72,11 +72,11 @@
     "height": 800
   },
   "10-incident-detail-mobile": {
-    "words": 124,
-    "height": 1412
+    "words": 115,
+    "height": 1416
   },
   "10-incident-detail-desktop": {
-    "words": 129,
+    "words": 117,
     "height": 1270
   },
   "12-last-menu-mobile": {
@@ -110,5 +110,13 @@
   "11-activity-desktop": {
     "words": 111,
     "height": 800
+  },
+  "16-two-day-incident-mobile": {
+    "words": 166,
+    "height": 1908
+  },
+  "16-two-day-incident-desktop": {
+    "words": 168,
+    "height": 1700
   }
 }

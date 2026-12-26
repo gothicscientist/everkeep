@@ -119,7 +119,7 @@ async function linked({ plan = true, cameras = CAMERAS.slice(0, 2) } = {}) {
     now += MINUTE;
     await ctx.backup.runDue();
   };
-  return { ctx, cookie, post, send, event, work };
+  return { ctx, cookie, cameras, post, send, event, work };
 }
 
 async function connected(options = {}) {
@@ -136,7 +136,7 @@ async function connected(options = {}) {
   return house;
 }
 
-async function populatedHome() {
+async function populatedHome(more = []) {
   const house = await connected({
     cameras: [
       { id: 'front', name: 'Front Door' },
@@ -151,13 +151,18 @@ async function populatedHome() {
     ['front', '02', '08:03:55', 19, 'motion', 'human'],
     ['drive', '02', '12:20:31', 42, 'motion', undefined],
     ['front', '02', '16:47:02', 27, 'motion', 'package_delivery'],
-  ]) {
+    ...more,
+  ].sort((a, b) => at(a[1], a[2]) - at(b[1], b[2]))) {
     await house.event(camera, at(day, time), dur, kind, subType);
     await house.work();
     now += 10 * MINUTE;
     await house.ctx.backup.runDue();
   }
-  // Driveway goes offline briefly so we see honest real-world state.
+  // Driveway goes offline. Ring's camera list and its event must agree.
+  house.ctx.fake.setDevices(
+    customer.accountId,
+    house.cameras.map((camera) => ({ ...camera, offline: camera.id === 'drive' })),
+  );
   now = at('02', '17:15:05');
   await house.send('device_offline', {
     source: 'drive',
@@ -168,8 +173,8 @@ async function populatedHome() {
   return house;
 }
 
-async function withIncident() {
-  const house = await populatedHome();
+async function withIncident(more, count = 3) {
+  const house = await populatedHome(more);
   const create = await house
     .post('/api/incidents', {
       title: 'Porch package missing',
@@ -178,8 +183,8 @@ async function withIncident() {
     .expect(303);
   const incidentPath = create.headers.location;
   const incidentId = incidentPath.split('/').pop();
-  const clips = await house.ctx.stores.clips.listByAccount(customer.accountId, { limit: 10 });
-  for (const clip of clips.slice(0, 3)) {
+  const clips = await house.ctx.stores.clips.listByAccount(customer.accountId, { limit: 20 });
+  for (const clip of clips.slice(0, count)) {
     await house.post(`/api/incidents/${incidentId}/clips`, { clipId: clip.id }).expect(303);
   }
   return { ...house, incidentPath };
@@ -201,6 +206,17 @@ const scenes = {
   '09-incidents': async () => ({ ...(await withIncident()), path: '/incidents' }),
   '10-incident-detail': async () => {
     const house = await withIncident();
+    return { ...house, path: house.incidentPath };
+  },
+  '16-two-day-incident': async () => {
+    const house = await withIncident(
+      [
+        ['front', '01', '12:40:00', 21, 'motion', 'human'],
+        ['front', '01', '16:05:00', 33, 'motion', undefined],
+        ['front', '01', '21:30:00', 18, 'motion', 'human'],
+      ],
+      8,
+    );
     return { ...house, path: house.incidentPath };
   },
   '12-last-menu': async () => ({ ...(await withIncident()), path: '/clips' }),
@@ -290,6 +306,14 @@ const measure = (width) => `(async () => {
     const { height, width: w } = el.getBoundingClientRect();
     if (w < 44 || height < 44) faults.push('"' + (el.innerText || el.name || el.getAttribute('aria-label') || '').trim().slice(0, 40) + '" size ' + Math.round(w) + 'x' + Math.round(height) + 'px');
   }
+  for (const track of document.querySelectorAll('.lane-track')) {
+    const lane = track.getBoundingClientRect();
+    const boxes = [...track.querySelectorAll('.lane-seg')].map((seg) => seg.getBoundingClientRect());
+    boxes.forEach((a, i) => {
+      if (a.left < lane.left - 0.5 || a.right > lane.right + 0.5) faults.push('timeline block outside its lane');
+      if (boxes.slice(i + 1).some((b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5)) faults.push('timeline blocks overlap');
+    });
+  }
   return { faults: [...new Set(faults)], scrollHeight, visibleWords };
 })()`;
 
@@ -324,7 +348,9 @@ const SIZES = {
   desktop: { width: 1280, height: 800 },
 };
 const problems = [];
-const metrics = {};
+// A run of some scenes keeps the numbers of the others.
+const metricsFile = join(out, 'metrics.json');
+const metrics = existsSync(metricsFile) ? JSON.parse(readFileSync(metricsFile, 'utf8')) : {};
 
 try {
   for (const [name, prepare] of Object.entries(scenes)) {
@@ -380,11 +406,17 @@ try {
       }
     }
 
+    // The narrowest phone: checked, not pictured.
+    await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true });
+    await call('Page.reload');
+    await sleep(450);
+    for (const fault of (await evaluate(measure(320))).faults) problems.push(`${name}-320: ${fault}`);
+
     log(
       `captured ${name} (mobile: ${metrics[`${name}-mobile`].words}w / ${metrics[`${name}-mobile`].height}px, desktop: ${metrics[`${name}-desktop`].words}w / ${metrics[`${name}-desktop`].height}px)`,
     );
   }
-  writeFileSync(join(out, 'metrics.json'), JSON.stringify(metrics, null, 2));
+  writeFileSync(metricsFile, JSON.stringify(metrics, null, 2));
   for (const problem of problems) log(`PROBLEM: ${problem}`);
 } finally {
   server.close();

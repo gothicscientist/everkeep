@@ -22,7 +22,7 @@ Before (`origin/main` `3516260`) vs. After (`ux/clean-ui-overhaul`) rendered scr
 
 Compare `png/review-before` and `png/review-after`. Scene 12 opens the last menu at full scroll. The script taps the incident on mobile and clicks on desktop, checks the browser POST origin and redirect, then reloads. Scene 15 shows the result. The test requires the fourth clip in both the page and the store. The baseline fails because the action is obscured. Moving the menu alone reproduced a null origin and HTTP 403 on both screens.
 
-Scene 13 has two offline cameras. Scene 14 reopens the time zone picker after saving UTC. Target checks cover width and height, including inline links. Contrast checks use solid backgrounds only. These are Chrome renders with simulated accounts.
+Scene 13 has two offline cameras. Scene 14 reopens the time zone picker after saving UTC. Scene 16 is a two-day incident with clips hours apart. Every scene is also checked at 320 px, and the timeline fails if two blocks overlap. Target checks cover width and height, including inline links. Contrast checks use solid backgrounds only. These are Chrome renders with simulated accounts.
 
 ## Reproduce
 
