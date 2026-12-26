@@ -21,7 +21,7 @@ import type {
   Stores,
 } from '../store/types.js';
 import { dateAndTime, intersect, timeRanges } from '../time.js';
-import { isPaid, motionOff, nextStep } from '../ui/nextStep.js';
+import { isPaid, motionOff, nextStep, WAITING_FOR_RING } from '../ui/nextStep.js';
 import { auroraBannerSvg } from '../ui/pine.js';
 import { motionOffNotice } from '../ui/ringSettings.js';
 import { PRICE } from '../ui/plan.js';
@@ -607,7 +607,7 @@ ${active}
         several,
         noCameras: !account || account.cameras.length === 0,
         allOffline: !!account && account.savable.length > 0 && account.savable.every(isOffline),
-        offlineUnsure: !!account && !deps.coverage.isCurrent(account.accountId),
+        camerasUnsure: !!account && !deps.coverage.isCurrent(account.accountId),
         kept: counts.kept,
         copying,
         firstClip,
@@ -651,7 +651,11 @@ ${active}
           : undefined,
     );
     if (!step.live && about.length < accounts.length) {
-      const whose = `For the ${about.map(({ label }) => label).join(' and the ')}.`;
+      // An account is named by its cameras, which are not known while Ring has not listed them.
+      const whose =
+        step.status === WAITING_FOR_RING
+          ? `For ${about.length} of ${accounts.length} Ring accounts.`
+          : `For the ${about.map(({ label }) => label).join(' and the ')}.`;
       step.detail = step.detail ? `${whose} ${step.detail}` : whose;
     }
     const othersHtml = each
