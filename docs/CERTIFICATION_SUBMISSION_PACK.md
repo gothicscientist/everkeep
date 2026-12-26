@@ -19,7 +19,7 @@ Every field below is verified against `dev_portal/configure.md` and **Program Re
 ```portal:public-name
 Everkeep
 ```
-*(88 50 characters. Confirm trademark clearance before creating the Public app.)*
+*(8 / 50 characters. Confirm trademark clearance before creating the Public app.)*
 
 #### Icon
 - Upload: `docs/design-boards/pine-v4-full/png/app-icon.png` (Pine v4 Aurora, `1024×1024` PNG, ~0.5 MB, square corners — store rounds corners automatically).
@@ -28,13 +28,13 @@ Everkeep
 ```portal:short-drive
 Keep camera clips past 180 days as plain MP4 files in your own Google Drive.
 ```
-*(7676 125 characters, 1 sentence.)*
+*(76 / 125 characters, 1 sentence.)*
 
 #### Short Description — PC/NAS + Drive Variant *(use ONLY after Ring Q#1 written approval)*
 ```portal:short-pc
 Keep camera clips past 180 days as plain MP4 files on your own PC and in Google Drive.
 ```
-*(8686 125 characters, 1 sentence.)*
+*(86 / 125 characters, 1 sentence.)*
 
 #### Detailed Description — Drive-Only Default *(max 500 characters; no "Ring" or "Amazon")*
 ```portal:long-drive
@@ -46,7 +46,7 @@ $2.99 per camera, per month. No free trial. Cancel any time.
 
 Good to know: Everkeep starts with new clips and saves them without sound. It cannot save cameras that use end-to-end or TAKE encryption.
 ```
-*(428428 500 characters.)*
+*(428 / 500 characters.)*
 
 #### Detailed Description — PC/NAS + Drive Variant *(use ONLY after Ring Q#1 written approval)*
 ```portal:long-pc
@@ -58,7 +58,7 @@ $2.99 per camera, per month. No free trial. Cancel any time.
 
 Good to know: Everkeep starts with new clips and saves them without sound. It cannot save cameras that use end-to-end or TAKE encryption.
 ```
-*(442442 500 characters.)*
+*(442 / 500 characters.)*
 
 #### App Category
 - Select: **Home Security** / **Video Storage & Utilities** (choose the closest storage/security category available in the portal dropdown).
@@ -67,7 +67,7 @@ Good to know: Everkeep starts with new clips and saves them without sound. It ca
 ```portal:latest-release
 Initial release: automatic plain-MP4 backup of new motion and doorbell clips to your own Google Drive, searchable clip archive with offline-gap tracking, incident folders with manual MP4 drop-in, and case bundle (ZIP) and summary PDF downloads.
 ```
-*(244244 300 characters.)*
+*(244 / 300 characters.)*
 
 ---
 
@@ -104,13 +104,13 @@ One set, in this order. "Frame" is the number in the file name. All files are in
 - Searchable archive by camera, event and date, with offline-gap markers
 - Incident folders with notes, your own MP4 files, and a case bundle (ZIP) with a summary PDF
 ```
-*(336336 400 characters.)*
+*(336 / 400 characters.)*
 
 #### Requirements *(max 500 characters)*
 ```portal:requirements
 Requires an active US account with at least one compatible camera or doorbell covered by a Ring Protect plan, plus a personal Google Drive account with available storage. Backup starts with new clips recorded after linking and saves video without audio. Cameras with end-to-end (E2EE) or TAKE encryption turned on cannot be saved. To save one, pause TAKE or turn off E2EE in the Ring app. Billing per camera is managed in Ring My Apps.
 ```
-*(435435 500 characters.)*
+*(435 / 500 characters.)*
 
 #### Multi-Select Dropdowns
 - **Customer types:** Homeowners, Renters, Small Business / Property Managers / Short-Term Rental Hosts.
@@ -125,7 +125,7 @@ Requires an active US account with at least one compatible camera or doorbell co
 ```portal:developer-info
 [Company legal name] builds straightforward privacy-first utility software for camera owners who want permanent ownership of their own video files in plain MP4 format. Based in the United States. Support: support@[domain]. Privacy & deletion requests: privacy@[domain]. Abuse reports: abuse@[domain].
 ```
-*(300300 400 characters.)*
+*(300 / 400 characters.)*
 
 #### Public Legal & Support URLs
 - **Website:** `https://[domain]/`
@@ -277,7 +277,7 @@ Coming back later: after linking, the reviewer can also sign in at https://[doma
 
 Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($2.99/camera/month, no free trial). Please confirm whether Ring reviewers use an internal Ring test subscription/sandbox payment method during production review, or provide the reviewer's Ring accountId if staging allowlisting is needed (see open Ring Support Question #4). For the Google Drive backup step, reviewers can sign into any personal or test Google account; our Google OAuth app requests only the narrow drive.file scope.
 ```
-*(1,5161,516 4,000 characters.)*
+*(1,516 / 4,000 characters.)*
 
 ### Field 2 — How can a Ring reviewer perform account linking?
 ```portal:reviewer-linking
@@ -288,7 +288,7 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
 5. The button posts to /api/link. If Ring does not share an email, the page asks for one and confirms it with an emailed 6-digit code. Everkeep checks the timestamp (<= 600s) and the HMAC-SHA256 nonce against pending unclaimed tokens in constant time, verifies and completes the integration (POST + PATCH {"status":"completed"} on /v1/accounts/me/app-integrations), starts the signed session cookie, and redirects to our App Homepage URL (GET https://[domain]/ring/linked).
 6. On /ring/linked, a three-step tour opens the first time. Press "Skip" or read it. Then check the listed cameras and connect Google Drive through standard Google OAuth (drive.file scope, returns to /api/drive/callback). The time zone for folder and file names comes from the browser and can be changed in /settings. Everkeep then opens /clips.
 ```
-*(1,6971,662 4,000 characters.)*
+*(1,697 / 4,000 characters.)*
 
 ### Field 3 — How can a Ring reviewer test the end-to-end integration with your app?
 ```portal:reviewer-e2e
@@ -317,7 +317,7 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
    - Tick "Delete my Everkeep account", leave the Google Drive trash box unticked, and confirm. The session ends, Everkeep's server data (tokens, clip index, incidents) is erased, the Google Drive files remain, and signed-in pages no longer open.
    - Finally, remove Everkeep in Ring My Apps to verify billing cancellation and app_integration_removed webhook cleanup.
 ```
-*(2,8463,010 4,000 characters.)*
+*(2,846 / 4,000 characters.)*
 
 ---
 

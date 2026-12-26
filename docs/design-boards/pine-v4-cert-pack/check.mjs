@@ -6,13 +6,14 @@
 // 5. Headless Chrome strict-CSP + prefers-reduced-motion zero-leak + event-gated success check on motion-app.css
 // The words inside app captures are pixels, so this script cannot read them. Look at every frame by eye.
 // Run: node check.mjs
+// After a change to a portal block: node check.mjs --write-counts, which also updates the count under each block
 
 import { spawn } from 'node:child_process';
 import { log } from 'node:console';
-import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { env, exit } from 'node:process';
+import { argv, env, exit } from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const here = import.meta.dirname;
@@ -84,7 +85,8 @@ for (const file of ['CERTIFICATION_SUBMISSION_PACK.md', 'design-boards/006-conve
 }
 
 // 3. Ring Developer Portal copy checks in CERTIFICATION_SUBMISSION_PACK.md
-const certMd = readFileSync(join(docsDir, 'CERTIFICATION_SUBMISSION_PACK.md'), 'utf8');
+const certFile = join(docsDir, 'CERTIFICATION_SUBMISSION_PACK.md');
+let certMd = readFileSync(certFile, 'utf8');
 const extractBlock = (tag) => {
   const re = new RegExp(`\`\`\`portal:${tag}\\r?\\n([\\s\\S]*?)\\r?\\n\`\`\``);
   const match = certMd.match(re);
@@ -106,9 +108,17 @@ const blocks = [
   ['reviewer-e2e', 20, 4000, false],
 ];
 
+const countLine = (tag) => new RegExp(`(\`\`\`portal:${tag}\\r?\\n[^\`]*\\n\`\`\`\\r?\\n\\*\\()(.*?)(?= characters)`);
+const realCount = (tag, max) => `${(extractBlock(tag)?.replaceAll('\r', '').length ?? 0).toLocaleString('en-US')} / ${max.toLocaleString('en-US')}`;
+
+if (argv.includes('--write-counts')) {
+  for (const [tag, , max] of blocks) certMd = certMd.replace(countLine(tag), (_, before) => `${before}${realCount(tag, max)}`);
+  writeFileSync(certFile, certMd);
+}
+
 for (const [tag, min, max, noRingBrand] of blocks) {
   const text = extractBlock(tag);
-  const len = text?.length ?? 0;
+  const len = text?.replaceAll('\r', '').length ?? 0;
   check(`portal:${tag} length (${min}-${max})`, text !== null && len >= min && len <= max, `${len} chars`);
   if (noRingBrand && text !== null) {
     const hasBrand = /\b(ring|amazon)\b/i.test(text);
@@ -116,10 +126,11 @@ for (const [tag, min, max, noRingBrand] of blocks) {
   }
 }
 
-// The count printed under each block must be the real one.
-for (const [, tag, body, printed] of certMd.matchAll(/```portal:([\w-]+)\r?\n([\s\S]*?)\r?\n```\r?\n\*\(([\d,]+) \//g)) {
-  const count = body.replaceAll('\r', '').trim().length;
-  check(`printed count portal:${tag}`, Number(printed.replace(',', '')) === count, `${printed} printed, ${count} real`);
+// Every block has "*(N / LIMIT characters" right under it, with the real count and limit.
+for (const [tag, , max] of blocks) {
+  const printed = certMd.match(countLine(tag))?.[2] ?? 'no count line';
+  const real = realCount(tag, max);
+  check(`printed count portal:${tag}`, printed === real, `${printed} printed, ${real} real`);
 }
 
 const shortDrive = extractBlock('short-drive') ?? '';
