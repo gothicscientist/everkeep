@@ -41,6 +41,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Verify the unified saver builder
+        run: node --test test/package-builder.mjs
       - run: npm audit --audit-level=high
   release:
     # The server's own processor, so the image is the one that goes live.

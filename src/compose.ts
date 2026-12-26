@@ -54,6 +54,8 @@ export interface ComposeDeps {
   emailTransport?: EmailTransport;
   /** Lets customers pair the PC and NAS program. */
   companion?: boolean;
+  /** Optional directory containing built companion saver zips + manifest.json. */
+  companionPackagesDir?: string;
   /** Published on the public pages. */
   company?: CompanyDetails;
   stores: Stores;
@@ -209,6 +211,7 @@ export function compose(deps: ComposeDeps) {
         billing,
         logger,
         publicBaseUrl: config.publicBaseUrl,
+        packagesDir: deps.companionPackagesDir,
       })
     : undefined;
   if (companion) routers.push(companion.router);

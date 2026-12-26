@@ -5,6 +5,7 @@ import { compose } from './compose.js';
 import {
   loadBillingConfig,
   loadCompanionEnabled,
+  loadCompanionPackagesDir,
   loadCompanyDetails,
   loadConfig,
   loadDatabaseBackupConfig,
@@ -73,6 +74,7 @@ async function start() {
     drive: loadDriveConfig(env),
     email: loadEmailConfig(env),
     companion,
+    companionPackagesDir: loadCompanionPackagesDir(env),
     company,
     stores: database,
     logger,

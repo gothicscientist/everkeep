@@ -72,8 +72,20 @@ expect "$(page /readyz)" 200
 expect "$(docker compose exec -T app printenv RING_CLIENT_SECRET)" 'with $dollar and # sign'
 expect "$(docker compose exec -T app id -u)" 1000
 
+check "Optional package folder is read-only and smoke probes work inside the image"
+install -d -m 755 /srv/saver-release
+echo '{}' >/srv/saver-release/manifest.json
+echo 'COMPANION_PACKAGES_DIR=/srv/saver-release' >>/etc/everkeep/server.env
+echo 'COMPANION_ENABLED=true' >>"$settings"
+
 check "Backs up before a release, and the backup restores"
 ./release.sh
+expect "$(page /api/companion/packages)" 401
+expect "$(docker compose exec -T app printenv COMPANION_PACKAGES_DIR)" /companion-packages
+expect "$(docker compose exec -T app cat /companion-packages/manifest.json)" '{}'
+expect "$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/companion-packages"}}{{.RW}}{{end}}{{end}}' everkeep-app-1)" false
+docker compose exec -T app node deploy/smoke-test.mjs --base-url http://127.0.0.1:3000 --expect-signed --db-path /data/everkeep.db
+export COMPOSE_FILE=compose.yaml:test/compose.yaml:compose.companion.yaml
 backup=$(cd /srv/everkeep/backups && ls everkeep-*.db.enc | tail -1)
 db() { docker compose run --rm --no-deps -T app node dist/ops/db.js "$@"; }
 db verify "/data/backups/$backup"
@@ -88,10 +100,13 @@ docker compose up -d --wait
 expect "$(page /readyz)" 200
 
 check "Goes back when a release does not start"
+export COMPOSE_FILE=compose.yaml:test/compose.yaml
+sed -i '/COMPANION_PACKAGES_DIR/d' /etc/everkeep/server.env
 cp "$settings" "$fake/good"
 sed -i '/SESSION_SECRET/d' "$settings"
 if ./release.sh; then echo "A broken release passed" >&2; exit 1; fi
 expect "$(page /readyz)" 200
+expect "$(docker compose exec -T app cat /companion-packages/manifest.json)" '{}'
 expect "$(docker compose exec -T app printenv SESSION_SECRET)" "$session"
 
 check "Keeps secrets and addresses out of the logs and sends security headers"

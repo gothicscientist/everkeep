@@ -2,7 +2,7 @@
 
 Saves your Ring clips as plain playable MP4 files directly into a folder on your Windows PC, Mac, Linux machine, or home NAS.
 
-> **Certification gate:** On the Everkeep server, companion pairing is **off by default** unless `COMPANION_ENABLED=true`. It stays off in any certified build until Ring confirms in writing that a separately installed companion program is allowed.
+> Companion pairing is off by default. Set `COMPANION_ENABLED=true` to enable it.
 
 ## How it protects your folder and sign-in
 - **Folder marker (`.everkeep`):** Everkeep writes a small marker file inside your chosen folder. If a USB drive is unplugged or a NAS share unmounts, Everkeep pauses instead of filling your system disk with copies in an empty mount folder.
@@ -111,6 +111,18 @@ node companion/nas/build-package.mjs --server "https://<everkeep-host>"
 The zip and its SHA-256 file go to `out/`. The Node.js image is the official one, at a fixed version and checksum in `companion/nas/docker-compose.yml`. The NAS downloads it from Docker Hub.
 
 `companion/test/container.test.sh` unpacks and runs the package against a stand-in server.
+
+---
+
+## Building all packages at once (with `manifest.json`)
+After `npm ci` and `npm run build`, use a fresh output folder. Use the same Node version and inputs for repeatable hashes. Supply the public origin through `EVERKEEP_URL` or `--server`. The builder checks pinned runtime hashes on every host, Windows publisher signatures on Windows and Apple code signatures on macOS.
+```bash
+node companion/build-all.mjs --server "https://<everkeep-host>" --out out
+node companion/build-all.mjs --verify-only --out out
+```
+The manifest lists `windows`, `macos-arm64`, `macos-x64` and `nas` in that order. For a partial build use `--targets nas,windows`. Verify the archive contents and checksum sidecars before publishing. Keep the folder read-only and deploy it with the matching public origin. A checksum detects damage. It does not replace code signing.
+
+Point the server at that folder with `COMPANION_PACKAGES_DIR` (when `COMPANION_ENABLED=true`) to enable authenticated `GET /api/companion/packages` and `GET /api/companion/download/:platform`.
 
 ---
 

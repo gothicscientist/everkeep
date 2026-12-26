@@ -151,7 +151,7 @@ async function downloadNode(arch) {
 
 const text = (name) => Buffer.from(readFileSync(join(here, name), 'utf8').replaceAll('\r\n', '\n'));
 const companionJs = readdirSync(program)
-  .filter((name) => name.endsWith('.js'))
+  .filter((name) => name.endsWith('.js') && name !== 'packages.js')
   .sort()
   .map((name) => ({
     name: `Everkeep/app/dist/companion/${name}`,
@@ -198,7 +198,7 @@ for (const arch of arches) {
     },
   ];
 
-  const zip = createZip(entries);
+  const zip = createZip(entries.map(entry => ({ ...entry, mtime: 0 })));
   const path = join(outDir, `Everkeep-${version}-macos-${arch}.zip`);
   writeFileSync(path, zip);
   writeFileSync(

@@ -1,0 +1,12 @@
+# Activated only for releases with a dedicated package folder on the host.
+services:
+  app:
+    environment:
+      COMPANION_PACKAGES_DIR: /companion-packages
+    volumes:
+      - type: bind
+        source: ${SAVER_FOLDER:?}
+        target: /companion-packages
+        read_only: true
+        bind:
+          create_host_path: false
