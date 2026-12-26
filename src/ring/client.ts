@@ -1,6 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { readBody } from '../readBody.js';
-import { jitterMs, parseRetryAfterMs, RingApiError, type RingFetch, type RingRequest } from './http.js';
+import {
+  jitterMs,
+  knownOAuthError,
+  type OAuthError,
+  parseRetryAfterMs,
+  RingApiError,
+  type RingFetch,
+  type RingRequest,
+} from './http.js';
 
 export interface RingTokens {
   accessToken: string;
@@ -9,6 +18,8 @@ export interface RingTokens {
   accessExpiresAt: number;
   /** When Ring issued them, on Ring's clock. Epoch milliseconds. */
   grantedAt: number;
+  /** The client ID they were issued to. Missing on tokens stored before we kept it. */
+  clientId?: string;
 }
 
 export interface RingAuth {
@@ -203,13 +214,29 @@ function isBlockedRedirectHost(rawHostname: string): boolean {
 const readMedia = (response: Response, maxBytes: number, operation: string) =>
   readBody(response, maxBytes, () => new Error(`Ring ${operation} exceeded ${maxBytes} bytes`));
 
+const MAX_REFUSAL_BYTES = 4 * 1024;
+
+/** The body can repeat what we sent, so only a known word leaves this function. */
+async function readOAuthError(response: Response): Promise<OAuthError | undefined> {
+  try {
+    const body = await readBody(response, MAX_REFUSAL_BYTES, () => new Error('too large'));
+    return knownOAuthError((JSON.parse(body.toString()) as { error?: unknown }).error);
+  } catch {
+    return undefined;
+  }
+}
+
 export function createRingClient(options: RingClientOptions) {
   const now = options.now ?? Date.now;
   const maxClipBytes = options.maxClipBytes ?? DEFAULT_MAX_CLIP_BYTES;
   const maxPictureBytes = options.maxPictureBytes ?? DEFAULT_MAX_PICTURE_BYTES;
   const integrationsUrl = `${options.apiBaseUrl}/v1/accounts/me/app-integrations`;
 
-  function apiError(operation: string, response: Response): RingApiError {
+  function apiError(
+    operation: string,
+    response: Response,
+    oauthError?: OAuthError,
+  ): RingApiError {
     const retryAfterMs =
       response.status === 429 || response.status === 503
         ? parseRetryAfterMs(response.headers.get('retry-after'), now())
@@ -220,6 +247,7 @@ export function createRingClient(options: RingClientOptions) {
       operation,
       response.status,
       retryAfterMs === undefined ? undefined : retryAfterMs + jitter,
+      oauthError,
     );
   }
 
@@ -239,7 +267,7 @@ export function createRingClient(options: RingClientOptions) {
     hardwareId: string,
     grant: Record<string, string>,
   ): Promise<RingTokens> {
-    const response = await request({
+    const response = await options.http({
       operation,
       method: 'POST',
       url: options.tokenUrl,
@@ -250,6 +278,12 @@ export function createRingClient(options: RingClientOptions) {
         client_secret: options.clientSecret,
       },
     });
+    if (!response.ok) {
+      const refused = response.status === 400 || response.status === 401;
+      const word = refused ? await readOAuthError(response) : undefined;
+      if (!refused) await response.body?.cancel();
+      throw apiError(operation, response, word);
+    }
     const body = (await response.json()) as {
       access_token?: unknown;
       refresh_token?: unknown;
@@ -269,6 +303,7 @@ export function createRingClient(options: RingClientOptions) {
       refreshToken: refresh_token,
       accessExpiresAt: now() + expires_in * 1000,
       grantedAt: Date.parse(response.headers.get('date') ?? '') || now(),
+      clientId: options.clientId,
     };
   }
 
@@ -390,14 +425,26 @@ export function createRingClient(options: RingClientOptions) {
     return { response, partial: response.status === 206 };
   }
 
-  return {
-    openClip,
+  const exchangeCode = (code: string, hardwareId: string): Promise<RingTokens> =>
+    requestTokens('code exchange', hardwareId, { grant_type: 'authorization_code', code });
 
-    exchangeCode(code: string, hardwareId: string): Promise<RingTokens> {
-      return requestTokens('code exchange', hardwareId, {
-        grant_type: 'authorization_code',
-        code,
-      });
+  return {
+    clientId: options.clientId,
+    openClip,
+    exchangeCode,
+
+    /**
+     * Whether Ring accepts our client ID and secret, asked with a made-up code: Ring checks them
+     * before the code. Undefined when its answer does not say.
+     */
+    async acceptsOurKeys(): Promise<boolean | undefined> {
+      try {
+        await exchangeCode('everkeep-key-check', randomUUID());
+      } catch (error) {
+        const word = error instanceof RingApiError ? error.oauthError : undefined;
+        return word && word === 'invalid_grant';
+      }
+      return undefined;
     },
 
     refresh(refreshToken: string, hardwareId: string): Promise<RingTokens> {

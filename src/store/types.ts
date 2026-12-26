@@ -56,7 +56,7 @@ export interface RingConnection {
    */
   confirmedAt: number;
   refreshedAt: number;
-  /** Since when Ring answers 401 to a refresh, which can also be about our own password. */
+  /** Since when Ring refuses a refresh without saying clearly whether the link or we are the cause. */
   refusedSince?: number;
   /** Bumped on every token write, so a stale refresh cannot overwrite a newer one. */
   version: number;

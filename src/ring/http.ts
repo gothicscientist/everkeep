@@ -4,16 +4,35 @@
  */
 import type { Logger } from '../log.js';
 
+/** The words we act on when Ring refuses a token request. Nothing else of its answer is kept. */
+const OAUTH_ERRORS = ['invalid_grant', 'invalid_client', 'unauthorized_client'] as const;
+export type OAuthError = (typeof OAUTH_ERRORS)[number];
+
+export const knownOAuthError = (value: unknown): OAuthError | undefined =>
+  OAUTH_ERRORS.find((known) => known === value);
+
 export class RingApiError extends Error {
   constructor(
     readonly operation: string,
     readonly httpStatus: number,
     /** Milliseconds Ring asked us to wait (from Retry-After), when given. */
     readonly retryAfterMs?: number,
+    /** Only for token requests, and only when Ring gave a word we know. */
+    readonly oauthError?: OAuthError,
   ) {
     super(`Ring ${operation} failed with status ${httpStatus}`);
     this.name = 'RingApiError';
   }
+}
+
+/**
+ * What Ring refused in a code exchange: the code, or our client ID and secret. Ring's docs tell
+ * them apart by 400 and 401, but the live server answers 401 to both, so its word goes first.
+ */
+export function refusedInExchange(error: RingApiError): 'code' | 'keys' | undefined {
+  if (error.oauthError) return error.oauthError === 'invalid_grant' ? 'code' : 'keys';
+  if (error.httpStatus === 400) return 'code';
+  return error.httpStatus === 401 ? 'keys' : undefined;
 }
 
 export interface RingHttpOptions {

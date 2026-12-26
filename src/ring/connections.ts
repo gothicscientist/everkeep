@@ -51,14 +51,38 @@ export function createRingConnections(options: ConnectionsOptions) {
   }
 
   /**
-   * Ring's docs give 401 for a wrong client ID or secret. That is our mistake, and must not sign
-   * out every customer. So it only ends a link once it lasted while others were still refreshed,
-   * or for days.
+   * Whose fault a refused refresh is. A mistake with our own client ID or secret must not sign
+   * out every customer, and Ring's `invalid_grant` alone does not rule that out: it looks at the
+   * token before the secret. So the link only counts as ended when Ring accepts our keys right
+   * now and the token was issued to this client ID, not to another app of ours.
+   */
+  async function whyRefused(
+    error: RingApiError,
+    tokens: RingTokens,
+  ): Promise<'link' | 'keys' | 'unknown'> {
+    if (!error.oauthError) return error.httpStatus === 400 ? 'link' : 'unknown';
+    if (error.oauthError !== 'invalid_grant') return 'keys';
+    if (tokens.clientId !== undefined && tokens.clientId !== client.clientId) return 'keys';
+    const accepted = await client.acceptsOurKeys();
+    if (accepted === false) return 'keys';
+    return accepted && tokens.clientId !== undefined ? 'link' : 'unknown';
+  }
+
+  /**
+   * For a refusal that can be our mistake or the end of the link. It only ends the link once it
+   * lasted while others were still refreshed, or for days.
    */
   async function isLinkOver(refusedSince: number): Promise<boolean> {
     if (now() - refusedSince >= 3 * DAY_MS) return true;
     if (now() - refusedSince < HOUR_MS) return false;
     return (await stores.connections.list()).some(({ refreshedAt }) => refreshedAt > refusedSince);
+  }
+
+  /** Not authFor(): it could call refresh() again and wait on this very promise. */
+  async function storedAuth(accountId: string): Promise<RingAuth> {
+    const latest = await load(accountId);
+    const { accessToken } = openTokens(cipher, accountId, latest.sealedTokens);
+    return { accessToken, hardwareId: latest.hardwareId };
   }
 
   async function doRefresh(accountId: string): Promise<RingAuth> {
@@ -68,17 +92,23 @@ export function createRingConnections(options: ConnectionsOptions) {
     try {
       next = await client.refresh(current.refreshToken, connection.hardwareId);
     } catch (error) {
-      // A rejected refresh token cannot recover. Anything else is retried later.
+      // An ended link cannot recover. Anything else is retried later.
       if (error instanceof RingApiError && [400, 401].includes(error.httpStatus)) {
-        const { refusedSince = now() } = connection;
-        const isOver = error.httpStatus === 400 || (await isLinkOver(refusedSince));
-        if (isOver || connection.refusedSince === undefined) {
+        const why = await whyRefused(error, current);
+        if (why === 'keys') logger.error('ring refused our client id or secret');
+        const since = connection.refusedSince ?? now();
+        const isOver = why === 'link' || (why === 'unknown' && (await isLinkOver(since)));
+        // Time in which our own keys were wrong does not count against the customer.
+        const refusedSince = why === 'keys' ? undefined : since;
+        if (isOver || connection.refusedSince !== refusedSince) {
           const updated: RingConnection = {
             ...connection,
             ...(isOver ? { status: 'needs_relink' } : { refusedSince }),
             version: connection.version + 1,
           };
-          await stores.connections.replace(updated, connection.version);
+          const saved = await stores.connections.replace(updated, connection.version);
+          // They linked again while we asked Ring.
+          if (isOver && !saved) return storedAuth(accountId);
         }
         if (!isOver) throw error;
         logger.error('ring refresh rejected', { accountId });
@@ -98,12 +128,7 @@ export function createRingConnections(options: ConnectionsOptions) {
       connection.version,
     );
     // Someone else wrote first (for example a new link). Use what is stored now.
-    // Not authFor(): it could call refresh() again and wait on this very promise.
-    if (!saved) {
-      const latest = await load(accountId);
-      const tokens = openTokens(cipher, accountId, latest.sealedTokens);
-      return { accessToken: tokens.accessToken, hardwareId: latest.hardwareId };
-    }
+    if (!saved) return storedAuth(accountId);
     return { accessToken: next.accessToken, hardwareId: connection.hardwareId };
   }
 
