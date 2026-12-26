@@ -23,6 +23,7 @@ import type {
 import { dateAndTime, intersect, timeRanges } from '../time.js';
 import { isPaid, nextStep } from '../ui/nextStep.js';
 import { auroraBannerSvg } from '../ui/pine.js';
+import { PRICE } from '../ui/plan.js';
 import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
 import { type AccountState, type PlanState, readAccounts } from './accountState.js';
 
@@ -711,7 +712,7 @@ ${active}
   <div class="pills">${statusPill}${destPills}${older}</div>
   <div>
     ${words}
-    ${step.detail ? `<p class="sub">${escapeHtml(step.detail)}</p>` : ''}
+    ${step.detail ? `<p class="sub">${escapeHtml(step.detail).replace(` · ${PRICE}`, `<span class="dot"> · </span><strong>${PRICE}</strong>`)}</p>` : ''}
     ${action}
   </div>
 </section>`;
