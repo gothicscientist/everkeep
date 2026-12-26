@@ -268,6 +268,31 @@ describe('when Ring renews the plan', () => {
 });
 
 describe('when Google Drive is lost', () => {
+  it.each([HOUR, 2 * DAY])('recovers only paid clips after a lapse with Drive off for %i ms', async (off) => {
+    const customer = await settled({ drive: false });
+    await customer.motion();
+    await customer.pass(off);
+    customer.fake.setSubscriptions(mia.accountId, []);
+    await customer.tell(emulator.subscription(mia.accountId, 'subscription_deactivated', ['d1']));
+    await customer.pass(DAY);
+    await customer.motion({ told: false }); // unknown event while unpaid
+    await customer.pass(HOUR);
+    await customer.motion(); // known event while unpaid
+    await customer.pass(DAY);
+    await customer.start();
+    expect(customer.saved()).toBe(0);
+    customer.pay();
+    await customer.tell(emulator.subscription(mia.accountId, 'subscription_activated', ['d1']));
+    await customer.connectDrive();
+    await customer.pass(3 * MINUTE);
+    await customer.pass(7 * HOUR);
+    const clips = await customer.context.stores.clips.listByAccount(mia.accountId);
+    expect(clips).toHaveLength(2);
+    expect(clips).toContainEqual(expect.objectContaining({ eventId: 'e1', status: 'saved' }));
+    expect(clips).toContainEqual(expect.objectContaining({ reason: 'not_subscribed' }));
+    expect(customer.saved()).toBe(1);
+  });
+
   it('says so by email, again a week later, and catches up once it is back', async () => {
     const customer = await settled();
     customer.google.withdrawAccess();

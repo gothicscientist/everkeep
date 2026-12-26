@@ -5,7 +5,7 @@
  * recordings, so this reads it from time to time and hands what is missing to the backup
  * worker.
  *
- * It never looks before the current link, nor at times when a camera was not in the plan.
+ * Never discover clips before the current link or across a gap in camera coverage.
  *
  * Ring's request limit is for all customers together. So this makes one request at a time,
  * remembers per camera how far it came, and usually needs one request per camera.
@@ -184,7 +184,12 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
     account: Account,
     camera: CameraRecord,
     listed: Listed[],
-    { from, before, settledBefore }: { from: number; before: number; settledBefore: number },
+    { from, before, settledBefore, discoverFrom }: {
+      from: number;
+      before: number;
+      settledBefore: number;
+      discoverFrom: number;
+    },
   ): Promise<{ queued: number; again: number }> {
     const { accountId, deviceId } = camera;
     const clips = (
@@ -209,6 +214,12 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
           (clip) => clip.deviceId === deviceId,
         );
       }
+      // A paid clip may have waited for Drive through a lapse. That is the only
+      // reason to revisit the older pages. Never import other recordings from them.
+      if (event.start < discoverFrom) {
+        known = known.filter((clip) => clip.reason === 'no_destination');
+        if (known.length === 0) continue;
+      }
       if (known.length === 0) {
         await queueNew(account, camera, event);
         count.queued += 1;
@@ -224,6 +235,7 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
     for (const { id, eventTime } of unlisted) {
       if (eventTime >= before) continue;
       const clip = await stores.clips.get(id);
+      if (eventTime < discoverFrom && clip?.reason !== 'no_destination') continue;
       if (clip && canRetry(clip, account)) {
         await stores.clips.update({ ...clip, lookedAgainAt: now(), unlisted: true });
       }
@@ -240,8 +252,9 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
     const floor = Math.max(
       account.connection.confirmedAt,
       now() - REACH,
-      position.since ?? 0,
+      position.retrySince ?? position.since ?? 0,
     );
+    const discoverFrom = Math.max(floor, position.since ?? 0);
     const total = { queued: 0, again: 0 };
     let pages = 0;
 
@@ -252,13 +265,15 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
       if (to <= floor) return true;
       const gap = await stores.clips.firstGap(accountId, deviceId, {
         from: floor,
+        discoverFrom,
         lookedBefore: lookedBefore(account),
         fullBefore: account.fullBefore,
       });
-      const from = Math.max(
-        floor,
-        Math.min(position.checkedTo ?? floor, gap ?? Infinity) - OVERLAP,
+      const from = Math.min(
+        Math.max(discoverFrom, (position.checkedTo ?? discoverFrom) - OVERLAP),
+        Math.max(floor, (gap ?? Infinity) - OVERLAP),
       );
+      if (to <= from) return true;
       let key = resume?.key;
       /** The pages so far cover everything from here on. */
       let covered = resume?.covered ?? to;
@@ -282,6 +297,7 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
         for (const { start, end } of listed) if (end > settledBefore) to = Math.min(to, start);
         const { queued, again } = await compare(account, camera, listed, {
           from: reached,
+          discoverFrom,
           before: covered,
           settledBefore,
         });
@@ -336,7 +352,11 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
       } else {
         // Once it is saved again, that starts from here.
         const at = now();
-        await stores.historyPositions.put({ accountId, deviceId, since: at, checkedTo: at });
+        const previous = await stores.historyPositions.get(accountId, deviceId);
+        const retrySince = camera.removedAt || camera.encrypted
+          ? at
+          : previous?.retrySince ?? previous?.since ?? connection.confirmedAt;
+        await stores.historyPositions.put({ accountId, deviceId, since: at, retrySince, checkedTo: at });
       }
     }
     // Nowhere to save: what is missed until then is found once there is.

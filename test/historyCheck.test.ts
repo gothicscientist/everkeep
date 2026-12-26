@@ -215,6 +215,27 @@ describe('check for missed clips', () => {
     expect(await ids(context)).toEqual(['missed']);
   });
 
+  it.each(['removed', 'encrypted'])('does not recover old Drive gaps across a camera that was %s', async (state) => {
+    const context = await linked({ drive: false });
+    await context.maintain();
+    const at = LINKED + HOUR;
+    await context.stores.clips.add(gap(at));
+    context.fake.setEvents('d1', [event('old', at)]);
+    later(DAY);
+    const door = { id: 'd1', name: 'Front Door' };
+    context.fake.setDevices(account.accountId, state === 'removed' ? [] : [{ ...door, encrypted: true }]);
+    await context.maintain();
+    later(DAY);
+    context.fake.setDevices(account.accountId, [door]);
+    context.fake.setSubscriptions(account.accountId, []);
+    await context.maintain();
+    later(DAY);
+    context.fake.setSubscriptions(account.accountId, plan);
+    await connectDrive(context);
+    await context.checkConnected();
+    expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'no_destination' }]);
+  });
+
   it('skips encrypted cameras', async () => {
     const context = await linked();
     context.fake.setDevices(account.accountId, [{ id: 'd1', name: 'Front Door', encrypted: true }]);
