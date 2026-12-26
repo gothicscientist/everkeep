@@ -45,7 +45,12 @@ describe('returning-customer passwordless email sign-in', () => {
       .send({ email: '  alex@example.com ' })
       .expect(200);
     expect(reqRes.text).toContain('Check your email');
-    expect(reqRes.text).toContain('Check your spam folder, or open Everkeep from the Ring app.');
+    expect(reqRes.text).toContain('alex@example.com');
+    expect(reqRes.text).toContain('inputmode="numeric" autocomplete="one-time-code"');
+    expect(reqRes.text).toContain('pattern="[0-9]{6}"');
+    expect(reqRes.text).toContain('10 minutes');
+    expect(reqRes.text).toContain('Use a different email');
+    expect(reqRes.headers['referrer-policy']).toBe('same-origin');
     expect(mail.sent).toHaveLength(1);
     expect(mail.sent[0]!.to).toBe('alex@example.com');
 
@@ -64,12 +69,17 @@ describe('returning-customer passwordless email sign-in', () => {
     await request(ctx.app).get('/clips').set('Cookie', cookie).expect(200);
 
     // Same code cannot be replayed.
-    await request(ctx.app)
+    const retry = await request(ctx.app)
       .post('/auth/verify')
       .set('Origin', ORIGIN)
       .type('form')
       .send({ email: 'alex@example.com', code })
       .expect(400);
+
+    expect(retry.text).toContain('Wrong or expired code');
+    expect(retry.text).toContain('autocomplete="one-time-code"');
+    expect(retry.text).toContain('Get a new code');
+    expect(retry.headers['referrer-policy']).toBe('same-origin');
 
     // Sign out ends the session.
     const outRes = await request(ctx.app)

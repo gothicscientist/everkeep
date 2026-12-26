@@ -22,7 +22,7 @@ export interface AlertsRouterDeps {
 
 const CATEGORY_LABELS: Record<UnsubscribeCategory, string> = {
   saving_stopped: 'Saving stopped alerts',
-  camera_offline: 'Camera offline and recovery alerts',
+  camera_offline: 'Offline and recovery alerts',
   monthly_digest: 'Monthly backup summary emails',
   all: 'All Everkeep alert emails',
 };
@@ -63,24 +63,23 @@ export function alertsRouter(deps: AlertsRouterDeps): Router {
       return;
     }
     const prefs = await stores.alerts.getPrefs(user.id);
-    const savedBanner = req.query.saved === '1' ? '<p><strong>Email settings saved.</strong></p>' : '';
+    const savedBanner = req.query.saved === '1' ? '<span class="chip" role="status">Saved</span>' : '';
     res.set('Referrer-Policy', 'same-origin');
     send(
       res,
       200,
       'Email alerts',
-      `<div class="panel">${savedBanner}
-<p>Emails go to <strong>${escapeHtml(user.email)}</strong>.</p>
-<form class="stack-sm" method="post" action="/api/alerts/preferences">
-<p><label class="check"><input type="checkbox" name="savingStopped" value="yes"${prefs.savingStopped ? ' checked' : ''}> Saving stopped (immediate alert if Ring or Google Drive disconnects, or Drive fills up)</label></p>
-<p><label class="check"><input type="checkbox" name="cameraOffline" value="yes"${prefs.cameraOffline ? ' checked' : ''}> Camera offline &amp; back online (sent only after 15 minutes offline)</label></p>
-<p><label>Camera offline emails, at most <select name="offlineEvery"><option value="day"${prefs.offlineEvery === 'day' ? ' selected' : ''}>once a day</option><option value="week"${prefs.offlineEvery === 'week' ? ' selected' : ''}>once a week</option></select></label></p>
-<p class="sub">With once a week, you may hear about an offline camera up to 7 days later. If it comes back before that email is sent, no email goes out. Saving stopped alerts always come right away.</p>
-<p><label class="check"><input type="checkbox" name="monthlyDigest" value="yes"${prefs.monthlyDigest ? ' checked' : ''}> Monthly backup summary</label></p>
-<button class="btn" type="submit"><span>Save email preferences</span></button>
-</form>
-<p><a href="/settings">Back to Settings</a></p>
-</div>`,
+      `<div class="spread"><p class="sub">${escapeHtml(user.email)}</p>${savedBanner}</div>
+<form class="stack" method="post" action="/api/alerts/preferences">
+<ul class="rows">
+<li><label class="check grow"><input type="checkbox" name="savingStopped" value="yes"${prefs.savingStopped ? ' checked' : ''}> Saving stops</label></li>
+<li><label class="check grow"><input type="checkbox" name="cameraOffline" value="yes"${prefs.cameraOffline ? ' checked' : ''}> Offline &amp; back online</label></li>
+<li><div class="spread grow"><label for="frequency">Offline limit</label>
+<select id="frequency" name="offlineEvery"><option value="day"${prefs.offlineEvery === 'day' ? ' selected' : ''}>Once a day</option><option value="week"${prefs.offlineEvery === 'week' ? ' selected' : ''}>Once a week</option></select></div></li>
+<li><label class="check grow"><input type="checkbox" name="monthlyDigest" value="yes"${prefs.monthlyDigest ? ' checked' : ''}> Monthly summary</label></li>
+</ul>
+<div class="row"><button class="btn" type="submit"><span>Save changes</span></button></div>
+</form>`,
       { nav: 'settings' },
     );
   });
@@ -130,7 +129,7 @@ export function alertsRouter(deps: AlertsRouterDeps): Router {
 <input type="hidden" name="token" value="${escapeHtml(token)}">
 <button class="btn" type="submit"><span>Turn off</span></button>
 </form>
-<p><a href="/settings/emails">Manage all email preferences</a></p>`,
+<p><a href="/settings/emails">Email settings</a></p>`,
     );
   });
 

@@ -49,7 +49,7 @@ function wrapHtml(options: {
         : '#748E82';
   // 44 px tall, so a finger hits the right one.
   const footerLink = (url: string, label: string) =>
-    `<a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 0;margin-right:20px;font-size:13px;line-height:20px;color:#1B6B4F;text-decoration:underline;">${escapeHtml(label)}</a>`;
+    `<a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 4px;margin-right:8px;font-size:13px;line-height:20px;color:#1B6B4F;text-decoration:underline;">${escapeHtml(label)}</a>`;
   const footerLinks = [
     options.footer.emailsUrl ? footerLink(options.footer.emailsUrl, 'Change emails') : '',
     options.footer.stopUrl
@@ -73,24 +73,24 @@ function wrapHtml(options: {
 </head>
 <body style="margin:0;padding:0;background:#F4F1E8;color:#14211B;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(options.preview)}</div>
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F4F1E8;padding:24px 12px;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F4F1E8;padding:16px 8px;">
 <tr><td align="center">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;table-layout:fixed;background:#FFFFFF;border-radius:14px;overflow:hidden;border:1px solid #E3DEC9;">
-<tr><td style="background:${bannerBg};padding:24px 28px;border-bottom:4px solid ${accentBar};overflow-wrap:anywhere;word-break:break-word;">
-<p style="margin:0 0 8px 0;font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:#B8DEC9;font-weight:600;">EVERKEEP</p>
-<h1 style="margin:0;font-size:24px;line-height:1.25;color:#F7F5EE;font-weight:700;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(options.headline)}</h1>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;table-layout:fixed;background:#FFFFFF;border-radius:16px;overflow:hidden;">
+<tr><td style="background:${bannerBg};background-image:radial-gradient(ellipse at top right,#215A47,transparent 75%);padding:24px 20px;border-bottom:4px solid ${accentBar};overflow-wrap:anywhere;word-break:break-word;">
+<p style="margin:0 0 20px;font-size:16px;color:#BFEED3;font-weight:700;">Everkeep</p>
+<h1 style="margin:0;font-size:24px;line-height:1.2;letter-spacing:-0.5px;text-wrap:balance;color:#F7F5EE;font-weight:700;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(options.headline)}</h1>
 ${options.subline ? `<p style="margin:8px 0 0 0;font-size:15px;line-height:1.45;color:#D6E5DC;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(options.subline)}</p>` : ''}
 </td></tr>
-<tr><td style="padding:24px 28px;font-size:15px;line-height:1.55;color:#14211B;overflow-wrap:anywhere;word-break:break-word;">
+<tr><td style="padding:20px;font-size:15px;line-height:1.55;color:#14211B;overflow-wrap:anywhere;word-break:break-word;">
 ${options.bodyHtml}
 ${
   options.cta
-    ? `<p style="margin:24px 0 0 0;"><a href="${escapeHtml(options.cta.url)}" style="display:inline-block;background:#1B6B4F;color:#FFFFFF;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:10px;font-size:15px;">${escapeHtml(options.cta.label)}</a></p>`
+    ? `<p style="margin:24px 0 0 0;"><a href="${escapeHtml(options.cta.url)}" style="display:block;text-align:center;line-height:24px;background:#146445;color:#FFFFFF;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:10px;font-size:15px;">${escapeHtml(options.cta.label)}</a></p>`
     : ''
 }
 ${options.afterCtaHtml ?? ''}
 </td></tr>
-<tr><td style="padding:18px 28px;background:#F9F7F1;border-top:1px solid #EAE5D5;font-size:12px;line-height:1.6;color:#55665E;">
+<tr><td style="padding:8px 16px 16px;background:#FAF9F4;font-size:12px;line-height:1.5;color:#506059;overflow-wrap:anywhere;word-break:break-word;">
 ${options.footer.note ? `<p style="margin:0 0 6px 0;">${escapeHtml(options.footer.note)}</p>` : ''}
 ${footerLinks ? `<p style="margin:0;">${footerLinks}</p>` : ''}
 ${legal ? `<p style="margin:0;">${legal}</p>` : ''}
@@ -118,7 +118,7 @@ export function minutesLeft(minutes: number): string {
 function codeBlock(code: string): string {
   // The gap is not a space, so a copied code is only its digits.
   const digits = `${escapeHtml(code.slice(0, 3))}<span style="padding-left:14px;">${escapeHtml(code.slice(3))}</span>`;
-  return `<p style="margin:0 0 18px 0;padding:16px 20px;background:#F4F1E8;border-radius:10px;text-align:center;font-size:30px;letter-spacing:6px;font-weight:700;color:#0B1F17;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${digits}</p>`;
+  return `<p style="margin:0 0 18px 0;padding:12px 0;text-align:center;font-size:32px;letter-spacing:4px;font-weight:700;color:#0B1F17;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${digits}</p>`;
 }
 
 export function renderSignInEmail(input: {
@@ -130,20 +130,19 @@ export function renderSignInEmail(input: {
 }): RenderedEmail {
   const subject = `Your Everkeep sign-in code: ${input.code}`;
   const expires = `Expires in ${minutesLeft(input.expiresMinutes)}`;
-  const how = 'Enter this code in Everkeep, or use the link below.';
+  const how = 'Enter this code in Everkeep.';
   const once = 'The code and the link work once.';
-  const ignore = 'If you did not ask to sign in, ignore this email.';
+  const ignore = "Didn't request this? Ignore this email.";
 
   const html = wrapHtml({
     title: subject,
-    preview: `${expires}. ${ignore}`,
+    preview: `${how} ${once}`,
     bannerTone: 'live',
     headline: 'Sign in to Everkeep',
     subline: `${expires}.`,
-    bodyHtml: `<p style="margin:0 0 16px 0;">${how}</p>
-${codeBlock(input.code)}`,
-    cta: { label: 'Sign in', url: input.magicUrl },
-    afterCtaHtml: `<p style="margin:20px 0 0 0;color:#55665E;font-size:14px;">${once} ${ignore}</p>`,
+    bodyHtml: codeBlock(input.code),
+    cta: { label: 'Sign in with link', url: input.magicUrl },
+    afterCtaHtml: `<p style="margin:16px 0 0;color:#55665E;text-align:center;font-size:14px;">${escapeHtml(ignore)}</p>`,
     footer: { companyName: input.companyName, postalAddress: input.postalAddress },
   });
 
@@ -282,14 +281,13 @@ export function renderRingLinkEndedEmail(input: {
 }): RenderedEmail {
   const subject = 'Everkeep: Ring is signed out, saving has stopped';
   const headline = 'Ring is signed out';
-  const subline = 'New clips are not saved until you link Ring again.';
-  const fix = 'Open Everkeep from the Ring app to link it again.';
+  const subline = 'Saving paused.';
+  const fix = 'Reopen Everkeep in the Ring app to reconnect.';
   // Removing one of several Ring links keeps the account. See `deleteUnlinkedUser` in the store.
-  const warning =
-    'Do not remove Everkeep in the Ring app. If this is your last linked Ring account, removal deletes your Everkeep account.';
+  const warning = 'Removing your last Ring link deletes your Everkeep account.';
   const savedNote = input.pc
-    ? 'Clips already saved stay in your Google Drive and on your computer.'
-    : 'Clips already saved stay in your Google Drive.';
+    ? 'Saved clips stay in Drive and on your computer.'
+    : 'Saved clips stay in Google Drive.';
 
   const html = wrapHtml({
     title: subject,
@@ -297,9 +295,8 @@ export function renderRingLinkEndedEmail(input: {
     bannerTone: 'warn',
     headline,
     subline,
-    bodyHtml: `<p style="margin:0 0 16px 0;">${fix}</p>
-<p style="margin:0 0 16px 0;padding:12px 16px;background:#FDF2EC;border-left:4px solid #C86A35;border-radius:8px;">${warning}</p>
-<p style="margin:0;color:#55665E;">${escapeHtml(savedNote)}</p>`,
+    bodyHtml: `<p style="margin:0 0 16px;font-size:17px;"><strong>${fix}</strong></p>
+<p style="margin:0;color:#55665E;font-size:14px;">${warning} ${savedNote}</p>`,
     footer: {
       emailsUrl: input.emailsUrl,
       stopUrl: input.stopUrl,
@@ -343,22 +340,19 @@ export function renderFirstClipSavedEmail(input: {
 }): RenderedEmail {
   const subject = 'Your first clip is saved';
   const clip = `${input.camera}, ${input.timeText}`;
-  const where = 'It is in the Everkeep folder in your Google Drive.';
+  const where = 'Google Drive / Everkeep';
   const next = 'Everkeep automatically saves eligible clips from cameras in your plan.';
   const once = 'You get this email once.';
 
   const html = wrapHtml({
     title: subject,
-    preview: `${clip}. ${where}`,
+    preview: `${clip}. ${next}`,
     bannerTone: 'live',
     headline: subject,
     subline: where,
-    bodyHtml: `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px 0;background:#F9F7F1;border-radius:10px;"><tr>
-<td width="28" valign="top" style="padding:16px 0 16px 16px;"><div aria-hidden="true" style="width:28px;height:28px;border-radius:14px;background:#1B6B4F;color:#FFFFFF;font-size:16px;line-height:28px;font-weight:700;text-align:center;">&#10003;</div></td>
-<td style="padding:14px 16px 14px 12px;line-height:1.4;"><strong style="font-size:16px;">${escapeHtml(input.camera)}</strong><br><span style="color:#55665E;">${escapeHtml(input.timeText)}</span></td>
-</tr></table>
-<p style="margin:0;">${next}</p>`,
-    cta: { label: 'See it in Everkeep', url: input.openUrl },
+    bodyHtml: `<p style="margin:0;font-size:18px;"><strong>${escapeHtml(input.camera)}</strong></p>
+<p style="margin:4px 0 0;color:#55665E;">${escapeHtml(input.timeText)}</p>`,
+    cta: { label: 'View clips', url: input.openUrl },
     footer: {
       note: once,
       emailsUrl: input.emailsUrl,
@@ -379,7 +373,7 @@ export function renderFirstClipSavedEmail(input: {
     where,
     next,
     '',
-    `See it in Everkeep: ${input.openUrl}`,
+    `View clips: ${input.openUrl}`,
     '',
     once,
     `Change emails: ${input.emailsUrl}`,
@@ -428,24 +422,13 @@ export function renderOfflineGapEmail(input: {
       ? `${newlyOffline} ${joinList(still)} ${still.length === 1 ? 'is' : 'are'} still offline.`
       : newlyOffline;
   const effect = `New clips can't be saved until ${several ? 'they reconnect' : 'it reconnects'}.`;
-  const steps = several
-    ? [
-        sinceEach || still.length > 0 ? 'Check your Wi-Fi.' : 'Check your Wi-Fi. They dropped together.',
-        'Check their power.',
-        'Open the Ring app, then Device Health.',
-      ]
-    : ['Check its power or battery.', 'Check your Wi-Fi.', 'Open the Ring app, then Device Health.'];
+  const step = several && !sinceEach && !still.length
+    ? 'They dropped together. Check Wi-Fi and power.'
+    : 'Check power and Wi-Fi.';
   const others =
     input.activeOthers.length > 0
       ? `${joinList(input.activeOthers)} ${input.activeOthers.length === 1 ? 'is' : 'are'} still saving.`
       : '';
-  const safeLine = input.pc
-    ? 'Clips already saved are safe in your Drive and computer.'
-    : 'Clips already saved are safe in your Drive.';
-
-  const stepsHtml = `<ol style="margin:14px 0 16px 0;padding-left:20px;">${steps
-    .map((s) => `<li style="margin:6px 0;">${escapeHtml(s)}</li>`)
-    .join('')}</ol>`;
   const showList = Boolean(sinceEach) || still.length > 0;
   const rows = [
     ...input.cameras.map((camera, index) => ({
@@ -463,9 +446,8 @@ export function renderOfflineGapEmail(input: {
         .join('')}</ul>`
     : `<p style="margin:0 0 8px 0;">${escapeHtml(effect)}</p>`;
   const bodyHtml = `${listHtml}
-${stepsHtml}
-${others ? `<p style="margin:0 0 6px 0;">${escapeHtml(others)}</p>` : ''}
-<p style="margin:0;color:#55665E;">${escapeHtml(safeLine)}</p>`;
+${others ? `<p style="margin:0 0 8px;color:#146445;">${escapeHtml(others)}</p>` : ''}
+<p style="margin:0;color:#55665E;">${step}</p>`;
 
   const html = wrapHtml({
     title,
@@ -491,10 +473,8 @@ ${others ? `<p style="margin:0 0 6px 0;">${escapeHtml(others)}</p>` : ''}
     title,
     `${since} ${effect}`,
     '',
-    ...steps.map((s, i) => `${i + 1}. ${s}`),
-    '',
     ...(others ? [others] : []),
-    safeLine,
+    step,
     '',
     `Open Everkeep: ${input.openUrl}`,
     '',
@@ -579,6 +559,7 @@ export function renderMonthlyDigestEmail(input: {
   past180Days: number;
   first180Date?: string;
   activeCameras: number;
+  planEndedOn?: string;
   failedCount: number;
   failedNote?: string;
   cameraCounts: { camera: string; clips: number }[];
@@ -618,15 +599,15 @@ export function renderMonthlyDigestEmail(input: {
       input.activeCameras === 1 ? 'camera in your plan' : 'cameras in your plan',
     ]);
   }
-  if (!failed) stats.push(['0', 'not saved']);
-  if (stats.length === 1 && !hasTotal) stats.length = 0;
 
+  const ended = input.planEndedOn ? `Plan ended ${input.planEndedOn}` : '';
   const notes = [...input.notes];
   if (input.past180Days === 0 && input.first180Date) {
-    notes.unshift(`Your first clips turn 180 days old on ${input.first180Date}. You keep them.`);
+    notes.unshift(`First clips reach 180 days on ${input.first180Date}.`);
   }
 
   const preview = [
+    ended,
     subline,
     failed,
     hasTotal ? `${number(input.totalSaved)} saved so far.` : '',
@@ -636,7 +617,7 @@ export function renderMonthlyDigestEmail(input: {
 
   const statsHtml =
     stats.length > 0
-      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px 0;background:#F9F7F1;border-radius:10px;">
+      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 16px;background:#F4F7F3;border-radius:12px;">
 <tr>${stats
           .map(
             ([num, label]) =>
@@ -646,7 +627,7 @@ export function renderMonthlyDigestEmail(input: {
       : '';
 
   const failedHtml = failed
-    ? `<div style="margin:0 0 18px 0;padding:12px 16px;background:#FDF2EC;border-left:4px solid #C86A35;border-radius:8px;"><strong>${failed}</strong>${input.failedNote ? ` ${escapeHtml(input.failedNote)}` : ''} <a href="${escapeHtml(input.failedUrl)}" style="color:#8F3F16;">See which</a></div>`
+    ? `<a href="${escapeHtml(input.failedUrl)}" style="display:block;margin:0 0 16px;padding:12px;line-height:20px;background:#FFF2E9;border-radius:10px;color:#86380F;text-decoration:none;"><strong style="text-decoration:underline;">${failed}</strong>${input.failedNote ? ` ${escapeHtml(input.failedNote)}` : ''}</a>`
     : '';
 
   // With one camera, its count is the number in the headline.
@@ -674,7 +655,7 @@ export function renderMonthlyDigestEmail(input: {
     bannerTone: input.monthCount > 0 ? 'live' : failed ? 'warn' : 'quiet',
     headline: subject,
     subline,
-    bodyHtml: `${statsHtml}${failedHtml}${camerasHtml}${notesHtml}`,
+    bodyHtml: `${ended ? `<p style="margin:0 0 16px;font-weight:700;color:#86380F;">${escapeHtml(ended)}</p>` : ''}${statsHtml}${camerasHtml}${failedHtml}${notesHtml}`,
     cta: { label: 'Open Everkeep', url: input.openUrl },
     footer: {
       emailsUrl: input.emailsUrl,
@@ -690,6 +671,7 @@ export function renderMonthlyDigestEmail(input: {
     'EVERKEEP',
     '',
     subject,
+    ...(ended ? [ended] : []),
     ...(subline ? [subline] : []),
     ...(stats.length > 0 ? ['', ...stats.map(([num, label]) => `${num} ${label}`)] : []),
     ...(failed
