@@ -42,7 +42,7 @@ main() {
   cd "$(dirname "$0")"
   umask 077
   local etc=/etc/everkeep commit previous base_compose=${COMPOSE_FILE:-}
-  # AWS_REGION, PUBLIC_BASE_URL and SETTINGS_PARAMETER
+  # AWS_REGION, PUBLIC_BASE_URL and SETTINGS_PARAMETER. Staging has a small disk: KEEP_IMAGES
   . "$etc/server.env"
   if [ -n "${COMPANION_PACKAGES_DIR:-}" ]; then
     [[ "$COMPANION_PACKAGES_DIR" =~ ^/[a-zA-Z0-9_./-]+$ ]] &&
@@ -74,7 +74,7 @@ main() {
 
   say "Starting (a clip on its way is finished first, up to 2 minutes)"
   if start; then
-    docker image prune --all --force --filter until=336h >/dev/null
+    docker image prune --all --force --filter "until=${KEEP_IMAGES:-336h}" >/dev/null
     say "Live: $commit"
     return
   fi

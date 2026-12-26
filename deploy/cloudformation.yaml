@@ -1,7 +1,12 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Everkeep - one server with a fixed address, its keys, backups and alarms. See deploy/README.md.
+Description: Everkeep - one server, its keys, backups and alarms. See deploy/README.md.
 
 Parameters:
+  Mode:
+    Type: String
+    Default: launch
+    AllowedValues: [launch, staging]
+    Description: launch is always on and has a fixed address. staging is off until it is needed, and turns itself off.
   Host:
     Type: String
     Description: Address of the server, without https://
@@ -15,6 +20,10 @@ Parameters:
     Default: ""
     Description: Route 53 hosted zone ID, if the domain is there. The DNS records are then made for you.
     AllowedPattern: ^(Z[A-Z0-9]+)?$
+  BudgetName:
+    Type: String
+    Default: ""
+    Description: Staging only. An AWS budget of this account. The server is stopped when 85% of it is used.
   AlarmEmail:
     Type: String
     Description: Gets a message when the server is down, a backup is missing, Ring refuses requests, or token refreshes fail
@@ -25,7 +34,12 @@ Parameters:
     Description: Ubuntu 24.04 for arm64 in us-east-2. Do not change it later - that would replace the server.
 
 Conditions:
+  Launch: !Equals [!Ref Mode, launch]
+  Staging: !Equals [!Ref Mode, staging]
   HasZone: !Not [!Equals [!Ref HostedZoneId, ""]]
+  FixedRecord: !And [!Condition Launch, !Condition HasZone]
+  EmailRecords: !Or [!Condition Staging, !Condition HasZone]
+  HasBudget: !And [!Condition Staging, !Not [!Equals [!Ref BudgetName, ""]]]
 
 Rules:
   Region:
@@ -159,17 +173,110 @@ Resources:
       IamInstanceProfile: !Ref Profile
       SecurityGroupIds: [!GetAtt Firewall.GroupId]
       DisableApiTermination: true
+      InstanceInitiatedShutdownBehavior: stop
       # Two hops, because the app runs in a container.
       MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 2 }
       BlockDeviceMappings:
         - DeviceName: /dev/sda1
-          Ebs: { VolumeSize: 20, VolumeType: gp3, Encrypted: true, DeleteOnTermination: false }
+          Ebs: { VolumeSize: !If [Staging, 10, 20], VolumeType: gp3, Encrypted: true, DeleteOnTermination: false }
       Tags: [{ Key: Name, Value: everkeep }]
       UserData:
         Fn::Base64: !Sub |
           #!/bin/bash
           set -euxo pipefail
           export DEBIAN_FRONTEND=noninteractive
+
+          # Staging turns itself off. This comes first, so that it also works when a later step fails.
+          if [ "${Mode}" = staging ]; then
+          install -d -m 700 /etc/everkeep
+          echo 'IDLE_MINUTES=20' >/etc/everkeep/limits
+
+          cat >/usr/local/bin/everkeep-stop <<'EOF'
+          #!/bin/bash
+          # everkeep-stop <why>: saves the database, lets the app finish, and turns the server off.
+          export PATH="$PATH:/snap/bin"
+          exec 9>/run/everkeep-stop
+          flock -n 9 || exit 0
+          echo "Stopping: $1"
+          if cd /opt/everkeep/deploy && [ -f .env ]; then
+            timeout 120 docker compose exec -T app node dist/ops/db.js backup
+            timeout 150 docker compose stop
+          fi
+          # The guard removes the DNS record before the address goes back to AWS.
+          timeout 60 aws lambda invoke --region ${AWS::Region} --function-name everkeep-guard \
+            --cli-binary-format raw-in-base64-out --payload '{"stop":true}' /dev/null
+          shutdown -h now
+          EOF
+
+          cat >/usr/local/bin/everkeep-idle <<'EOF'
+          #!/bin/bash
+          # Runs every minute. Turns the server off when nobody has used it for a while.
+          . /etc/everkeep/limits
+          used=/run/everkeep-used
+          if pgrep -f 'bin/everkeep-release|deploy/release.sh' >/dev/null; then touch $used; fi
+          now=$(date +%s)
+          last=$((now - $(cut -d. -f1 /proc/uptime)))
+          # The app touches the first file, see src/lastUse.ts. A time in the future is a wrong clock.
+          for file in /srv/everkeep/last-use $used; do
+            time=$(stat -c %Y $file 2>/dev/null || echo 0)
+            if [ "$time" -gt "$last" ] && [ "$time" -le "$now" ]; then last=$time; fi
+          done
+          if [ $((now - last)) -ge $((IDLE_MINUTES * 60)) ]; then
+            everkeep-stop "nobody used it for $IDLE_MINUTES minutes"
+          fi
+          EOF
+          chmod 755 /usr/local/bin/everkeep-stop /usr/local/bin/everkeep-idle
+
+          cat >/etc/systemd/system/everkeep-idle.service <<'EOF'
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/bin/everkeep-idle
+          EOF
+          cat >/etc/systemd/system/everkeep-idle.timer <<'EOF'
+          [Timer]
+          OnBootSec=1min
+          OnUnitInactiveSec=1min
+          AccuracySec=5s
+          [Install]
+          WantedBy=timers.target
+          EOF
+          cat >/etc/systemd/system/everkeep-longest.service <<'EOF'
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/bin/everkeep-stop "this is the longest it may run"
+          EOF
+          cat >/etc/systemd/system/everkeep-longest.timer <<'EOF'
+          [Timer]
+          OnBootSec=120min
+          AccuracySec=5s
+          [Install]
+          WantedBy=timers.target
+          EOF
+          # The app was stopped by hand, so Docker does not start it again by itself.
+          cat >/etc/systemd/system/everkeep-app.service <<'EOF'
+          [Unit]
+          After=docker.service network-online.target
+          Wants=network-online.target
+          ConditionPathExists=/opt/everkeep/deploy/.env
+          [Service]
+          Type=oneshot
+          WorkingDirectory=/opt/everkeep/deploy
+          ExecStart=/usr/bin/docker compose up -d
+          Restart=on-failure
+          RestartSec=10
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+          # Security updates may hold up a shutdown for half an hour.
+          for unit in unattended-upgrades apt-daily-upgrade; do
+            install -d /etc/systemd/system/$unit.service.d
+            printf '[Service]\nTimeoutStopSec=60\n' >/etc/systemd/system/$unit.service.d/everkeep.conf
+          done
+          systemctl daemon-reload
+          systemctl enable --now everkeep-idle.timer everkeep-longest.timer
+          systemctl enable everkeep-app.service
+          fi
+
           apt-get update
           apt-get install -y docker.io docker-buildx docker-compose-v2 git
           snap wait system seed.loaded
@@ -198,7 +305,13 @@ Resources:
           BACKUP_S3_BUCKET=${Backups}
           EOF
 
-          # Lets this server, and only this server, read the private repository.
+          if [ "${Mode}" = staging ]; then
+            # A restart would begin a new longest run. Updates wait for the next start.
+            sed -i 's/Automatic-Reboot "true"/Automatic-Reboot "false"/' /etc/apt/apt.conf.d/52everkeep
+            printf 'LAST_USE_FILE=/data/last-use\nKEEP_IMAGES=1h\n' >>/etc/everkeep/server.env
+          fi
+
+          # For a private repository: a key that lets this server, and only this server, read it.
           install -d -m 700 /root/.ssh
           ssh-keygen -q -t ed25519 -N '' -C everkeep-server -f /root/.ssh/id_ed25519
           echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >/root/.ssh/known_hosts
@@ -209,7 +322,11 @@ Resources:
           set -euo pipefail
           export HOME=/root
           app=/opt/everkeep
-          [ -d $app/.git ] || git clone --quiet git@github.com:gothicscientist/everkeep.git $app
+          from=https://github.com/gothicscientist/everkeep.git
+          # A private repository needs the server's key.
+          GIT_TERMINAL_PROMPT=0 git ls-remote $from HEAD >/dev/null 2>&1 || from=git@github.com:gothicscientist/everkeep.git
+          [ -d $app/.git ] || git clone --quiet $from $app
+          git -C $app remote set-url origin $from
           git -C $app fetch --quiet origin
           commit=$(git -C $app rev-parse --verify "${!1:-origin/main}^{commit}")
           git -C $app checkout --quiet --detach "$commit"
@@ -217,8 +334,10 @@ Resources:
           EOF
           chmod 755 /usr/local/bin/everkeep-release
 
+  # --- The fixed address, when always on ---
   Address:
     Type: AWS::EC2::EIP
+    Condition: Launch
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
@@ -227,6 +346,7 @@ Resources:
 
   AddressOfServer:
     Type: AWS::EC2::EIPAssociation
+    Condition: Launch
     Properties:
       AllocationId: !GetAtt Address.AllocationId
       InstanceId: !Ref Server
@@ -237,10 +357,15 @@ Resources:
     Properties:
       EmailIdentity: !Ref EmailDomain
 
-  # --- DNS, when the domain is in Route 53 ---
+  # --- DNS, when the domain is in Route 53. Staging has a zone of its own. ---
+  Zone:
+    Type: AWS::Route53::HostedZone
+    Condition: Staging
+    Properties:
+      Name: !Ref Host
   HostRecord:
     Type: AWS::Route53::RecordSet
-    Condition: HasZone
+    Condition: FixedRecord
     Properties:
       HostedZoneId: !Ref HostedZoneId
       Name: !Ref Host
@@ -249,36 +374,36 @@ Resources:
       ResourceRecords: [!GetAtt Address.PublicIp]
   Dkim1:
     Type: AWS::Route53::RecordSet
-    Condition: HasZone
+    Condition: EmailRecords
     Properties:
-      HostedZoneId: !Ref HostedZoneId
+      HostedZoneId: !If [Staging, !Ref Zone, !Ref HostedZoneId]
       Name: !GetAtt EmailIdentity.DkimDNSTokenName1
       Type: CNAME
       TTL: "300"
       ResourceRecords: [!GetAtt EmailIdentity.DkimDNSTokenValue1]
   Dkim2:
     Type: AWS::Route53::RecordSet
-    Condition: HasZone
+    Condition: EmailRecords
     Properties:
-      HostedZoneId: !Ref HostedZoneId
+      HostedZoneId: !If [Staging, !Ref Zone, !Ref HostedZoneId]
       Name: !GetAtt EmailIdentity.DkimDNSTokenName2
       Type: CNAME
       TTL: "300"
       ResourceRecords: [!GetAtt EmailIdentity.DkimDNSTokenValue2]
   Dkim3:
     Type: AWS::Route53::RecordSet
-    Condition: HasZone
+    Condition: EmailRecords
     Properties:
-      HostedZoneId: !Ref HostedZoneId
+      HostedZoneId: !If [Staging, !Ref Zone, !Ref HostedZoneId]
       Name: !GetAtt EmailIdentity.DkimDNSTokenName3
       Type: CNAME
       TTL: "300"
       ResourceRecords: [!GetAtt EmailIdentity.DkimDNSTokenValue3]
   Dmarc:
     Type: AWS::Route53::RecordSet
-    Condition: HasZone
+    Condition: EmailRecords
     Properties:
-      HostedZoneId: !Ref HostedZoneId
+      HostedZoneId: !If [Staging, !Ref Zone, !Ref HostedZoneId]
       Name: !Sub _dmarc.${EmailDomain}
       Type: TXT
       TTL: "300"
@@ -348,6 +473,7 @@ Resources:
 
   NoBackup:
     Type: AWS::CloudWatch::Alarm
+    Condition: Launch
     Properties:
       AlarmDescription: No database backup has left the server for 12 hours. See "When an alarm arrives" in deploy/README.md.
       Namespace: Everkeep
@@ -441,6 +567,7 @@ Resources:
   # make alarms. Every failed check counts as an error of this function.
   Uptime:
     Type: AWS::Lambda::Function
+    Condition: Launch
     Properties:
       Description: Fails when Everkeep does not answer. The alarm "Down" counts the failures.
       Runtime: nodejs24.x
@@ -467,6 +594,7 @@ Resources:
 
   UptimeLogs:
     Type: AWS::Logs::LogGroup
+    Condition: Launch
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
     Properties:
@@ -475,6 +603,7 @@ Resources:
 
   UptimeRole:
     Type: AWS::IAM::Role
+    Condition: Launch
     Properties:
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
@@ -494,6 +623,7 @@ Resources:
   # A failed check is not repeated: the next one starts a minute later anyway.
   UptimeOnce:
     Type: AWS::Lambda::EventInvokeConfig
+    Condition: Launch
     Properties:
       FunctionName: !Ref Uptime
       Qualifier: $LATEST
@@ -502,6 +632,7 @@ Resources:
 
   EveryMinute:
     Type: AWS::Events::Rule
+    Condition: Launch
     Properties:
       Description: Starts the check that Everkeep answers
       ScheduleExpression: rate(1 minute)
@@ -509,6 +640,7 @@ Resources:
 
   EveryMinuteMayCheck:
     Type: AWS::Lambda::Permission
+    Condition: Launch
     Properties:
       FunctionName: !Ref Uptime
       Action: lambda:InvokeFunction
@@ -518,6 +650,7 @@ Resources:
   # A minute without any check counts as a failed one.
   Down:
     Type: AWS::CloudWatch::Alarm
+    Condition: Launch
     Properties:
       AlarmDescription: Everkeep does not answer. See "When an alarm arrives" in deploy/README.md.
       Namespace: AWS/Lambda
@@ -532,10 +665,225 @@ Resources:
       AlarmActions: [!Ref Alarms]
       OKActions: [!Ref Alarms]
 
+  # --- Staging: keeps the DNS record right, and stops the server if it runs for too long ---
+  # Runs when the server starts or stops, and every 5 minutes. It does not need the server's
+  # help, so a server that hangs is stopped as well.
+  Guard:
+    Type: AWS::Lambda::Function
+    Condition: Staging
+    Properties:
+      FunctionName: everkeep-guard
+      Description: Points the DNS record at the server while it runs, and stops it if it runs for too long.
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      Handler: index.handler
+      Timeout: 60
+      MemorySize: 256
+      Role: !GetAtt GuardRole.Arn
+      LoggingConfig: { LogGroup: !Ref GuardLogs }
+      Environment:
+        Variables:
+          SERVER: !Ref Server
+          ZONE: !Ref Zone
+          HOST: !Ref Host
+          # The server stops itself after 120.
+          LONGEST_MINUTES: "130"
+      Code:
+        ZipFile: |
+          const { EC2Client, DescribeInstancesCommand, StopInstancesCommand } = require('@aws-sdk/client-ec2');
+          const { Route53Client, ChangeResourceRecordSetsCommand, ListResourceRecordSetsCommand } = require('@aws-sdk/client-route-53');
+          const { SERVER, ZONE, HOST, LONGEST_MINUTES } = process.env;
+          const ec2 = new EC2Client({});
+          const dns = new Route53Client({});
+
+          // Without an address the record goes away: AWS may give the address to a stranger.
+          async function point(address) {
+            const { ResourceRecordSets } = await dns.send(new ListResourceRecordSetsCommand({ HostedZoneId: ZONE }));
+            const find = (type) => ResourceRecordSets.find(({ Name, Type }) => Name === `${HOST}.` && Type === type);
+            const now = find('A');
+            const Changes = [];
+            if (address && now?.ResourceRecords[0].Value !== address) {
+              const A = { Name: HOST, Type: 'A', TTL: 60, ResourceRecords: [{ Value: address }] };
+              // How long others remember that there was no record: a minute, not 15.
+              const [{ Value }] = find('SOA').ResourceRecords;
+              const SOA = { Name: HOST, Type: 'SOA', TTL: 60, ResourceRecords: [{ Value: Value.replace(/\d+$/, '60') }] };
+              for (const ResourceRecordSet of [A, SOA]) Changes.push({ Action: 'UPSERT', ResourceRecordSet });
+            }
+            if (!address && now) Changes.push({ Action: 'DELETE', ResourceRecordSet: now });
+            if (Changes.length === 0) return 'same';
+            await dns.send(new ChangeResourceRecordSetsCommand({ HostedZoneId: ZONE, ChangeBatch: { Changes } }));
+            return address ? 'set' : 'removed';
+          }
+
+          exports.handler = async (event) => {
+            const found = await ec2.send(new DescribeInstancesCommand({ InstanceIds: [SERVER] }));
+            const { State, LaunchTime, PublicIpAddress } = found.Reservations[0].Instances[0];
+            // News of a start or a stop can be faster than the list.
+            const told = event.detail?.state ?? '';
+            const on = ['pending', 'running'].includes(State.Name) && !/stop|shut|term/.test(told);
+            const minutes = Math.round((Date.now() - new Date(LaunchTime)) / 60_000);
+            const stop = on && (event.stop === true || minutes >= Number(LONGEST_MINUTES));
+            try {
+              const record = await point(on && !stop ? PublicIpAddress : undefined);
+              console.log(JSON.stringify({ state: State.Name, told, minutes, stop, asked: event.stop === true, record }));
+            } finally {
+              if (stop) await ec2.send(new StopInstancesCommand({ InstanceIds: [SERVER] }));
+            }
+          };
+
+  GuardLogs:
+    Type: AWS::Logs::LogGroup
+    Condition: Staging
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: everkeep-guard
+      RetentionInDays: 14
+
+  GuardRole:
+    Type: AWS::IAM::Role
+    Condition: Staging
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: guard
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt GuardLogs.Arn
+              - Effect: Allow
+                Action: ec2:DescribeInstances
+                Resource: "*"
+              - Effect: Allow
+                Action: ec2:StopInstances
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Server}"
+              - Effect: Allow
+                Action: route53:ListResourceRecordSets
+                Resource: !Sub "arn:${AWS::Partition}:route53:::hostedzone/${Zone}"
+              - Effect: Allow
+                Action: route53:ChangeResourceRecordSets
+                Resource: !Sub "arn:${AWS::Partition}:route53:::hostedzone/${Zone}"
+                Condition:
+                  ForAllValues:StringEquals:
+                    route53:ChangeResourceRecordSetsNormalizedRecordNames: [!Ref Host]
+                    route53:ChangeResourceRecordSetsRecordTypes: [A, SOA]
+
+  # The server may ask to be stopped, and nothing else.
+  ServerMayAskGuard:
+    Type: AWS::IAM::Policy
+    Condition: Staging
+    Properties:
+      PolicyName: guard
+      Roles: [!Ref Role]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt Guard.Arn
+
+  GuardOften:
+    Type: AWS::Events::Rule
+    Condition: Staging
+    Properties:
+      Description: Checks how long the staging server runs, and its DNS record
+      ScheduleExpression: rate(5 minutes)
+      Targets: [{ Id: guard, Arn: !GetAtt Guard.Arn }]
+
+  GuardOnChange:
+    Type: AWS::Events::Rule
+    Condition: Staging
+    Properties:
+      Description: The staging server starts or stops
+      EventPattern:
+        source: [aws.ec2]
+        detail-type: [EC2 Instance State-change Notification]
+        detail: { instance-id: [!Ref Server] }
+      Targets: [{ Id: guard, Arn: !GetAtt Guard.Arn }]
+
+  GuardMayRunOften:
+    Type: AWS::Lambda::Permission
+    Condition: Staging
+    Properties:
+      FunctionName: !Ref Guard
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt GuardOften.Arn
+
+  GuardMayRunOnChange:
+    Type: AWS::Lambda::Permission
+    Condition: Staging
+    Properties:
+      FunctionName: !Ref Guard
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt GuardOnChange.Arn
+
+  GuardFailed:
+    Type: AWS::CloudWatch::Alarm
+    Condition: Staging
+    Properties:
+      AlarmDescription: The guard of the staging server failed. See "When an alarm arrives" in deploy/README.md.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref Guard }]
+      Statistic: Sum
+      Period: 600
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alarms]
+      OKActions: [!Ref Alarms]
+
+  # The last resort: AWS sees costs only some hours later.
+  BudgetStop:
+    Type: AWS::Budgets::BudgetsAction
+    Condition: HasBudget
+    Properties:
+      BudgetName: !Ref BudgetName
+      NotificationType: ACTUAL
+      ActionType: RUN_SSM_DOCUMENTS
+      ActionThreshold: { Type: PERCENTAGE, Value: 85 }
+      ApprovalModel: AUTOMATIC
+      ExecutionRoleArn: !GetAtt BudgetStopRole.Arn
+      Definition:
+        SsmActionDefinition:
+          Subtype: STOP_EC2_INSTANCES
+          Region: !Ref AWS::Region
+          InstanceIds: [!Ref Server]
+      Subscribers: [{ Type: EMAIL, Address: !Ref AlarmEmail }]
+
+  BudgetStopRole:
+    Type: AWS::IAM::Role
+    Condition: HasBudget
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: budgets.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition: { StringEquals: { aws:SourceAccount: !Ref AWS::AccountId } }
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AWSBudgetsActions_RolePolicyForResourceAdministrationWithSSM
+
 Outputs:
   IpAddress:
+    Condition: Launch
     Description: The fixed address, for the DNS record and for Ring support
     Value: !GetAtt Address.PublicIp
+  NameServers:
+    Condition: Staging
+    Description: NS records for the host, at the DNS of the parent domain
+    Value: !Join [" ", !GetAtt Zone.NameServers]
   Terminal:
     Description: Opens a terminal on the server
     Value: !Sub https://${AWS::Region}.console.aws.amazon.com/systems-manager/session-manager/${Server}?region=${AWS::Region}
