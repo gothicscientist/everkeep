@@ -4,7 +4,7 @@ import { type ClipFile, type Destination, NoDestinationError } from '../backup/d
 import type { TokenCipher } from '../crypto.js';
 import type { Logger } from '../log.js';
 import type { DriveConnection, DriveStore, ErasureWatch } from '../store/types.js';
-import { type DriveApi, DriveError, type DriveFileInfo } from './api.js';
+import { type DriveApi, DriveError, type DriveFileInfo, type FilePart } from './api.js';
 import { GoogleAuthError, type GoogleOAuth, type GoogleTokens } from './oauth.js';
 
 const REFRESH_EARLY_MS = 5 * 60_000;
@@ -197,6 +197,34 @@ export function createDriveDestination(options: DriveDestinationOptions) {
     async disconnect(accountId: string): Promise<void> {
       const connection = await store.remove(accountId);
       if (connection) await withdraw(connection);
+    },
+
+    /** Saves a file while it still arrives. Its key must be new: nothing is looked up first. */
+    async saveParts(
+      accountId: string,
+      file: Omit<ClipFile, 'data'>,
+      parts: AsyncGenerator<FilePart, void>,
+    ): Promise<string> {
+      // Before anything is made in Drive: a small or a wrong file fails here.
+      const first = await parts.next();
+      if (first.done) throw new Error('There is no file to save');
+      const parentId = await withAccessToken(accountId, (token) =>
+        folder(accountId, token, [ROOT, ...file.folders]),
+      );
+      if (!(await store.get(accountId))) throw new NoDestinationError();
+      return api.uploadParts(
+        (call) => withAccessToken(accountId, call),
+        {
+          name: file.name,
+          parentId,
+          mimeType: 'video/mp4',
+          appProperties: { everkeep_clip: marker(accountId, file.key) },
+        },
+        (async function* () {
+          yield first.value;
+          yield* parts;
+        })(),
+      );
     },
 
     /** What Google knows about a saved file, or undefined if it is gone. */

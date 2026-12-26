@@ -316,14 +316,16 @@ describe('case download', () => {
 });
 
 describe('uploads and memory', () => {
-  it('lets large uploads wait for their turn, and forgets one that left while waiting', async () => {
+  it('lets uploads wait for their turn, and forgets one that left while waiting', async () => {
     const context = await customer();
     const port = await context.listen();
     const path = `/api${context.incident}/upload`;
     const headers = { Cookie: context.cookie, Origin: ORIGIN };
-    const pause = () => new Promise((done) => setTimeout(done, 100));
-    /** Announces the largest video and sends only its first bytes. */
-    const start = async (): Promise<ClientRequest> => {
+    const pause = () => new Promise((done) => setTimeout(done, 150));
+    const field = (name: string, value: string) =>
+      `--x\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+    /** Announces a large video and sends only its first bytes. */
+    const start = (): ClientRequest => {
       const upload = httpRequest({
         port,
         path,
@@ -336,15 +338,17 @@ describe('uploads and memory', () => {
       });
       upload.on('error', () => {});
       upload.write(
-        '--x\r\nContent-Disposition: form-data; name="file"; filename="a.mp4"\r\n' +
+        field('cameraName', 'Porch') +
+          field('date', '2026-12-25') +
+          field('time', '14:30') +
+          '--x\r\nContent-Disposition: form-data; name="file"; filename="a.mp4"\r\n' +
           'Content-Type: video/mp4\r\n\r\nabc',
       );
-      await pause();
       return upload;
     };
-    const first = await start();
-    await start(); // the second one keeps its memory until the end
-    const third = await start();
+    const busy = Array.from({ length: 32 }, start);
+    await pause();
+    const left = start();
     const small = () =>
       request(`http://127.0.0.1:${port}`)
         .post(path)
@@ -353,17 +357,18 @@ describe('uploads and memory', () => {
         .field('date', '2026-12-25')
         .field('time', '14:30')
         .attach('file', fakeMp4('a small video that waits'), 'clip.mp4');
+    await pause();
     let status: number | undefined;
     const waiting = small().then((res) => (status = res.status));
     await pause();
     expect(status).toBeUndefined();
-    third.destroy();
+    left.destroy();
     await pause();
-    first.destroy();
+    expect(status).toBeUndefined();
+    busy[0]!.destroy();
     await waiting;
     expect(status).toBe(303);
-    // The memory of the third one is free again: another large one fits, and does not wait.
-    await start();
+    // The turn of the one that left is free again, too.
     await small().expect(303);
   });
 });

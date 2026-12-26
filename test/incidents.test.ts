@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { crc32, inflateSync } from 'node:zlib';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { inspectMp4 } from '../src/incidents/mp4.js';
+import { createMp4Inspector } from '../src/incidents/mp4.js';
 import { createZip } from '../src/incidents/zip.js';
 import type { ClipRecord } from '../src/store/types.js';
 import { link, ORIGIN, setup } from './helpers/setup.js';
@@ -148,15 +148,21 @@ async function createIncident(context: Context, title: string, note = '') {
 describe('mp4 and zip helpers', () => {
   it('parses MP4 duration, creation time and SHA-256, and rejects non-MP4 files', () => {
     const mp4 = makeMp4('video-bytes', 37, Date.parse('2026-12-25T19:45:00Z'));
-    const info = inspectMp4(mp4);
+    const inspect = (data: Buffer) => {
+      const inspector = createMp4Inspector();
+      inspector.update(data);
+      return inspector.finish();
+    };
+    const info = inspect(mp4);
     expect(info).toEqual({
       bytes: mp4.length,
       sha256: createHash('sha256').update(mp4).digest('hex'),
+      crc32: crc32(mp4),
       durationSec: 37,
       createdAt: Date.parse('2026-12-25T19:45:00Z'),
     });
-    expect(inspectMp4(Buffer.from('not an mp4 file'))).toBeUndefined();
-    expect(inspectMp4(Buffer.from('short'))).toBeUndefined();
+    expect(inspect(Buffer.from('not an mp4 file'))).toBeUndefined();
+    expect(inspect(Buffer.from('short'))).toBeUndefined();
   });
 
   it('writes a valid CRC-verified ZIP archive', () => {

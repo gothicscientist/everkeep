@@ -8,7 +8,6 @@
 import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { crc32 } from 'node:zlib';
-import Busboy from 'busboy';
 import express, { type Request, Router } from 'express';
 import type { Coverage } from '../backup/coverage.js';
 import { NoDestinationError } from '../backup/destination.js';
@@ -19,7 +18,6 @@ import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml } from '../html.js';
 import { bundleVideos } from '../incidents/bundle.js';
 import { layoutLane, type LaneItem, type LaneStatus } from '../incidents/lanes.js';
-import { inspectMp4 } from '../incidents/mp4.js';
 import { renderCaseSummaryPdf } from '../incidents/pdf.js';
 import {
   buildIncidentTimeline,
@@ -27,8 +25,10 @@ import {
   exportState,
   notInDrive,
 } from '../incidents/timeline.js';
+import { checkedParts, openUpload, type Upload, UploadError } from '../incidents/upload.js';
 import { streamZip, ZipContentError } from '../incidents/zip.js';
 import type { Logger } from '../log.js';
+import { allowLongRequest } from '../requestTime.js';
 import type { Sessions } from '../session.js';
 import type {
   CameraRecord,
@@ -42,8 +42,8 @@ import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
 import { clipTick, clipType, gapTimes, RING_KEEPS_MS } from './archive.js';
 
 const DEFAULT_MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
-/** For uploads alone, so that they can never hold up the saving of Ring clips. */
-const UPLOAD_MEMORY_BUDGET = 512 * 1024 * 1024;
+/** Each holds a part of 8 MB, and for a moment the next one. The rest wait their turn. */
+const UPLOADS_AT_ONCE = 32;
 const MAX_TITLE_LEN = 120;
 const MAX_NOTE_LEN = 8_000;
 const MAX_CAMERA_NAME_LEN = 80;
@@ -74,121 +74,6 @@ export interface IncidentsRouterDeps {
   coverage: Pick<Coverage, 'isCurrent' | 'checkFirst'>;
   maxUploadBytes?: number;
   now?: () => number;
-}
-
-class UploadError extends Error {
-  constructor(
-    readonly status: number,
-    readonly heading: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'UploadError';
-  }
-}
-
-interface ParsedUpload {
-  fields: Record<string, string>;
-  file?: { name: string; data: Buffer };
-}
-
-/** The most video that a request can hold. The form around it makes this a little high. */
-function uploadSize(req: Request, maxFileBytes: number): number {
-  const declared = Number(req.get('content-length'));
-  return Number.isInteger(declared) && declared > 0 ? Math.min(declared, maxFileBytes) : maxFileBytes;
-}
-
-function parseMultipart(req: Request, maxFileBytes: number): Promise<ParsedUpload> {
-  const contentType = req.get('content-type') ?? '';
-  if (!contentType.toLowerCase().startsWith('multipart/form-data')) {
-    return Promise.reject(new UploadError(400, 'Upload failed', 'Use an MP4 file.'));
-  }
-  // It may have waited for its turn, and a request that is gone sends no more events.
-  if (req.destroyed) {
-    return Promise.reject(new UploadError(400, 'Upload failed', 'Upload interrupted.'));
-  }
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let busboy: ReturnType<typeof Busboy> | undefined;
-    const cleanup = () => {
-      req.off('aborted', onAbort);
-      req.off('error', onAbort);
-    };
-    const fail = (err: UploadError) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(err);
-    };
-    const onAbort = () => {
-      if (busboy) {
-        req.unpipe(busboy);
-        busboy.destroy();
-      }
-      fail(new UploadError(400, 'Upload failed', 'Upload interrupted.'));
-    };
-
-    const fields: Record<string, string> = {};
-    let file: { name: string; data: Buffer } | undefined;
-    let fileTooLarge = false;
-
-    try {
-      busboy = Busboy({
-        headers: req.headers,
-        defParamCharset: 'utf8', // browsers send file names as UTF-8; the default garbles them
-        limits: { files: 1, fields: 10, fieldSize: 8192, fileSize: maxFileBytes },
-      });
-    } catch {
-      fail(new UploadError(400, 'Upload failed', 'Use an MP4 file.'));
-      return;
-    }
-
-    req.on('aborted', onAbort);
-    req.on('error', onAbort);
-
-    busboy.on('field', (name, value) => {
-      fields[name] = value;
-    });
-
-    busboy.on('file', (_fieldName, stream, info) => {
-      const filename = info.filename || 'clip.mp4';
-      // Straight to its final place: joining pieces would need the memory of the video twice.
-      const data = Buffer.allocUnsafeSlow(uploadSize(req, maxFileBytes));
-      let received = 0;
-      stream.on('data', (chunk: Buffer) => {
-        received += chunk.copy(data, received);
-      });
-      stream.on('limit', () => {
-        fileTooLarge = true;
-        stream.resume();
-      });
-      stream.on('end', () => {
-        // Never past what arrived: the rest of the memory was not cleared.
-        if (!fileTooLarge) file = { name: filename, data: data.subarray(0, received) };
-      });
-      stream.on('error', () => fail(new UploadError(400, 'Upload failed', 'Upload interrupted.')));
-    });
-
-    busboy.on('error', () => fail(new UploadError(400, 'Upload failed', 'Use an MP4 file.')));
-    busboy.on('close', () => {
-      if (settled) return;
-      cleanup();
-      if (fileTooLarge) {
-        fail(
-          new UploadError(
-            413,
-            'File is too large',
-            `Choose an MP4 under ${megabytes(maxFileBytes)}.`,
-          ),
-        );
-        return;
-      }
-      settled = true;
-      resolve({ fields, file });
-    });
-
-    req.pipe(busboy);
-  });
 }
 
 function cleanTitle(value: unknown): string {
@@ -269,7 +154,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   const { sessions, stores, logger, publicBaseUrl, drive } = deps;
   const pcEnabled = deps.pc ?? false;
   const maxUploadBytes = deps.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
-  const inUploadBudget = createMemoryBudget(UPLOAD_MEMORY_BUDGET);
+  const inUploadTurn = createMemoryBudget(UPLOADS_AT_ONCE);
   const now = deps.now ?? Date.now;
   const router = Router();
   const form = express.urlencoded({ extended: false, limit: '32kb' });
@@ -1001,105 +886,93 @@ ${deleteSection}
       );
     };
 
-    // The body waits in the network until there is memory for it.
-    await inUploadBudget(uploadSize(req, maxUploadBytes), async () => {
-      let parsed: ParsedUpload;
+    /** Everything but the video. It is checked first: the name of the file in Drive needs it. */
+    async function details({ fields, fileName }: Upload) {
+      const timeZone = user!.timeZone ?? DEFAULT_TIME_ZONE;
+      const date = (fields.date ?? '').trim();
+      const time = (fields.time ?? '').trim();
+      const ranges =
+        date && time ? timeRanges({ from: date, fromTime: time, to: date, toTime: time }, timeZone) : undefined;
+      if (!ranges || ranges.length === 0) {
+        throw new UploadError(
+          400,
+          'Enter a valid date and time for this clip.',
+          'Check the date and time',
+        );
+      }
+
+      const cameras = await stores.cameras.list([incident.accountId]);
+      const pickedId = (fields.deviceId ?? '').trim();
+      const picked = pickedId ? cameras.find((c) => c.deviceId === pickedId) : undefined;
+      if (pickedId && !picked) {
+        throw new UploadError(
+          400,
+          'Pick one of your cameras or enter a camera name.',
+          'Camera not found',
+        );
+      }
+      const cameraName = picked?.name ?? cleanCameraName(fields.cameraName);
+      if (!cameraName) {
+        throw new UploadError(400, 'Pick a camera or enter a camera name.', 'Camera name needed');
+      }
+      return {
+        date,
+        time,
+        eventTime: ranges[0]!.from,
+        deviceId: picked?.deviceId,
+        cameraName,
+        fileName: `${safeName(fileName.replace(/\.mp4$/i, ''), 'clip')}.mp4`,
+      };
+    }
+
+    allowLongRequest(req);
+    // The body waits in the network until it is this one's turn.
+    await inUploadTurn(1, async () => {
+      let upload: Upload | undefined;
+      let saved = false;
       try {
-        parsed = await parseMultipart(req, maxUploadBytes);
+        upload = await openUpload(req, maxUploadBytes);
+        const { date, time, ...clip } = await details(upload);
+        if (!drive || !(await drive.ready(incident.accountId))) throw new NoDestinationError();
+
+        const id = randomUUID();
+        const { parts, info } = checkedParts(upload, maxUploadBytes);
+        await stores.watchErasures(async (watch) => {
+          const driveFileId = await drive.saveParts(
+            incident.accountId,
+            {
+              folders: [
+                { key: 'manual:root', name: 'Added clips' },
+                { key: `manual:day:${date}`, name: date },
+              ],
+              name: `${safeName(clip.cameraName, 'Camera')} ${time.replace(':', '-')} ${clip.fileName}`,
+              key: `manual:${id}`,
+            },
+            parts,
+          );
+          if (!watch.erased(incident.accountId)) {
+            const { bytes, sha256, crc32, durationSec } = info();
+            saved = await stores.incidents.addManualClip({
+              id,
+              incidentId: incident.id,
+              accountId: incident.accountId,
+              ...clip,
+              durationSec,
+              bytes,
+              sha256,
+              crc32,
+              driveFileId,
+              createdAt: now(),
+            });
+          }
+          if (!saved) await drive.remove(incident.accountId, driveFileId).catch(() => {});
+        });
       } catch (error) {
+        upload?.discard();
         if (error instanceof UploadError) {
           refuse(error.status, error.heading, error.message);
           return;
         }
-        throw error;
-      }
-
-      if (!parsed.file || parsed.file.data.length === 0) {
-        refuse(400, 'Upload failed', 'Use an MP4 file.');
-        return;
-      }
-      const info = inspectMp4(parsed.file.data);
-      if (!info) {
-        refuse(
-          400,
-          'Upload failed',
-          'We could not read this file as a video. It may be damaged. Use an MP4 file.',
-        );
-        return;
-      }
-
-      const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
-      const date = (parsed.fields.date ?? '').trim();
-      const time = (parsed.fields.time ?? '').trim();
-      const ranges =
-        date && time ? timeRanges({ from: date, fromTime: time, to: date, toTime: time }, timeZone) : undefined;
-      if (!ranges || ranges.length === 0) {
-        refuse(400, 'Check the date and time', 'Enter a valid date and time for this clip.');
-        return;
-      }
-      const eventTime = ranges[0]!.from;
-
-      const cameras = await stores.cameras.list([incident.accountId]);
-      const pickedId = (parsed.fields.deviceId ?? '').trim();
-      const picked = pickedId ? cameras.find((c) => c.deviceId === pickedId) : undefined;
-      if (pickedId && !picked) {
-        refuse(400, 'Camera not found', 'Pick one of your cameras or enter a camera name.');
-        return;
-      }
-      const typedName = cleanCameraName(parsed.fields.cameraName);
-      const cameraName = picked?.name ?? typedName;
-      if (!cameraName) {
-        refuse(400, 'Camera name needed', 'Pick a camera or enter a camera name.');
-        return;
-      }
-
-      if (!drive || !(await drive.ready(incident.accountId))) {
-        refuse(400, 'Google Drive not connected', 'Connect Google Drive before adding a clip.');
-        return;
-      }
-
-      const manualId = randomUUID();
-      const base = safeName(parsed.file.name.replace(/\.mp4$/i, ''), 'clip');
-      const fileName = `${base}.mp4`;
-      const createdAt = now();
-
-      let driveFileId: string;
-      let saved = false;
-      try {
-        await stores.watchErasures(async (watch) => {
-          driveFileId = await drive.save(incident.accountId, {
-            folders: [
-              { key: 'manual:root', name: 'Added clips' },
-              { key: `manual:day:${date}`, name: date },
-            ],
-            name: `${safeName(cameraName, 'Camera')} ${time.replace(':', '-')} ${fileName}`,
-            key: `manual:${manualId}:${info.sha256}`,
-            data: parsed.file!.data,
-          });
-          if (watch.erased(incident.accountId)) {
-            await drive.remove(incident.accountId, driveFileId).catch(() => {});
-            return;
-          }
-          saved = await stores.incidents.addManualClip({
-            id: manualId,
-            incidentId: incident.id,
-            accountId: incident.accountId,
-            deviceId: picked?.deviceId,
-            cameraName,
-            eventTime,
-            durationSec: info.durationSec,
-            fileName,
-            bytes: info.bytes,
-            sha256: info.sha256,
-            crc32: crc32(parsed.file!.data),
-            driveFileId,
-            createdAt,
-          });
-          if (!saved) {
-            await drive.remove(incident.accountId, driveFileId).catch(() => {});
-          }
-        });
-      } catch (error) {
         if (error instanceof NoDestinationError) {
           refuse(400, 'Google Drive not connected', 'Connect Google Drive before adding a clip.');
           return;
