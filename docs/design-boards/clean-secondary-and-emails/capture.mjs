@@ -1,4 +1,4 @@
-// Captures before/after screenshots of auth, email alerts, and all 5 transactional emails.
+// Captures before/after screenshots of auth, email alerts, and every customer email.
 // Web screens: 390x844 mobile & 1280x800 desktop (+ 320px overflow check).
 // Emails: 320px & 390px mobile renders.
 // Run: node capture.mjs <app checkout with node_modules> <output folder> [filter ...]
@@ -116,6 +116,7 @@ async function buildWebScenes() {
 }
 
 function buildEmailScenes() {
+  const back = { camera: 'Front Door', times: '1:40 PM to 2:20 PM', duration: '40 min' };
   const base = {
     openUrl: 'https://everkeep.app/clips',
     emailsUrl: 'https://everkeep.app/settings/emails',
@@ -192,6 +193,23 @@ function buildEmailScenes() {
         expiresMinutes: 10,
         companyName: base.companyName,
         postalAddress: base.postalAddress,
+      }),
+    },
+    { name: 'email-07-drive-full', rendered: templates.renderSavingStoppedEmail({ ...base, reason: 'storage_full' }) },
+    {
+      name: 'email-08-drive-disconnected',
+      rendered: templates.renderSavingStoppedEmail({ ...base, reason: 'drive_disconnected' }),
+    },
+    {
+      name: 'email-09-finish-linking',
+      rendered: templates.renderLinkCodeEmail({ ...base, code: '482913', expiresMinutes: 10 }),
+    },
+    { name: 'email-10-back-online', rendered: templates.renderBackOnlineEmail({ ...base, cameras: [back] }) },
+    {
+      name: 'email-11-back-online-several',
+      rendered: templates.renderBackOnlineEmail({
+        ...base,
+        cameras: [back, { camera: 'Garage', times: '1:40 PM to 3:05 PM', duration: '1 hr 25 min' }],
       }),
     },
   ];

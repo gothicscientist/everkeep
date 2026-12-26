@@ -102,5 +102,45 @@
   "email-06-sign-in-390": {
     "words": 28,
     "height": 844
+  },
+  "email-07-drive-full-320": {
+    "words": 28,
+    "height": 760
+  },
+  "email-07-drive-full-390": {
+    "words": 28,
+    "height": 844
+  },
+  "email-08-drive-disconnected-320": {
+    "words": 25,
+    "height": 760
+  },
+  "email-08-drive-disconnected-390": {
+    "words": 25,
+    "height": 844
+  },
+  "email-09-finish-linking-320": {
+    "words": 27,
+    "height": 760
+  },
+  "email-09-finish-linking-390": {
+    "words": 27,
+    "height": 844
+  },
+  "email-10-back-online-320": {
+    "words": 31,
+    "height": 760
+  },
+  "email-10-back-online-390": {
+    "words": 31,
+    "height": 844
+  },
+  "email-11-back-online-several-320": {
+    "words": 44,
+    "height": 760
+  },
+  "email-11-back-online-several-390": {
+    "words": 44,
+    "height": 844
   }
 }

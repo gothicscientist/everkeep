@@ -17,6 +17,13 @@ Before (`main` `ba54bae`) and after, rendered in Chrome from the real app and th
 | Monthly email | 66 | 64 |
 | Monthly email, plan ended | 34 | 36 |
 | Sign-in email | 48 | 28 |
+| Google Drive full email | 69 | 28 |
+| Google Drive disconnected email | 62 | 25 |
+| Finish linking Ring email | 58 | 27 |
+| Camera back online email | 43 | 31 |
+| Several cameras back online email | 56 | 44 |
+
+The last five rows came later, with "before" from `main` `184c44c`. The linking email has no button: its code goes into the page that is already open. In the same change, "Offline emails" moved in under "Offline & back online" on the Email alerts screen, with no words changed.
 
 Phone counts, with the tab bar and legal footer included. The monthly email gains one line, `Plan ended <date>`, only when Ring has confirmed that every plan on the account ended.
 

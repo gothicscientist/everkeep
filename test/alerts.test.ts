@@ -740,6 +740,8 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     expect(weekly.text).toContain('<option value="week" selected>Once a week</option>');
     expect(weekly.text).not.toContain('<option value="day" selected>');
     expect(weekly.text.match(/type="checkbox"/g)).toHaveLength(3);
+    // How often sits under the offline choice, not beside it as a fourth setting.
+    expect(weekly.text).toMatch(/Offline &amp; back online<\/label><\/li>\s*<li class="under">[^\n]*Offline emails/);
     expect(weekly.text).toContain('name="savingStopped" value="yes" checked');
     expect(weekly.text).toContain('name="cameraOffline" value="yes" checked');
     expect(weekly.text).toContain('name="monthlyDigest" value="yes">');
