@@ -70,7 +70,7 @@ export function publicPages(pc: boolean): PublicPage[] {
           ]],
           ['p', '**From other places:**'],
           ['ul', [
-            '**Google Drive (after you connect it):** the encrypted keys that let Everkeep save to your Drive (never your Google password) and the identifier of the `Everkeep` folder.',
+            '**Google Drive (after you connect it):** the encrypted keys that let Everkeep save to your Drive (never your Google password).',
             '**Files in your Drive:** the names, identifiers, sizes and fingerprints (SHA-256) of files Everkeep creates. We only request `https://www.googleapis.com/auth/drive.file`, so we cannot see or read your other Drive files.',
             ...(pc ? ['**Optional PC or NAS saver (if paired):** a record of the computer (which you can remove), when we last heard from it, and the size and SHA-256 fingerprint of each saved file. It never receives Ring or Google keys.'] : []),
             '**Incidents you create:** folder names, notes you write on incidents, and external MP4 files you manually add (`Added by you`, stored in ' + whereShort + ') with the camera name, date and time you enter.',
@@ -110,6 +110,7 @@ export function publicPages(pc: boolean): PublicPage[] {
           ['ul', [
             '**Amazon Web Services (AWS, US):** server hosting, encrypted database storage and backups, the key that locks our access to your Ring and Google accounts, and email delivery.',
             '**Google LLC (Google Drive API):** uploads clips and incident files directly into your own Drive at your direction.',
+            '**Cloudflare, Inc. and Google LLC (Gmail):** when you email us, Cloudflare forwards your message and Gmail holds it.',
             '**Ring / Amazon:** handles account linking, sends us camera and event information, and bills you. Everkeep never receives or stores your payment card.',
           ]],
           ['p', 'We do not embed third-party ad trackers inside the Everkeep app. We may disclose information if required by valid legal process or to protect against fraud or harm.'],
@@ -122,6 +123,7 @@ export function publicPages(pc: boolean): PublicPage[] {
             '**No video library on our servers:** clips pass through memory straight to ' + where + ' and are not stored on our disk.',
             '**Encryption:** connections are encrypted (HTTPS). The keys to your Ring and Google accounts are stored encrypted, and the database and its backups are encrypted too.',
             '**How long we keep it:** we keep your account information while your account is active. When you delete it, it is gone from our database at once. ' + logs + ' ' + mark,
+            '**Messages you send us:** we delete support messages within 12 months after your case is closed.',
           ]],
         ],
       },

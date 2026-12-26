@@ -29,6 +29,7 @@ export interface SetupOptions {
   trustedProxies?: number;
   now?: () => number;
   firstCheckWaitMs?: number;
+  ownerRetryMs?: number;
   notReady?: () => string | undefined;
   company?: CompanyDetails;
   /** Pass the database, key and fakes of an earlier setup to play a restart. */
@@ -73,6 +74,7 @@ export function setup({
     logger: silentLogger,
     drive: loadDriveConfig({ GOOGLE_CLIENT_ID: 'google', GOOGLE_CLIENT_SECRET: 'google-secret' }),
     fetch: fakeFetch,
+    ownerRetryMs: 0,
     ...overrides,
   });
   return { ...services, fake, google, stores, ring, encryptionKey };

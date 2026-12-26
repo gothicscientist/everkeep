@@ -22,6 +22,8 @@ export interface RingHttpOptions {
   sleep?: (ms: number) => Promise<void>;
   logger?: Logger;
   now?: () => number;
+  /** From 0 up to 1. For tests. */
+  random?: () => number;
 }
 
 export interface RingRequest {
@@ -41,6 +43,12 @@ const MAX_ATTEMPTS = 3;
 const MAX_WAIT_MS = 10_000;
 /** Cap parsed Retry-After so a bad header cannot stall background queues forever. */
 const MAX_RETRY_AFTER_MS = 15 * 60_000;
+
+/**
+ * Up to a second on top of the wait after a 429, so that requests which were refused together
+ * do not all come back together. Never less than Ring asked for.
+ */
+export const jitterMs = (random: () => number = Math.random): number => Math.floor(random() * 1000);
 
 /** Parses an RFC 9110 Retry-After header (delta-seconds or HTTP-date) into milliseconds. */
 export function parseRetryAfterMs(header: string | null, now = Date.now()): number | undefined {
@@ -99,7 +107,7 @@ export function createRingHttp(options: RingHttpOptions) {
           });
         }
         waitedUntil = limitedUntil;
-        await sleep(heldMs);
+        await sleep(heldMs + jitterMs(options.random));
       }
 
       let response: Response;
@@ -143,7 +151,7 @@ export function createRingHttp(options: RingHttpOptions) {
       if (waitMs > MAX_WAIT_MS) return response;
       await response.body?.cancel();
       waitedUntil = Math.max(waitedUntil, at + waitMs);
-      await sleep(waitMs);
+      await sleep(waitMs + (response.status === 429 ? jitterMs(options.random) : 0));
     }
   };
 }

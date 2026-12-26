@@ -71,6 +71,8 @@ export interface ComposeDeps {
   now?: () => number;
   /** How long a page waits for Ring's first answer after a restart. */
   firstCheckWaitMs?: number;
+  /** The pause before Ring is asked once more whose token it gave. */
+  ownerRetryMs?: number;
 }
 
 export function compose(deps: ComposeDeps) {
@@ -96,6 +98,7 @@ export function compose(deps: ComposeDeps) {
     hmacKey: ring.hmacKey,
     email: { transport: emailTransport, secret: ring.sessionSecret, companyName, postalAddress },
     logger,
+    ownerRetryMs: deps.ownerRetryMs,
   });
   const sessions = createSessions(
     ring.sessionSecret,
