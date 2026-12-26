@@ -452,8 +452,9 @@ describe('the download button and file field in the browser', () => {
     document.write((await context.get(context.incident).expect(200)).text);
     const box = document.querySelector('.m-case') as HTMLElement;
     const seen: string[] = [];
-    const setProperty = box.style.setProperty.bind(box.style);
-    box.style.setProperty = (name: string, value: string) => {
+    const zip = document.querySelector('[data-export-trigger]') as HTMLElement;
+    const setProperty = zip.style.setProperty.bind(zip.style);
+    zip.style.setProperty = (name: string, value: string) => {
       if (name === '--progress') seen.push(value);
       setProperty(name, value);
     };
@@ -490,7 +491,9 @@ describe('the download button and file field in the browser', () => {
         .dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
       await vi.waitFor(() => expect(box.getAttribute('data-state')).not.toBe('packing'));
     };
-    return { window, document, box, status, seen, download, assign, context };
+    const press = (button: { dispatchEvent(event: never): boolean }, keys = {}) =>
+      button.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, ...keys }) as never);
+    return { window, document, box, zip, status, seen, download, press, assign, context };
   }
 
   const bundle = (parts: number[], headers: Record<string, string>) => () =>
@@ -522,6 +525,9 @@ describe('the download button and file field in the browser', () => {
     expect(page.status.textContent).toBe(
       'Only the summary PDF was downloaded (10 B). 3 videos were left out. The PDF says why.',
     );
+    // No check on the button for a ZIP that misses a video.
+    expect(page.zip.hasAttribute('data-get')).toBe(false);
+    expect(page.zip.textContent).toBe('Download ZIP');
   });
 
   it('shows the true share of bytes and a clear record when nothing is missing', async () => {
@@ -532,6 +538,77 @@ describe('the download button and file field in the browser', () => {
     expect(page.seen).toEqual(['0', '0.020', '0.500', '1.000', '1']);
     expect(page.box.getAttribute('data-state')).toBe('done');
     expect(page.status.textContent).toBe('Clear record downloaded (100 B).');
+  });
+
+  it('fills the ZIP button while the bytes come, then draws its check only after the last one', async () => {
+    let more = (_: Uint8Array | undefined) => {};
+    const page = await open(
+      () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              more = (bytes) => (bytes ? controller.enqueue(bytes) : controller.close());
+            },
+          }),
+          { headers: { 'content-length': '100' } },
+        ),
+    );
+    const words = () => page.zip.querySelector('.now')?.textContent;
+    page.press(page.zip);
+    expect(page.zip.getAttribute('data-get')).toBe('busy');
+    expect(words()).toBe('Preparing…');
+    page.press(page.zip); // a second press does not start again
+    more(new Uint8Array(42));
+    await vi.waitFor(() => expect(words()).toBe('42%'));
+    expect(page.status.textContent).toBe('Downloading case bundle…');
+    more(new Uint8Array(58));
+    await vi.waitFor(() => expect(words()).toBe('100%'));
+    // Every byte is here, but the server has not said that this was the last one.
+    expect(page.zip.getAttribute('data-get')).toBe('busy');
+    more(undefined);
+    await vi.waitFor(() => expect(page.zip.getAttribute('data-get')).toBe('done'));
+    expect(words()).toBe('✓Downloaded');
+    expect(page.zip.hasAttribute('aria-busy')).toBe(false);
+    expect(page.seen).toEqual(['0', '0.420', '1.000', '1']);
+  });
+
+  it('gives the summary PDF the same answer, without touching the ZIP', async () => {
+    const page = await open();
+    const pdf = page.document.querySelector('[data-pdf]')!;
+    // A new tab stays the browser's own job.
+    page.press(pdf, { ctrlKey: true });
+    expect(pdf.hasAttribute('data-get')).toBe(false);
+    page.press(pdf);
+    await vi.waitFor(() => expect(pdf.getAttribute('data-get')).toBe('done'));
+    expect(page.status.textContent).toMatch(/^Summary PDF downloaded \([\d.]+ KB\)\.$/);
+    expect(page.status.getAttribute('data-tone')).toBe('ok');
+    expect(page.box.getAttribute('data-state')).toBe('idle');
+    expect(page.zip.hasAttribute('data-get')).toBe(false);
+  });
+
+  it('shows no check when the PDF did not come', async () => {
+    const cut = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(5));
+      },
+      pull: (controller) => controller.error(new Error('cut off')),
+    });
+    for (const [answer, words] of [
+      [() => new Response('', { status: 500 }), 'Download could not finish. Try again.'],
+      [() => new Response(cut), 'Download could not finish. Try again.'],
+      [() => new Response('', { status: 401 }), 'You are signed out. Sign in again, then download the PDF.'],
+    ] as const) {
+      const page = await open(answer);
+      const pdf = page.document.querySelector('[data-pdf]')!;
+      page.press(pdf);
+      expect(pdf.getAttribute('data-get')).toBe('busy');
+      await vi.waitFor(() => expect(pdf.hasAttribute('data-get')).toBe(false));
+      expect(page.status.textContent).toBe(words);
+      expect(page.status.getAttribute('data-tone')).toBe('bad');
+      expect(pdf.textContent).toBe('Summary PDF');
+      expect(URL.createObjectURL).not.toHaveBeenCalled();
+      vi.restoreAllMocks();
+    }
   });
 
   it('asks for a new sign-in when the session ended', async () => {

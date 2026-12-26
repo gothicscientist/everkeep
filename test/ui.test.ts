@@ -656,12 +656,67 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const later = await openClips(context);
     await later.check();
     expect(later.document.querySelector('.m-first')).not.toBeNull();
-    expect(later.document.querySelector('.go')).toBeNull();
+    expect(later.document.querySelector('.go, .just-saved')).toBeNull();
 
     await addClip(context, 's2', 'saved');
     await tab.check();
     expect(tab.document.querySelector('.m-first')).toBeNull();
     expect(hero().textContent).toContain('clips saved');
+  });
+
+  it('lights the first clip too when it was copied between two checks', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    const tab = await openClips(context);
+    await addClip(context, 's1', 'saved'); // never seen waiting
+    await tab.check();
+    expect(tab.document.querySelector('.m-first.go')).not.toBeNull();
+    expect(tab.document.querySelector('[data-clip="s1"]')!.matches('.just-saved')).toBe(true);
+  });
+
+  it('lifts the sky for a later save, and not for a copy that only started', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    await addClip(context, 's1', 'saved');
+    await addClip(context, 's2', 'saved');
+    const tab = await openClips(context);
+    const lifted = () => tab.document.querySelector('.m-save.go') !== null;
+    await addClip(context, 'w1', 'waiting');
+    await tab.check();
+    expect(lifted()).toBe(false);
+    const clip = (await context.stores.clips.get('w1'))!;
+    await context.stores.clips.update({ ...clip, status: 'saved' });
+    await tab.check();
+    expect(lifted()).toBe(true);
+    expect(tab.document.querySelector('.m-first')).toBeNull();
+  });
+
+  it('keeps a save for when the page is on the screen', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    const tab = await openClips(context);
+    const look = (hidden: boolean) => {
+      Object.defineProperty(tab.document, 'hidden', { value: hidden, configurable: true });
+      tab.document.dispatchEvent(new tab.window.Event('visibilitychange'));
+    };
+    look(true);
+    await addClip(context, 's1', 'saved');
+    await tab.check();
+    expect(tab.answers).toEqual([]);
+    look(false);
+    await vi.waitFor(() => expect(tab.document.querySelector('.m-first.go')).not.toBeNull());
+  });
+
+  it('gives each part of a clip line its own dot, so no dot is left at the end of a line', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    await addClip(context, 'w1', 'waiting');
+    const tab = await openClips(context);
+    const parts = [...tab.document.querySelectorAll('[data-clip="w1"] .clip-meta > *')];
+    expect(parts[0]!.textContent).not.toContain('·');
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts.slice(1)) expect(part.firstElementChild!.matches('.dot')).toBe(true);
+    expect(tab.document.querySelector('.clip-meta')!.textContent).not.toContain('··');
   });
 
   it('keeps the clips in place under a new one, but shows it at the top of the page', async () => {

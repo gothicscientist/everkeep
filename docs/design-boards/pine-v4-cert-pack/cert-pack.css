@@ -93,6 +93,10 @@
   width: 100%;
 }
 
+/* In the app the line between two clips runs on under the menu button, which this frame leaves out.
+   It starts 5% from the left edge, so it ends 5% from the right one. */
+.fr .cutout.clips img { clip-path: inset(0 5% 0 0); }
+
 .fr .cutout.incident { padding-bottom: 36px; }
 
 /* The next button starts right below this one, so the capture ends inside the button's shadow. Fade that edge. */
