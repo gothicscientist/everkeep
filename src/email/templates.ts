@@ -489,21 +489,24 @@ export function renderBackOnlineEmail(input: {
 
   // The headline already names a single camera.
   const offline = (c: { times: string; duration: string }) => `Offline ${c.times} (${c.duration})`;
+  // On a narrow phone the line breaks between these parts, never inside "2:20 PM" or "(1 hr 25 min)".
+  const offlineHtml = (c: { times: string; duration: string }) =>
+    escapeHtml(`Offline ${c.times.replace(/\s(?=[AP]M\b)/g, '\u00a0')} (${c.duration.replaceAll(' ', '\u00a0')})`);
   const bodyHtml = several
     ? `<ul style="margin:0;padding:0;list-style:none;">${input.cameras
         .map(
           (c) =>
-            `<li style="padding:8px 0;border-bottom:1px solid #EAE5D5;"><strong>${escapeHtml(c.camera)}</strong><br><span style="color:#55665E;">${escapeHtml(offline(c))}</span></li>`,
+            `<li style="padding:8px 0;border-bottom:1px solid #EAE5D5;"><strong>${escapeHtml(c.camera)}</strong><br><span style="color:#55665E;">${offlineHtml(c)}</span></li>`,
         )
         .join('')}</ul>`
-    : oneLine([saving, ...input.cameras.map(offline)].join(' '));
+    : input.cameras.map((c) => `<p style="margin:0;font-size:17px;">${offlineHtml(c)}</p>`).join('');
 
   const html = wrapHtml({
     title,
     preview: [saving, ...(several ? [] : input.cameras.map(offline))].join(' '),
     bannerTone: 'live',
     headline: title,
-    subline: several ? saving : '',
+    subline: saving,
     bodyHtml,
     cta: { label: 'Open Everkeep', url: input.openUrl },
     footer: {

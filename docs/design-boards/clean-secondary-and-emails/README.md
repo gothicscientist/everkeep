@@ -9,7 +9,7 @@ Before (`main` `ba54bae`) and after, rendered in Chrome from the real app and th
 | Wrong or expired code | 33 | 17 |
 | Confirm sign in | 18 | 10 |
 | Sign in, email unavailable | 55 | 20 |
-| Email alerts | 91 | 25 |
+| Email alerts | 91 | 21 |
 | Turn off an email | 20 | 17 |
 | First clip email | 56 | 37 |
 | Ring signed out email | 67 | 43 |
@@ -23,7 +23,9 @@ Before (`main` `ba54bae`) and after, rendered in Chrome from the real app and th
 | Camera back online email | 43 | 31 |
 | Several cameras back online email | 56 | 44 |
 
-The last five rows came later, with "before" from `main` `184c44c`. The linking email has no button: its code goes into the page that is already open. In the same change, "Offline emails" moved in under "Offline & back online" on the Email alerts screen, with no words changed.
+The last five rows came later, with "before" from `main` `184c44c`. The linking email has no button: its code goes into the page that is already open. In the same change, "Offline emails" moved in under "Offline & back online" on the Email alerts screen.
+
+A last pass fixed line breaks at 320 and 390 px. The choices are now "Daily" and "Weekly", so the menu stays beside its label. Times and lengths such as "(1 hr 25 min)" stay whole. For these, "before" is `main` `9f933a7`: see `06-alerts-emails-320` and `email-12-back-online-long`.
 
 Phone counts, with the tab bar and legal footer included. The monthly email gains one line, `Plan ended <date>`, only when Ring has confirmed that every plan on the account ended.
 

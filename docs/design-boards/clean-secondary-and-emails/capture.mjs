@@ -105,7 +105,7 @@ async function buildWebScenes() {
       cookie: '',
     },
     { name: '05-auth-email-off', ctx: emailOff, path: '/auth/sign-in?expired=1', cookie: '' },
-    { name: '06-alerts-emails', ctx: signedIn.ctx, path: '/settings/emails', cookie: signedIn.cookie },
+    { name: '06-alerts-emails', ctx: signedIn.ctx, path: '/settings/emails', cookie: signedIn.cookie, narrowPng: true },
     {
       name: '07-alerts-unsubscribe',
       ctx: signedIn.ctx,
@@ -210,6 +210,13 @@ function buildEmailScenes() {
       rendered: templates.renderBackOnlineEmail({
         ...base,
         cameras: [back, { camera: 'Garage', times: '1:40 PM to 3:05 PM', duration: '1 hr 25 min' }],
+      }),
+    },
+    {
+      name: 'email-12-back-online-long',
+      rendered: templates.renderBackOnlineEmail({
+        ...base,
+        cameras: [{ camera: 'Backyard Floodlight', times: 'Dec 23, 2026 11:40 PM to Dec 25, 2026 2:20 AM', duration: '26 hr 40 min' }],
       }),
     },
   ];
@@ -354,6 +361,10 @@ try {
     await sleep(250);
     const narrow = await evaluate(measure(320, false));
     for (const fault of narrow.faults) problems.push(`${scene.name}-320: ${fault}`);
+    if (scene.narrowPng) {
+      const { data } = await call('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(outDir, `${scene.name}-320.png`), data, 'base64');
+    }
     server.close();
     log(
       `captured ${scene.name} (mobile: ${metrics[`${scene.name}-mobile`].words}w / ${metrics[`${scene.name}-mobile`].height}px, desktop: ${metrics[`${scene.name}-desktop`].words}w / ${metrics[`${scene.name}-desktop`].height}px)`,
