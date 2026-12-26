@@ -30,7 +30,10 @@ import {
 } from '../ui/plan.js';
 import {
   ALL_ENCRYPTED,
+  WORKS_WITH,
+  cameraOnline,
   motionOffNotice,
+  offlineLine,
   noCameras,
   THESE_ENCRYPTED,
 } from '../ui/ringSettings.js';
@@ -121,6 +124,8 @@ function cameraLine(
   planAnswered: boolean,
   destinationReady: boolean,
 ): { html: string; saving: boolean } {
+  // The chip is about the plan. Whether Ring can reach the camera stands under its name.
+  const offline = answered && camera.online === false;
   let chip: string;
   let saving = false;
   if (camera.encrypted === true) {
@@ -133,8 +138,8 @@ function cameraLine(
     chip = !camera.isCamera
       ? '<span class="chip off">Not a camera</span>'
       : `<span class="chip off">${planMode === 'active' && !planAnswered ? 'Unconfirmed' : 'Not in plan'}</span>`;
-  } else if (answered && camera.online === false) {
-    chip = '<span class="chip warn">Offline</span>';
+  } else if (offline) {
+    chip = '<span class="chip off">In plan</span>';
   } else if (answered && camera.motionOff) {
     chip = '<span class="chip warn">Motion off</span>';
   } else if (camera.encrypted === undefined) {
@@ -158,7 +163,7 @@ function cameraLine(
     planMode === 'active' && planAnswered && isWorthAdding(camera) && camera.missed > 0
       ? `<div class="sub">${clipsNotSaved(camera.missed)} in 7 days</div>`
       : '';
-  const html = `<li><div class="grow"><strong>${escapeHtml(camera.name)}</strong>${missed}</div><div class="cam-row-actions">${chip}${check}</div></li>`;
+  const html = `<li><div class="grow${offline ? ' cam-off' : ''}"><strong>${escapeHtml(camera.name)}</strong>${answered && !signedOut ? cameraOnline(camera.online) : ''}${missed}</div><div class="cam-row-actions">${chip}${check}</div></li>`;
   return { html, saving };
 }
 
@@ -344,7 +349,12 @@ ${timeZoneHidden(savedZone)}
     const html = [
       `<div class="spread"><h2>Cameras</h2>${headerMeta ? `<span class="muted">${escapeHtml(headerMeta)}</span>` : ''}</div>`,
       old ? `<p class="sub">Last checked ${old.date}, ${old.time}.</p>` : '',
+      // Setup is when it matters which cameras can be saved, and later when one cannot.
+      !destinationReady || cameras.some((camera) => camera.encrypted || !camera.isCamera)
+        ? `<p class="sub">${WORKS_WITH}</p>`
+        : '',
       `<ul class="rows bare">${rows.map((row) => row.html).join('')}</ul>`,
+      offlineLine(answered && !signedOut && cameras.some(({ online }) => online === false)),
       answered && planMode === 'active'
         ? motionOffNotice(
             cameras
@@ -426,7 +436,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
     let ready = connections.length > 0;
     let noCamera = false;
     let signedOut = false;
-    // The page says that something is wrong. The tour must not say "Saved" over that.
+    // The page says that something is wrong, so nothing on it may say that all is well.
     let trouble = connections.length === 0;
     const answers: PlanAnswer[] = [];
     // Two Ring accounts can both need Google Drive. Only the first is the next thing to do.
@@ -557,17 +567,19 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
     // With "no-referrer" browsers send "Origin: null" on form posts.
     res.set('Referrer-Policy', 'same-origin');
     const left = signedOut || noCamera || planOpen ? 0 : Number(toStart) + Number(toConnect);
-    // What is already done, while there is more to do.
-    const done =
-      left > 0 && connections.length === 1
-        ? `<div class="row"><span class="chip">✓ Ring linked</span>${
-            paidUntil !== undefined && paidUntil > now()
-              ? `<span class="chip">✓ Paid through ${dateAndTime(paidUntil, timeZone).date}</span>`
-              : ''
-          }</div>`
-        : '';
     // Someone who just paid sees that it worked, and where the clips will be.
     const goToClips = ready && !signedOut;
+    // Which Ring account this is, and what is already done.
+    const paidChip =
+      left > 0 && connections.length === 1 && paidUntil !== undefined && paidUntil > now()
+        ? `<span class="chip">✓ Paid through ${dateAndTime(paidUntil, timeZone).date}</span>`
+        : '';
+    const done =
+      connections.length > 0 && !signedOut
+        ? `<div class="row linked"><span class="chip">✓ Ring linked</span><span class="muted">${escapeHtml(user.email)}</span>${paidChip}${
+            goToClips && !trouble ? '<span class="chip">✓ All set</span>' : ''
+          }</div>`
+        : '';
     // One silent answer leaves the whole check open. Different answers are never told as one.
     const answer = answers.includes('no_answer')
       ? 'no_answer'
@@ -586,7 +598,7 @@ ${showChecked && answer === 'no_answer' ? checkButton('/ring/linked', true, 'sof
 ${showChecked && goToClips ? clipsButton : ''}
 ${done}
 ${panels.join('')}
-${user.tourSeen || trouble ? '' : tour({ auto: true, pc: deps.companionSection !== undefined, end: left > 0 ? 'Finish setup' : 'Done' })}`,
+${user.tourSeen || connections.length === 0 ? '' : tour({ auto: true, pc: deps.companionSection !== undefined, end: left > 0 ? 'Finish setup' : 'Done' })}`,
       { nav: 'settings' },
     );
   });

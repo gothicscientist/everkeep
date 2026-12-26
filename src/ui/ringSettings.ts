@@ -6,6 +6,17 @@ import { START_IN_RING } from './plan.js';
 
 export const OFFLINE_MEANS = 'Offline cameras cannot send new clips.';
 
+/** What Ring says about the camera itself, under its name. Nothing when Ring did not say. */
+export const cameraOnline = (online: boolean | undefined) =>
+  online === undefined
+    ? ''
+    : `<div class="cam-online${online ? '' : ' off'}"><span>${online ? 'Online' : 'Offline'}</span></div>`;
+
+export const offlineLine = (anyOffline: boolean) =>
+  anyOffline ? `<p class="sub">${OFFLINE_MEANS}</p>` : '';
+
+export const WORKS_WITH = 'Works with unencrypted Ring cameras and doorbells.';
+
 export const ALL_ENCRYPTED = 'Video encryption is on for all cameras.';
 
 export const THESE_ENCRYPTED = 'Video encryption is on for these cameras.';
@@ -17,10 +28,11 @@ export function noCameras(page?: string): string {
 }
 
 export const MISSING_CLIPS =
-  'Check Motion Settings and Smart Alerts in the Ring app.';
+  'Check Motion Settings, Motion Zones and Smart Alerts in the Ring app.';
 
+/** What is wrong, what it costs, and where to change it. Only Ring can change it. */
 export function motionOffNotice(names: string[]): string {
   if (names.length === 0) return '';
   const list = new Intl.ListFormat('en-US').format(names);
-  return `<aside class="slim-bar warn"><span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>Motion off: ${escapeHtml(list)}</span></span></aside>`;
+  return `<aside class="slim-bar warn"><span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span class="offer-text"><span>Motion off: ${escapeHtml(list)}</span><span class="offer-why">No motion clips. Ring app → Device Settings → Motion Settings and Motion Zones.</span></span></span></aside>`;
 }

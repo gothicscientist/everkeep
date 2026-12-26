@@ -131,7 +131,7 @@ ffmpeg -y -i everkeep-48s-master.mov -vf "scale=1920:1080:flags=lanczos,fps=30" 
 > We are submitting our 48-second launch video and 30-second Ring Appstore listing video for **Everkeep** (a Ring Appstore Challenge Phase 2 Finalist app) for PR review, ahead of our planned **March 1, 2027** launch.
 >
 > - **48s Launch / PR Cut:** `[link to everkeep-pr-48s.mp4]` (captions attached: `everkeep-video-drive-only.srt`)
-> - **30s Appstore Listing Cut:** `[link to everkeep-listing-30s.mp4]` (720p, < 5 MB, captions attached)
+> - **30s Ring Appstore Listing Cut:** `[link to everkeep-listing-30s.mp4]` (720p, < 5 MB, captions attached)
 > - **Compliance checks verified:** Official unmodified Ring Appstore badge appears in opening and closing frames only with required clear margins; all compatibility copy uses `"Available in the Ring Appstore"`; real unmodified Ring doorbell filmed cleanly with no third-party devices or personal data visible.
 >
 > Please let us know if any edits are needed.

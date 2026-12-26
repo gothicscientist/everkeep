@@ -31,12 +31,15 @@ import {
   planLater,
   planSteps,
   planUnknown,
+  PLAN_NAME,
   PRICE,
   PRICE_LINE,
 } from '../ui/plan.js';
 import {
   ALL_ENCRYPTED,
   MISSING_CLIPS,
+  cameraOnline,
+  offlineLine,
   noCameras,
   THESE_ENCRYPTED,
 } from '../ui/ringSettings.js';
@@ -141,7 +144,7 @@ function firstNeed(accounts: AccountState[]): AccountState[] {
   return order.map(having).find((group) => group.length > 0) ?? [];
 }
 
-/** One camera in Settings: name + crisp 1-2 word status chip. */
+/** One camera in Settings: its name, whether Ring can reach it, and a 1-2 word plan chip. */
 function cameraState(
   camera: CameraRecord & { online?: boolean },
   paid: boolean,
@@ -150,20 +153,21 @@ function cameraState(
   planKnown: boolean,
   destinationReady: boolean,
 ): string {
+  const online = current && !signedOut ? camera.online : undefined;
   const [cls, label] = camera.encrypted
     ? ['warn', 'Encrypted']
     : signedOut
       ? ['off', 'Signed out']
       : !paid
         ? [planKnown ? 'off' : 'warn', planKnown ? 'Not in plan' : 'Unconfirmed']
-        : current && camera.online === false
-          ? ['warn', 'Offline']
+        : online === false
+          ? ['off', 'In plan']
           : current && camera.motionOff
             ? ['warn', 'Motion off']
             : camera.encrypted === undefined
               ? ['off', 'Unverified']
               : ['', destinationReady ? 'Saving' : 'In plan'];
-  return `<div class="grow"><strong>${escapeHtml(camera.name)}</strong></div><span class="chip${cls ? ` ${cls}` : ''}">${label}</span>`;
+  return `<li><div class="grow${online === false ? ' cam-off' : ''}"><strong>${escapeHtml(camera.name)}</strong>${cameraOnline(online)}</div><span class="chip${cls ? ` ${cls}` : ''}">${label}</span></li>`;
 }
 
 export function uiRouter(deps: UiRouterDeps): Router {
@@ -299,12 +303,15 @@ export function uiRouter(deps: UiRouterDeps): Router {
     const whose = several
       ? `<p class="sub">${group.map(({ label }) => escapeHtml(label)).join(' & ')}</p>`
       : '';
-    const cancel = `<p class="sub">${CANCEL_STEPS} <span class="whole">Saved clips stay in Drive.</span></p>`;
+    const stay = '<span class="whole">Saved clips stay in Drive.</span>';
+    const cancelSteps = `${CANCEL_STEPS} <span class="whole">In the Ring app: My Apps → Everkeep.</span>`;
+    const cancel = `<p class="sub">${cancelSteps} ${stay}</p>`;
     const reviewCameras = (look: string) =>
       `<div class="act"><a class="btn ${look}" href="/ring/linked"><span>Review cameras</span></a></div>`;
     const steps = {
       signed_out: cancel,
-      active: `${!several && group[0]?.encrypted ? `${reviewCameras('gold')}\n  ` : ''}${cancel}`,
+      active: `${!several && group[0]?.encrypted ? `${reviewCameras('gold')}\n  ` : ''}<p class="sub">${cancelSteps}</p>
+  <p class="sub">If you cancel, new clips save through the paid date. ${stay}</p>`,
       unknown: `${whose}${planUnknown({
         page: '/settings',
         ended,
@@ -347,6 +354,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
       else if (active.length < asked.length) notice = checkedNotice('mixed');
       else notice = checkedNotice('active', false, active.length);
     }
+    const planNamed = accounts.some(({ plan }) => plan === 'active' || plan === 'ended');
     const showPrice = need !== 'unknown' && need !== 'blocked';
 
     const driveRowOf = (
@@ -380,7 +388,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
       `<ul class="rows">${list
         .map(
           (c) =>
-            `<li>${cameraState(c, paid(c), signedOutOf(c), current(c), deps.coverage.isPlanCurrent(c.accountId), readyByAccount.get(c.accountId) ?? false)}</li>`,
+            cameraState(c, paid(c), signedOutOf(c), current(c), deps.coverage.isPlanCurrent(c.accountId), readyByAccount.get(c.accountId) ?? false),
         )
         .join('')}</ul>`;
     const cameraListHtml =
@@ -394,7 +402,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
                   )
                   .join('')
               : cameraRows(cameras)
-          }`
+          }${offlineLine(cameras.some((c) => current(c) && !signedOutOf(c) && c.online === false))}`
         : signedOut
           ? '<p class="sub">Link Ring to view cameras.</p>'
           : !answered
@@ -405,7 +413,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
 
     const body = `${signedOut ? RING_SIGNED_OUT : ''}${tzSaved}
 <section class="panel">
-  <h2>Plan</h2>
+  <div class="spread"><h2>Plan</h2>${planNamed ? `<span class="muted">${PLAN_NAME}</span>` : ''}</div>
   ${notice}
   ${planCopy}
   ${paidCount ? `<p class="sub">${paidCount} ${paidCount === 1 ? 'camera' : 'cameras'}${showPrice ? ` · ${PRICE} · Billed by Ring` : ''}</p>` : showPrice ? PRICE_LINE : ''}

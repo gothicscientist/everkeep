@@ -4,9 +4,10 @@ import { auroraBannerSvg } from './pine.js';
 const STEPS = [
   {
     picture:
-      '<span class="thumb"><svg class="ico" viewBox="0 0 24 24"><path d="M9 7l8 5-8 5z"/></svg><span class="tick">✓</span></span><div><strong>New clip</strong><div class="clip-state saved">Saved</div></div>',
-    title: 'New clips save themselves.',
-    words: (pc: boolean) => `From Ring cameras to your Google Drive${pc ? ' or PC' : ''}.`,
+      '<span class="thumb"><svg class="ico" viewBox="0 0 24 24"><path d="M9 7l8 5-8 5z"/></svg></span><div><strong>New clip</strong><div class="sub">Google Drive</div></div>',
+    // Also read before a plan or Google Drive is there, so it promises nothing for today.
+    title: 'Clips that save themselves.',
+    words: (pc: boolean) => `After setup, from Ring cameras to your Google Drive${pc ? ' or PC' : ''}. Keep motion on in the Ring app.`,
   },
   {
     picture:

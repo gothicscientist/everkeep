@@ -1058,7 +1058,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(page).toContain('<summary>Need a plan?</summary>');
     expect(page).not.toContain('No active plan found yet');
     expect(page).toContain('Manage or cancel anytime in Ring My Apps.');
-    expect(await read(context, '/settings')).toContain('Find Everkeep in Appstore');
+    expect(await read(context, '/settings')).toContain('Find Everkeep in the Ring Appstore');
     expect(page).not.toContain('Ended ');
   });
 
@@ -1460,7 +1460,7 @@ describe('from first opening the app to a paid camera', () => {
     expect(start).toContain('<h1>Two steps left</h1>');
     expect(start).toContain('✓ Ring linked');
     expect(start).toContain(PRICE);
-    for (const step of ['Open the Ring app', 'Find Everkeep in Appstore', 'Choose your cameras']) {
+    for (const step of ['Open the Ring app', 'Find Everkeep in the Ring Appstore', 'Choose your cameras']) {
       expect(start).toContain(`<li>${step}</li>`);
     }
     expect(start).toContain('Automatic MP4 backup to your Google Drive.');
@@ -1635,7 +1635,7 @@ describe('from first opening the app to a paid camera', () => {
     context.fake.setSubscriptions(second.accountId, []);
     await context.maintain();
     const both = await read(context, '/ring/linked');
-    expect(both.match(/Find Everkeep in Appstore/g)).toHaveLength(1);
+    expect(both.match(/Find Everkeep in the Ring Appstore/g)).toHaveLength(1);
     expect(both).toContain('<h2>Start your plans</h2>');
     expect(both).toContain('<li>Ring account with Front Door</li><li>Ring account with Barn and Gate &#60;1&#62;</li>');
     expect(both.match(/btn gold/g)).toHaveLength(1);

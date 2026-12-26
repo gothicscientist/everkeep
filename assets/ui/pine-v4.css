@@ -248,6 +248,7 @@ a.btn.bad { color: #a3330f; }
 .slim-bar-text { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
 /* Two short lines on a phone, one on a desktop */
 .offer-text { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.slim-bar.warn .offer-text { padding-block: 4px; }
 .offer-why { font-size: 13px; font-weight: 500; }
 [data-coverage-nudge] .icon-btn { margin-right: -10px; }
 .slim-bar-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); flex: none; }
@@ -777,6 +778,11 @@ a.clip-main:hover .clip-title { color: #137347; }
 }
 
 /* Camera rows (scannable name + chip) */
+.cam-online { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13px; line-height: 1.4; }
+.cam-online::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+.cam-online.off::before { background: #a39c8c; }
+.cam-off strong { color: var(--ink-2); font-weight: 500; }
+.linked > .muted { min-width: 0; overflow-wrap: anywhere; }
 .cam-row-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .cam-recheck {
   display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; border: 0;
@@ -801,7 +807,7 @@ a.clip-main:hover .clip-title { color: #137347; }
 .tour-steps > section { grid-area: 1 / 1; display: grid; gap: 6px; align-content: start; padding: 22px 24px 0; }
 .tour [hidden] { visibility: hidden; }
 .tour-steps h2 { font-size: 23px; outline: none; }
-.tour-steps p { color: var(--ink-2); font-size: 15px; }
+.tour-steps p { color: var(--ink-2); font-size: 15px; text-wrap: pretty; }
 .tour-picture {
   position: absolute; top: 85px; left: 24px; max-width: calc(100% - 48px); transform: translateY(-50%); z-index: 1;
   display: flex; align-items: center; gap: 16px; padding: 12px 20px 12px 14px;
