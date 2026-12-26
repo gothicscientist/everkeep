@@ -6,6 +6,17 @@ One small server (EC2 `t4g.small`, us-east-2) with a fixed IP address. Caddy get
 
 ## First setup
 
+You need a domain, and the AWS CLI signed in as the profile `everkeep`. Copy [`staging.env.example`](staging.env.example) to `~/.everkeep/staging.env` and fill in the first three lines. Then:
+
+| Command | What it does |
+|---|---|
+| `npm run staging` | Says what is missing, and where to get it. Only reads, so it is free. It names settings, but never shows them. |
+| `npm run staging:deploy` | Checks the same, then makes the server, its keys and its settings, releases `main` and tests it. **Starts costs on AWS.** |
+
+The deploy stops when it needs you: once for the deploy key at GitHub, and for the DNS records if the domain is not in Route 53. It prints what to enter. Run it again afterwards, and it goes on from there. To add Ring, Google or company settings later, fill them in and run it again. Steps 2 and 8 below stay yours.
+
+### The same by hand
+
 | # | Open | Do this | Send back |
 |---|---|---|---|
 | 1 | [New stack](https://us-east-2.console.aws.amazon.com/cloudformation/home?region=us-east-2#/stacks/create) | **Upload a template file**: [`cloudformation.yaml`](cloudformation.yaml). Name `everkeep`. Fill in `Host`, `EmailDomain`, `AlarmEmail`, and `HostedZoneId` if the domain is in [Route 53](https://console.aws.amazon.com/route53/v2/hostedzones). Leave `Image`. Under **Stack policy**, upload [`stack-policy.json`](stack-policy.json). Tick the IAM box, then **Submit**. | The **Outputs** tab. It holds no secrets. |
