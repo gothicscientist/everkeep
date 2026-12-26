@@ -1,28 +1,54 @@
 # Running Everkeep on AWS
 
-One small server (EC2 `t4g.small`, us-east-2) with a fixed IP address. Caddy gets the HTTPS certificate, the app keeps its data in one SQLite file, and an encrypted copy goes to a private bucket every 6 hours. The server signs in to AWS with its own role, so no AWS keys are stored. Lightsail is cheaper to start, but we could not confirm that its servers can have such a role.
+One small server (EC2 `t4g.small`, us-east-2), at launch with a fixed IP address. Caddy gets the HTTPS certificate, the app keeps its data in one SQLite file, and an encrypted copy goes to a private bucket every 6 hours. The server signs in to AWS with its own role, so no AWS keys are stored. Lightsail is cheaper to start, but we could not confirm that its servers can have such a role.
 
-`<host>` is `geteverkeep.app`, and so is `EmailDomain`. Its DNS is at [Cloudflare](https://dash.cloudflare.com/?to=/:account/:zone/dns/records). Never put a key or password in chat or GitHub.
+There are two kinds, from the same template. **Staging** is off until it is needed, and turns itself off. **Launch** is always on. Only one of them can exist at a time.
 
-## First setup
+`<host>` is `geteverkeep.app` at launch and `staging.geteverkeep.app` on staging, and so is `EmailDomain`. Its DNS is at [Cloudflare](https://dash.cloudflare.com/?to=/:account/:zone/dns/records). Never put a key or password in chat or GitHub.
 
-You need the AWS CLI signed in as the profile `everkeep`. Copy [`staging.env.example`](staging.env.example) to `~/.everkeep/staging.env` and fill in `ALARM_EMAIL`. Then:
+## Staging
 
-| Command | What it does |
+You need the AWS CLI signed in as the profile `everkeep`. Copy [`staging.env.example`](staging.env.example) to `~/.everkeep/staging.env` and fill in `ALARM_EMAIL`. Settings that are already in `/everkeep/settings` are kept.
+
+| `npm run staging …` | What it does |
 |---|---|
-| `npm run staging` | Says what is missing, and where to get it. Only reads, so it is free. It names settings, but never shows them. |
-| `npm run staging:deploy` | Checks the same, then makes the server, its keys and its settings, releases `main` and tests it. **Starts costs on AWS.** |
+| (nothing) | Says what is missing, and where to get it. Only reads. It names settings, but never shows them. |
+| `run` | Turns the server on (makes it the first time), releases `main`, tests it, and **always turns it off again**, also after a failure or Ctrl+C. |
+| `up`, `deploy`, `test`, `down` | The same steps one by one, to look around in between. `deploy` turns it on too. |
+| `status` | Whether it is on, since when, and how many hours the month still has. |
 
-The deploy stops when it needs you: once for the deploy key at GitHub, and for the DNS records if the domain is not in Route 53. It prints what to enter. Run it again afterwards, and it goes on from there. To add Ring, Google or company settings later, fill them in and run it again. Steps 2 and 8 below stay yours.
+The first `run` stops once for four `NS` records in Cloudflare, and prints them. Add them, and run it again. Confirm the AWS alarm email too.
 
-### The same by hand
+**What turns it off.** The disk and the data stay. Each way also removes the DNS record, because AWS may give the address to somebody else.
+
+| Safeguard | When | Where it runs |
+|---|---|---|
+| The command | At the end of `run`, and with `down` | Your computer |
+| Idle | 20 minutes without use. Health checks and strangers do not count | The server |
+| Longest run | 2 hours | The server |
+| Guard | 2 hours 10 minutes, checked every 5 minutes | AWS Lambda, also when the server hangs |
+| Budget | 85% of the monthly budget. AWS sees costs only some hours later | AWS Budgets |
+
+**What it costs**, in USD before credits:
+
+| Part | Cost |
+|---|---|
+| Fixed, on or off | **2.30 a month**: key 1.00, DNS zone 0.50, disk of 10 GB 0.80 |
+| While it is on | **0.0218 an hour**: server 0.0168, public address 0.005 |
+| Fits under the limit of 3.40 | about **50 hours a month** |
+
+`up`, `deploy` and `run` refuse to turn it on when the month, plus one longest run, would pass 3.40 or 85% of the budget, or when the costs cannot be read.
+
+**To remove it**, for example before launch: `npm run staging down`, delete the four `NS` records in Cloudflare, then delete the stack `everkeep`. The key, the bucket and the server with its disk are kept on purpose. Delete the server and its disk by hand, and the key only when no backup is needed any more.
+
+## Launch, by hand
 
 | # | Open | Do this | Send back |
 |---|---|---|---|
-| 1 | [New stack](https://us-east-2.console.aws.amazon.com/cloudformation/home?region=us-east-2#/stacks/create) | **Upload a template file**: [`cloudformation.yaml`](cloudformation.yaml). Name `everkeep`. Fill in `Host`, `EmailDomain`, `AlarmEmail`, and leave `HostedZoneId` empty: it is only for a domain in Route 53. Leave `Image`. Under **Stack policy**, upload [`stack-policy.json`](stack-policy.json). Tick the IAM box, then **Submit**. | The **Outputs** tab. It holds no secrets. |
+| 1 | [New stack](https://us-east-2.console.aws.amazon.com/cloudformation/home?region=us-east-2#/stacks/create) | **Upload a template file**: [`cloudformation.yaml`](cloudformation.yaml). Name `everkeep`. Leave `Mode` on `launch` and `BudgetName` empty. Fill in `Host`, `EmailDomain`, `AlarmEmail`, and leave `HostedZoneId` empty: it is only for a domain in Route 53. Leave `Image`. Under **Stack policy**, upload [`stack-policy.json`](stack-policy.json). Tick the IAM box, then **Submit**. | The **Outputs** tab. It holds no secrets. |
 | 2 | Your email | Confirm the AWS alarm subscription. "Down" and "NoBackup" stay on until step 7 is done. | "Confirmed". |
 | 3 | [Cloudflare DNS](https://dash.cloudflare.com/?to=/:account/:zone/dns/records) | Set each record to **DNS only**. Add an `A` record: `<host>` to `IpAddress`. Add the three `CNAME` records from `EmailDns1` to `EmailDns3`, and a `TXT` record: `_dmarc.<EmailDomain>` to `v=DMARC1; p=none`. | "Added". |
-| 4 | The `Terminal` link in Outputs | Run `sudo cat /root/.ssh/id_ed25519.pub`. Paste the line in [New deploy key](https://github.com/gothicscientist/everkeep/settings/keys/new), title `everkeep-server`, **Allow write access off**. | "Added". |
+| 4 | The `Terminal` link in Outputs | Only while the repository is private: run `sudo cat /root/.ssh/id_ed25519.pub`. Paste the line in [New deploy key](https://github.com/gothicscientist/everkeep/settings/keys/new), title `everkeep-server`, **Allow write access off**. | "Added". |
 | 5 | [CloudShell](https://us-east-2.console.aws.amazon.com/cloudshell/home?region=us-east-2) | Run the `WrappedKeyCommand` from Outputs **once**, then `openssl rand -base64 48`. Save both in your password manager as `TOKEN_ENCRYPTION_KEY_WRAPPED` and `SESSION_SECRET`. | "Saved". |
 | 6 | [New parameter](https://us-east-2.console.aws.amazon.com/systems-manager/parameters/create?region=us-east-2) | Name `/everkeep/settings`, type **SecureString**, value as below. | "Created". |
 | 7 | The `Terminal` link | Run `sudo everkeep-release`. The first run takes a few minutes. | The last line it prints. |
@@ -130,6 +156,7 @@ sudo chown -R 1000:1000 /srv/everkeep/backups
 
 | Alarm | Look at |
 |---|---|
+| **GuardFailed** (staging) | Run `npm run staging status`, and `down` if it is on. Then the log group [`everkeep-guard`](https://us-east-2.console.aws.amazon.com/cloudwatch/home?region=us-east-2#logsV2:log-groups/log-group/everkeep-guard). |
 | **Down** | `https://<host>/readyz`. No answer: `sudo docker compose ps`, then the logs. `database`: the disk (`df -h`). `not_configured`: the Ring keys are missing. If the page opens for you, read what the check saw in [`everkeep-uptime`](https://us-east-2.console.aws.amazon.com/cloudwatch/home?region=us-east-2#logsV2:log-groups/log-group/everkeep-uptime). It runs every minute in the same AWS Region, so it stays silent if the whole Region is down. |
 | **NoBackup** | The logs for `database backup failed`: its `reason` names the step. `deletion record not stored` usually has the same cause, and is tried again every 15 seconds. |
 | **RingRefreshFailed** | The logs for `ring refresh rejected` or `ring refresh failed`. A single rejected account means the customer has to link Ring again; many accounts at once points to Ring credentials or a Ring outage (`node dist/ops/smokeRing.js`). |

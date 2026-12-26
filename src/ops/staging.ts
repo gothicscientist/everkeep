@@ -377,7 +377,7 @@ async function checkCosts(deps: StagingDeps, server?: Server): Promise<void> {
   try {
     costs = await readCosts(deps, server);
   } catch (error) {
-    throw new Error(`The server stays off, because the costs could not be read: ${reasonOf(error)}`);
+    throw new Error(`The server stays off, because the costs could not be read: ${reasonOf(error)}`, { cause: error });
   }
   if (costs.hoursLeft * 60 < LONGEST_MINUTES) {
     throw new Error(`The server stays off, because of the costs. ${describeCosts(costs)}.`);
@@ -433,7 +433,7 @@ export async function preflight(deps: StagingDeps): Promise<Preflight> {
   };
   const hostOk = usable('HOST', place.host, DOMAIN, 'The server\'s address without https://, such as app.example.com');
   const emailOk = usable('EMAIL_DOMAIN', place.emailDomain, DOMAIN, 'The domain emails come from, such as example.com');
-  usable('ALARM_EMAIL', place.alarmEmail, /^[^@\s]+@[^@\s]+$/, 'Gets a message when the server is down');
+  usable('ALARM_EMAIL', place.alarmEmail, /^[^@\s]+@[^@\s]+$/, 'Gets a message when a part fails');
 
   if (hostOk && emailOk) {
     if (!within(place.emailDomain, place.host)) {
@@ -794,7 +794,7 @@ async function turnOff(deps: StagingDeps): Promise<void> {
 
 /** Changes AWS resources and starts costs. Safe to run again: it goes on where it stopped. */
 async function release(deps: StagingDeps, plan: Preflight): Promise<void> {
-  const { aws, say } = deps;
+  const { say } = deps;
   const { host } = plan.place;
   const stack = await makeStack(deps, plan);
   const { id, address } = await turnOn(deps, stack);
