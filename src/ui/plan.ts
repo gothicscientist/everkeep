@@ -19,12 +19,17 @@ export const NEW_HERE = `<p class="sub">New here? ${START_IN_RING}</p>`;
 
 export const WHAT_YOU_GET = 'Automatic MP4 backup to your Google Drive.';
 
+/** What cameras outside the plan recorded and Everkeep did not save. */
+export const clipsNotSaved = (count: number) =>
+  `${count.toLocaleString('en-US')} ${count === 1 ? 'clip' : 'clips'} not saved`;
+
 const START_STEPS = [
   'Open the Ring app',
   'Find Everkeep in Appstore',
   'Choose your cameras',
 ];
 const RESTART_STEPS = ['Open Ring My Apps', 'Restart Everkeep'];
+const ADD_STEPS = ['Open the Ring app', 'Go to My Apps, then Everkeep', 'Add the cameras you want'];
 
 export type PlanAnswer = 'active' | 'none' | 'no_answer';
 
@@ -33,8 +38,16 @@ export function planSteps(ended: boolean, page: string, asked: boolean, look = '
 ${checkButton(page, asked, look)}`;
 }
 
-function stepList(ended: boolean): string {
-  const steps = [...(ended ? RESTART_STEPS : START_STEPS), 'Come back and check'];
+/** Where every offer of another camera leads. Ring describes no link to My Apps, so this says the way. */
+export const addCameras = (accountId: string) =>
+  `<div class="add-cameras"><h3 id="${addCamerasAnchor(accountId)}">Add cameras in Ring My Apps</h3>
+${numbered(ADD_STEPS)}
+<p class="sub">${PRICE} · Billed by Ring</p></div>`;
+
+const stepList = (ended: boolean) =>
+  numbered([...(ended ? RESTART_STEPS : START_STEPS), 'Come back and check']);
+
+function numbered(steps: string[]): string {
   return `<ol class="ring-steps" role="list">${steps.map((step) => `<li>${step}</li>`).join('')}</ol>`;
 }
 

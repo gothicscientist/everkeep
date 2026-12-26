@@ -246,7 +246,10 @@ a.btn.bad { color: #a3330f; }
 .slim-bar.info { background: #edf7f0; border-color: #c5e2cf; color: var(--pine-900); }
 .slim-bar[hidden] { display: none; }
 .slim-bar-text { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
-[data-coverage-nudge] .slim-bar-text > :last-child { text-wrap: balance; overflow-wrap: anywhere; }
+/* Two short lines on a phone, one on a desktop */
+.offer-text { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.offer-why { font-size: 13px; font-weight: 500; }
+[data-coverage-nudge] .icon-btn { margin-right: -10px; }
 .slim-bar-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); flex: none; }
 .slim-bar.warn .slim-bar-dot { background: var(--ember); }
 .slim-bar-actions { display: flex; align-items: center; gap: 4px; flex: none; }
@@ -317,6 +320,8 @@ a.btn.bad { color: #a3330f; }
   content: counter(step); display: grid; place-items: center; width: 26px; height: 26px;
   border-radius: 50%; background: #e8f4ec; color: var(--pine-900); font-weight: 700; font-size: 13px;
 }
+
+.add-cameras { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
 
 /* The price, where the customer is about to pay it */
 .price { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; font: 800 22px/1.2 var(--display); letter-spacing: -.02em; }
