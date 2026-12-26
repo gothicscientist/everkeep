@@ -7,7 +7,7 @@ import { createMemoryBudget } from '../src/backup/memoryBudget.js';
 import { createBackup } from '../src/backup/worker.js';
 import type { Billing } from '../src/billing/ring.js';
 import { createTokenCipher } from '../src/crypto.js';
-import { createDriveApi, type DriveApi } from '../src/drive/api.js';
+import { createDriveApi, DriveError, type DriveApi } from '../src/drive/api.js';
 import { createDriveDestination } from '../src/drive/destination.js';
 import type { GoogleOAuth } from '../src/drive/oauth.js';
 import { silentLogger } from '../src/log.js';
@@ -59,6 +59,9 @@ async function saving(
   const now = new Map<string, number>();
   const most = { clips: 0, perAccount: 0 };
   const clock = { now: NOW, notReady: '' };
+  /** Clips of this many seconds or more no longer fit in the Drive. */
+  const space = { seconds: Infinity };
+  const downloads: string[] = [];
 
   const client = {
     listDevices: () => Promise.resolve([{ id: 'porch', name: 'Porch' }, { id: 'garage', name: 'Garage' }]),
@@ -74,10 +77,13 @@ async function saving(
         prerollOffset: 0,
       }));
     },
-    downloadClip: (_auth: unknown, deviceId: string) =>
-      deviceId === clock.notReady
-        ? Promise.reject(new RingApiError('media download', 425))
-        : Promise.resolve({ data: fakeMp4('clip'), partial: false }),
+    downloadClip: (_auth: unknown, deviceId: string) => {
+      if (deviceId === clock.notReady) {
+        return Promise.reject(new RingApiError('media download', 425));
+      }
+      downloads.push(deviceId);
+      return Promise.resolve({ data: fakeMp4('clip'), partial: false });
+    },
   } as unknown as RingClient;
 
   const backup = createBackup({
@@ -96,6 +102,7 @@ async function saving(
       remove: () => Promise.resolve(),
       async save(accountId: string, file: ClipFile) {
         const id = file.key.split('|')[0]!.replace('event-', '');
+        if (lengthOf(id) >= space.seconds) throw new DriveError(403, 'storageQuotaExceeded');
         started.push(id);
         now.set(accountId, (now.get(accountId) ?? 0) + 1);
         most.clips = Math.max(most.clips, [...now.values()].reduce((a, b) => a + b, 0));
@@ -130,6 +137,8 @@ async function saving(
     saved,
     most,
     clock,
+    space,
+    downloads,
     hold(id: string) {
       const held_ = gate();
       held.set(id, held_);
@@ -264,6 +273,82 @@ describe('saving for many customers', () => {
     await context.backup.runDue();
     expect(context.saved).toEqual(['clip']);
     list.mockRestore();
+  });
+});
+
+describe('a full Google Drive', () => {
+  const HOUR = 60 * MINUTE;
+  /** Looks every minute, like the server does. */
+  async function pass(context: Awaited<ReturnType<typeof saving>>, time: number) {
+    for (const end = context.clock.now + time; context.clock.now < end; ) {
+      context.clock.now += MINUTE;
+      await context.backup.runDue();
+    }
+  }
+
+  it('is tried with one waiting clip an hour, not with all of them', async () => {
+    const context = await saving(['alice', 'bob']);
+    context.space.seconds = 0;
+    for (let i = 0; i < 40; i++) {
+      await context.add('alice', `clip-${i}`, { nextAttemptAt: NOW + i * MINUTE });
+    }
+    await pass(context, HOUR - MINUTE);
+    expect(context.downloads).toHaveLength(40); // each clip is tried when it is new
+    await pass(context, 5 * HOUR);
+    expect(context.downloads.length).toBeLessThanOrEqual(40 + 5);
+    expect(await context.stores.clips.get('clip-7')).toMatchObject({
+      status: 'waiting',
+      reason: 'storage_full',
+    });
+
+    // Space again: everything is saved within the hour.
+    context.space.seconds = Infinity;
+    await pass(context, HOUR + MINUTE);
+    expect(context.saved).toHaveLength(40);
+  });
+
+  it('still takes a new clip at once, and the clips that fit', async () => {
+    const seconds = (id: string) => (id.startsWith('long') ? 600 : 20);
+    const context = await saving(['alice'], { seconds });
+    context.space.seconds = 0;
+    await context.add('alice', 'long', { eventTime: NOW - 5 * HOUR });
+    for (const id of ['short-1', 'short-2']) await context.add('alice', id);
+    await pass(context, 90 * MINUTE);
+    expect(context.saved).toEqual([]);
+
+    // Room for the short ones only. The long one is the oldest, so it is tried first.
+    context.space.seconds = 600;
+    await context.add('alice', 'new', { nextAttemptAt: context.clock.now });
+    await pass(context, MINUTE);
+    expect(context.saved).toEqual(['new']);
+    await pass(context, HOUR + MINUTE);
+    expect([...context.saved].sort()).toEqual(['new', 'short-1', 'short-2']);
+    expect(await context.status('long')).toBe('waiting');
+  });
+
+  it('is not tried less often because new clips keep being refused', async () => {
+    const context = await saving(['alice']);
+    context.space.seconds = 0;
+    await context.add('alice', 'old');
+    for (let i = 0; i < 18; i++) {
+      await context.add('alice', `new-${i}`, { nextAttemptAt: NOW + i * 10 * MINUTE });
+    }
+    await pass(context, 3 * HOUR);
+    const before = context.downloads.length;
+    expect(before).toBeGreaterThanOrEqual(19 + 2);
+    expect(before).toBeLessThanOrEqual(19 + 3);
+  });
+
+  it('still gives a clip up after a day', async () => {
+    const context = await saving(['alice']);
+    context.space.seconds = 0;
+    for (const id of ['one', 'two']) await context.add('alice', id);
+    await pass(context, 25 * HOUR + MINUTE);
+    for (const id of ['one', 'two']) {
+      const clip = await context.stores.clips.get(id);
+      expect(clip).toMatchObject({ status: 'not_saved', reason: 'storage_full' });
+      expect(clip?.nextAttemptAt).toBeUndefined();
+    }
   });
 });
 

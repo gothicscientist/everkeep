@@ -83,6 +83,11 @@ export function createBackup(options: BackupOptions) {
   /** What the last look found due and nobody has begun. */
   let pending: Due[] = [];
   let looking: Promise<void> | undefined;
+  /**
+   * Accounts whose Google Drive is full. Until then, waiting clips at least this long
+   * (milliseconds) are not downloaded from Ring again just to be refused.
+   */
+  const full = new Map<string, { until: number; length: number }>();
   let stopped = false;
 
   const recordId = (...parts: string[]) =>
@@ -131,6 +136,20 @@ export function createBackup(options: BackupOptions) {
     return now() - Math.max(record.createdAt, record.lookedAgainAt ?? 0) > GIVE_UP_AFTER
       ? giveUp(record, reason)
       : wait(record, delay, reason);
+  }
+
+  const lengthOf = ({ recording }: ClipRecord) =>
+    recording ? recording.end - recording.start : 0;
+
+  /** Google Drive had no room for this one. */
+  function driveIsFull(record: ClipRecord): Outcome {
+    const { accountId } = record;
+    const known = full.get(accountId);
+    // New clips are always tried. They must not put off the next try of the waiting ones.
+    const until = known && known.until > now() ? known.until : now() + HOUR;
+    const length = known?.until === until ? known.length : Infinity;
+    full.set(accountId, { until, length: Math.min(length, lengthOf(record)) });
+    return retryForADay(record, until - now(), 'storage_full');
   }
 
   const backoff = (record: ClipRecord) =>
@@ -269,8 +288,16 @@ export function createBackup(options: BackupOptions) {
       return untilRecheck > 0 ? { again: untilRecheck } : {};
     }
 
+    // One waiting clip an hour shows whether there is room again.
+    const noRoom = full.get(record.accountId);
+    if (noRoom && noRoom.until <= now()) full.delete(record.accountId);
+    else if (noRoom && record.reason === 'storage_full' && lengthOf(record) >= noRoom.length) {
+      return retryForADay(record, noRoom.until - now(), 'storage_full');
+    }
+
     const copied = await copy(record, event);
     if (!copied) return giveUp(record, 'unreadable');
+    if (noRoom && lengthOf(record) >= noRoom.length) full.delete(record.accountId);
 
     const { start, end, prerollOffset } = event;
     record.status = 'saved';
@@ -350,7 +377,7 @@ export function createBackup(options: BackupOptions) {
       return retryForADay(record, MINUTE, 'no_destination');
     }
     if (error instanceof DriveError && error.storageFull) {
-      return retryForADay(record, HOUR, 'storage_full');
+      return driveIsFull(record);
     }
     if (error instanceof RingApiError) {
       if (error.operation === 'media download') {
