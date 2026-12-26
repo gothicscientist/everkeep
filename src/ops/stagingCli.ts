@@ -1,4 +1,4 @@
-/** `npm run staging` checks, `npm run staging:deploy` deploys. See deploy/README.md. */
+/** `npm run staging [command]`. See deploy/README.md. */
 import { execFile, spawn } from 'node:child_process';
 import { resolve4, resolveNs } from 'node:dns/promises';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { type Aws, AwsError, REGION, runStaging } from './staging.js';
+import { type Aws, AwsError, COMMANDS, REGION, runStaging } from './staging.js';
 
 const run = promisify(execFile);
 
@@ -70,10 +70,23 @@ async function lookUp(question: Promise<string[]>): Promise<string[]> {
 
 const settingsPath = process.env.STAGING_SETTINGS || join(homedir(), '.everkeep', 'staging.env');
 const templatePath = resolve('deploy', 'cloudformation.yaml');
-const option = process.argv[2];
+const [name = 'check', ...rest] = process.argv.slice(2);
+const command = COMMANDS.find((known) => known === name);
 
 try {
-  if (option !== undefined && option !== '--deploy') throw new Error('The only option is --deploy');
+  if (!command || rest.length > 0) throw new Error(`Give one of these commands: ${COMMANDS.join(', ')}`);
+
+  // Closing the window counts as well, but Windows then leaves only a few seconds.
+  const interrupt = new AbortController();
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => {
+      if (interrupt.signal.aborted) {
+        console.error('The server may still be on. It turns itself off after 20 minutes without use.');
+        process.exit(1);
+      }
+      interrupt.abort();
+    });
+  }
   process.exitCode = await runStaging(
     {
       aws,
@@ -105,8 +118,10 @@ try {
         }),
       say: (line) => console.log(line),
       sleep: (ms) => sleep(ms),
+      now: Date.now,
+      interrupted: interrupt.signal,
     },
-    option === '--deploy',
+    command,
   );
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'failed');

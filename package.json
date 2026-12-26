@@ -14,7 +14,7 @@
     "counts": "node --env-file-if-exists=.env dist/ops/counts.js",
     "smoke:ring": "node --env-file-if-exists=.env dist/ops/smokeRing.js",
     "staging": "npm run build --silent && node dist/ops/stagingCli.js",
-    "staging:deploy": "npm run build --silent && node dist/ops/stagingCli.js --deploy",
+    "staging:deploy": "npm run build --silent && node dist/ops/stagingCli.js run",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",

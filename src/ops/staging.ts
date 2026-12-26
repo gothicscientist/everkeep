@@ -1,5 +1,6 @@
 /**
- * Says what the staging server still needs, and puts it live. The check only reads.
+ * The staging server: says what it still needs, turns it on, releases, tests and turns it
+ * off. It is off until it is needed, because it has to fit in a budget of a few dollars.
  * Values of settings are never printed: they are named, not shown.
  */
 import { randomBytes } from 'node:crypto';
@@ -13,6 +14,18 @@ const REPOSITORY = 'gothicscientist/everkeep';
 const CONSOLE = `https://${REGION}.console.aws.amazon.com`;
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** In USD, on or off, for a month: the key, the DNS zone and a disk of 10 GB. */
+const FIXED_COST = 1 + 0.5 + 10 * 0.08;
+/** In USD, while it runs: the server and its public address. */
+const HOUR_COST = 0.0168 + 0.005;
+/** What the server may cost in a month. Never more than 85% of the budget, see `BudgetStop`. */
+const MOST = 3.4;
+const BUDGET_SHARE = 0.85;
+/** The guard in the template stops the server after this. */
+export const LONGEST_MINUTES = 130;
 /** The size limit of a free parameter, in bytes. */
 const PARAMETER_BYTES = 4096;
 
@@ -73,7 +86,13 @@ export interface StagingDeps {
   smokeTest(baseUrl: string, hmacKey: string): Promise<boolean>;
   say(line: string): void;
   sleep(ms: number): Promise<void>;
+  now(): number;
+  /** Ctrl+C. */
+  interrupted?: AbortSignal;
 }
+
+export const COMMANDS = ['check', 'status', 'up', 'deploy', 'test', 'down', 'run'] as const;
+export type Command = (typeof COMMANDS)[number];
 
 /** `missing` and `wrong` stop a deploy. `later` does not. */
 type State = 'ok' | 'missing' | 'wrong' | 'later';
@@ -96,7 +115,8 @@ export interface Preflight {
   settings: Env;
   /** What they are now. */
   stored?: Env;
-  place: { host: string; emailDomain: string; alarmEmail: string; zoneId: string };
+  place: { host: string; emailDomain: string; alarmEmail: string };
+  budgetName: string;
   stack?: Stack;
 }
 
@@ -115,6 +135,8 @@ export function formatSettings(settings: Env): string {
   });
   return `${lines.join('\n')}\n`;
 }
+
+const NOT_STAGING = 'The server is the one that is always on. These commands are only for staging.';
 
 /** What the server itself would refuse, and what it can do without for now. */
 export function checkSettings(settings: Env, emailDomain: string): Finding[] {
@@ -157,7 +179,7 @@ export function checkSettings(settings: Env, emailDomain: string): Finding[] {
     RING,
     'Ring keys',
     'https://developer.amazon.com/ring/console/apps',
-    'Until then only the health check and the public pages work, and the alarm "Down" stays on.',
+    'Until then only the health check and the public pages work, and only part of the checks run.',
   );
   keys(
     GOOGLE,
@@ -226,65 +248,140 @@ async function readStored(aws: Aws): Promise<Env | undefined> {
   }
 }
 
-/** The Route 53 zone that can hold every record, if there is one. */
-async function findZone(aws: Aws, names: string[]): Promise<{ id: string; name: string } | undefined> {
-  const { HostedZones } = (await aws(['route53', 'list-hosted-zones'])) as {
-    HostedZones: { Id: string; Name: string; Config?: { PrivateZone?: boolean } }[];
-  };
-  return HostedZones.filter(({ Config }) => !Config?.PrivateZone)
-    .map(({ Id, Name }) => ({ id: Id.replace('/hostedzone/', ''), name: Name.replace(/\.$/, '') }))
-    .filter(({ name }) => names.every((wanted) => within(wanted, name)))
-    .sort((a, b) => b.name.length - a.name.length)[0];
-}
-
-async function checkDomain(
-  { aws, nameServers }: StagingDeps,
-  host: string,
-  emailDomain: string,
-): Promise<{ finding: Finding; zoneId: string }> {
-  // The registered domain is the first parent that has name servers.
-  let found: { domain: string; servers: string[] } | undefined;
-  for (let labels = host.split('.'); labels.length > 1 && !found; labels = labels.slice(1)) {
-    const servers = await nameServers(labels.join('.'));
-    if (servers.length > 0) found = { domain: labels.join('.'), servers };
-  }
-  if (!found) {
-    return {
-      zoneId: '',
-      finding: {
-        state: 'missing',
-        what: `Domain: nobody has registered the domain of ${host} yet, or it is too new to be seen`,
-        todo: 'Register it at https://dash.cloudflare.com/?to=/:account/domains/register',
-      },
-    };
-  }
-  const zone = await findZone(aws, [host, emailDomain]);
-  if (!zone) {
-    return {
-      zoneId: '',
-      finding: { state: 'ok', what: `Domain ${found.domain}. You add its DNS records by hand` },
-    };
-  }
-  const { DelegationSet } = (await aws(['route53', 'get-hosted-zone', '--id', zone.id])) as {
-    DelegationSet?: { NameServers: string[] };
-  };
-  const plain = (name: string) => name.toLowerCase().replace(/\.$/, '');
-  const wanted = (DelegationSet?.NameServers ?? []).map(plain);
-  const live = (await nameServers(zone.name)).map(plain);
-  if (!live.some((server) => wanted.includes(server))) {
-    return {
-      zoneId: zone.id,
-      finding: {
-        state: 'missing',
-        what: `Domain: ${zone.name} does not use its Route 53 zone yet`,
-        todo: `Where you registered it, set the name servers to ${wanted.join(', ')}`,
-      },
-    };
+/** Its own DNS zone is made with the server, and the parent domain has to point to that. */
+async function checkDomain({ nameServers }: StagingDeps, host: string): Promise<Finding> {
+  // Not the host itself: "there is nothing" would be remembered for up to half an hour.
+  for (let labels = host.split('.').slice(1); labels.length > 1; labels = labels.slice(1)) {
+    const domain = labels.join('.');
+    if ((await nameServers(domain)).length > 0) return { state: 'ok', what: `Domain ${domain}` };
   }
   return {
-    zoneId: zone.id,
-    finding: { state: 'ok', what: `Domain ${found.domain}. Its DNS records are made for you` },
+    state: 'missing',
+    what: `Domain: nobody has registered the domain of ${host} yet, or it is too new to be seen`,
+    todo: 'Register it at https://dash.cloudflare.com/?to=/:account/domains/register',
   };
+}
+
+interface Server {
+  id: string;
+  state: string;
+  /** When it was last turned on. */
+  since: number;
+  address?: string;
+}
+
+async function readServer(aws: Aws): Promise<Server> {
+  const id = await partOf(aws, 'Server');
+  const { Reservations } = (await aws(['ec2', 'describe-instances', '--instance-ids', id])) as {
+    Reservations: { Instances: { State: { Name: string }; LaunchTime: string; PublicIpAddress?: string }[] }[];
+  };
+  const found = Reservations[0]?.Instances[0];
+  if (!found) throw new Error('The server is gone, but its stack still exists.');
+  return {
+    id,
+    state: found.State.Name,
+    since: Date.parse(found.LaunchTime),
+    address: found.PublicIpAddress,
+  };
+}
+
+/** The address that the DNS record gives. Asks AWS: other places remember old answers. */
+async function readRecord(aws: Aws, host: string): Promise<string | undefined> {
+  const zone = await partOf(aws, 'Zone');
+  const { ResourceRecordSets } = (await aws([
+    'route53',
+    'list-resource-record-sets',
+    '--hosted-zone-id',
+    zone,
+  ])) as { ResourceRecordSets: { Name: string; Type: string; ResourceRecords?: { Value: string }[] }[] };
+  return ResourceRecordSets.find(({ Name, Type }) => Name === `${host}.` && Type === 'A')
+    ?.ResourceRecords?.[0]?.Value;
+}
+
+interface Costs {
+  budgetName: string;
+  /** What this month will cost if the server stays off from now on. */
+  month: number;
+  most: number;
+  hoursLeft: number;
+}
+
+/**
+ * AWS counts costs some hours late, so this also counts the hours itself: a server that runs
+ * reports to CloudWatch every 5 minutes.
+ */
+async function readCosts({ aws, now }: StagingDeps, server?: Server): Promise<Costs> {
+  const { Account } = (await aws(['sts', 'get-caller-identity'])) as { Account: string };
+  const { Budgets = [] } = (await aws(['budgets', 'describe-budgets', '--account-id', Account])) as {
+    Budgets?: {
+      BudgetName: string;
+      BudgetType: string;
+      TimeUnit: string;
+      BudgetLimit?: { Amount: string; Unit: string };
+      CalculatedSpend?: { ActualSpend?: { Amount: string } };
+    }[];
+  };
+  const [budget] = Budgets.filter(
+    ({ BudgetType, TimeUnit, BudgetLimit }) =>
+      BudgetType === 'COST' && TimeUnit === 'MONTHLY' && BudgetLimit?.Unit === 'USD',
+  ).sort((a, b) => Number(a.BudgetLimit?.Amount) - Number(b.BudgetLimit?.Amount));
+  const limit = Number(budget?.BudgetLimit?.Amount);
+  const seen = Number(budget?.CalculatedSpend?.ActualSpend?.Amount);
+  if (!budget || !Number.isFinite(limit) || !Number.isFinite(seen)) {
+    throw new Error('there is no monthly budget in USD that shows what was spent');
+  }
+
+  // AWS bills by UTC months.
+  const today = new Date(now());
+  const start = Date.UTC(today.getUTCFullYear(), today.getUTCMonth());
+  const end = Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1);
+  let ran = 0;
+  if (server) {
+    const parts: number[] = [];
+    // One answer holds 1440 values: 5 days.
+    for (let from = start; from < now(); from += 5 * DAY) parts.push(from);
+    const counts = await Promise.all(
+      parts.map(async (from) => {
+        const { Datapoints } = (await aws([
+          ...['cloudwatch', 'get-metric-statistics', '--namespace', 'AWS/EC2'],
+          ...['--metric-name', 'CPUUtilization', '--dimensions', `Name=InstanceId,Value=${server.id}`],
+          ...['--start-time', new Date(from).toISOString()],
+          ...['--end-time', new Date(Math.min(from + 5 * DAY, now())).toISOString()],
+          ...['--period', '300', '--statistics', 'SampleCount'],
+        ])) as { Datapoints: unknown[] };
+        return Datapoints.length;
+      }),
+    );
+    ran = counts.reduce((sum, count) => sum + count, 0) * 5 * MINUTE;
+    if (server.state === 'running') ran = Math.max(ran, now() - Math.max(server.since, start));
+  }
+  const counted = FIXED_COST + (ran / HOUR) * HOUR_COST;
+  const billed = seen + (FIXED_COST * (end - now())) / (end - start);
+  const month = Math.max(counted, billed);
+  const most = Math.min(MOST, BUDGET_SHARE * limit);
+  return {
+    budgetName: budget.BudgetName,
+    month,
+    most,
+    hoursLeft: Math.max(0, (most - month) / HOUR_COST),
+  };
+}
+
+const describeCosts = ({ month, most, hoursLeft }: Costs) =>
+  `This month: about $${month.toFixed(2)} of at most $${most.toFixed(2)}, with the server off from now on. ` +
+  `Enough for ${Math.floor(hoursLeft)} more hours`;
+
+/** Before the server is turned on. Counts the longest it could run. */
+async function checkCosts(deps: StagingDeps, server?: Server): Promise<void> {
+  let costs: Costs;
+  try {
+    costs = await readCosts(deps, server);
+  } catch (error) {
+    throw new Error(`The server stays off, because the costs could not be read: ${reasonOf(error)}`);
+  }
+  if (costs.hoursLeft * 60 < LONGEST_MINUTES) {
+    throw new Error(`The server stays off, because of the costs. ${describeCosts(costs)}.`);
+  }
 }
 
 /** Only reads. */
@@ -327,7 +424,6 @@ export async function preflight(deps: StagingDeps): Promise<Preflight> {
     host: (file.HOST ?? stack?.parameters.get('Host') ?? '').toLowerCase(),
     emailDomain: (file.EMAIL_DOMAIN ?? stack?.parameters.get('EmailDomain') ?? '').toLowerCase(),
     alarmEmail: file.ALARM_EMAIL ?? stack?.parameters.get('AlarmEmail') ?? '',
-    zoneId: stack?.parameters.get('HostedZoneId') ?? '',
   };
   const usable = (name: string, value: string, pattern: RegExp, todo: string) => {
     if (!value) add('missing', name, todo);
@@ -340,13 +436,14 @@ export async function preflight(deps: StagingDeps): Promise<Preflight> {
   usable('ALARM_EMAIL', place.alarmEmail, /^[^@\s]+@[^@\s]+$/, 'Gets a message when the server is down');
 
   if (hostOk && emailOk) {
-    const domain = await read('the domain', () => checkDomain(deps, place.host, place.emailDomain));
-    if (domain) {
-      findings.push(domain.finding);
-      if (!stack) place.zoneId = domain.zoneId;
+    if (!within(place.emailDomain, place.host)) {
+      add('wrong', 'EMAIL_DOMAIN must be HOST or end with it', 'Its DNS records are made in the zone of HOST.');
     }
+    const domain = await read('the domain', () => checkDomain(deps, place.host));
+    if (domain) findings.push(domain);
   }
 
+  if (stack && stack.parameters.get('Mode') !== 'staging') add('wrong', NOT_STAGING);
   if (stack) {
     if (/^(CREATE|UPDATE)_COMPLETE$|^UPDATE_ROLLBACK_COMPLETE$/.test(stack.status)) {
       add('ok', 'The server exists');
@@ -368,6 +465,11 @@ export async function preflight(deps: StagingDeps): Promise<Preflight> {
       aws(['cloudformation', 'validate-template', '--template-body', `file://${deps.templatePath}`]),
     );
   }
+
+  const costs = await read('the costs', async () =>
+    readCosts(deps, stack?.status.endsWith('_COMPLETE') ? await readServer(aws) : undefined),
+  );
+  if (costs) add('ok', describeCosts(costs));
 
   const settings: Env = {
     ...(stored && filled(stored)),
@@ -403,7 +505,7 @@ export async function preflight(deps: StagingDeps): Promise<Preflight> {
   }
 
   const ready = !findings.some(({ state }) => state === 'missing' || state === 'wrong');
-  return { findings, ready, settings, stored, place, stack };
+  return { findings, ready, settings, stored, place, budgetName: costs?.budgetName ?? '', stack };
 }
 
 export function describePreflight({ findings, ready }: Preflight): string {
@@ -474,9 +576,18 @@ async function onServer(
   });
 }
 
-async function makeStack(deps: StagingDeps, { place, stack }: Preflight): Promise<Stack> {
+async function finishedStack(deps: StagingDeps): Promise<Stack> {
+  const failure = 'The stack is not finished after 30 minutes. Run the same command again.';
+  return until(deps, { every: 15 * SECOND, atMost: 30 * MINUTE, failure }, async () => {
+    const now = await readStack(deps.aws);
+    return now && !now.status.endsWith('_IN_PROGRESS') ? now : undefined;
+  });
+}
+
+async function makeStack(deps: StagingDeps, { place, budgetName, stack }: Preflight): Promise<Stack> {
   const { aws, say } = deps;
   if (!stack) {
+    await checkCosts(deps);
     say('Making the server and what it needs. This takes about 5 minutes.');
     await aws(['cloudformation', 'create-stack'], {
       StackName: STACK,
@@ -489,15 +600,12 @@ async function makeStack(deps: StagingDeps, { place, stack }: Preflight): Promis
         { ParameterKey: 'Host', ParameterValue: place.host },
         { ParameterKey: 'EmailDomain', ParameterValue: place.emailDomain },
         { ParameterKey: 'AlarmEmail', ParameterValue: place.alarmEmail },
-        { ParameterKey: 'HostedZoneId', ParameterValue: place.zoneId },
+        { ParameterKey: 'Mode', ParameterValue: 'staging' },
+        { ParameterKey: 'BudgetName', ParameterValue: budgetName },
       ],
     });
   }
-  const failure = 'The stack is not finished after 30 minutes. Run the same command again.';
-  const made = await until(deps, { every: 15 * SECOND, atMost: 30 * MINUTE, failure }, async () => {
-    const now = await readStack(aws);
-    return now && !now.status.endsWith('_IN_PROGRESS') ? now : undefined;
-  });
+  const made = await finishedStack(deps);
   if (made.status.endsWith('_COMPLETE') && made.status !== 'ROLLBACK_COMPLETE') return made;
 
   const { StackEvents } = (await aws([
@@ -570,41 +678,138 @@ async function storeSettings(
   });
   say('Settings stored.');
   if (made.length > 0) {
-    say(`Made ${made.join(' and ')}. Copy them to your password manager:`);
-    say(`  ${CONSOLE}/systems-manager/parameters${PARAMETER}/description?region=${REGION}`);
+    say(`Made ${made.join(' and ')}. They are only stored there.`);
   }
   return next;
 }
 
-/** Changes AWS resources and starts costs. Safe to run again: it goes on where it stopped. */
-async function goLive(deps: StagingDeps, plan: Preflight): Promise<void> {
-  const { aws, say } = deps;
-  const { host, emailDomain, zoneId } = plan.place;
-  const stack = await makeStack(deps, plan);
-  const server = await partOf(aws, 'Server');
+/** Of the stack that staging has. The other commands never touch a server that is always on. */
+async function stagingStack(aws: Aws): Promise<Stack | undefined> {
+  const stack = await readStack(aws);
+  if (stack && stack.parameters.get('Mode') !== 'staging') throw new Error(NOT_STAGING);
+  return stack;
+}
 
-  say('Waiting for the server to finish its own setup.');
-  await until(
+const hostOf = (stack: Stack) => stack.parameters.get('Host') ?? '';
+
+/** Waits until the server takes commands. */
+const takesCommands = (deps: StagingDeps, { id, since }: Server, minutes: number) =>
+  until(
     deps,
-    { every: 10 * SECOND, atMost: 10 * MINUTE, failure: 'The server does not report to Systems Manager.' },
+    { every: 10 * SECOND, atMost: minutes * MINUTE, failure: 'The server does not report to Systems Manager.' },
     async () => {
-      const { InstanceInformationList } = (await aws([
+      const { InstanceInformationList } = (await deps.aws([
         'ssm',
         'describe-instance-information',
         '--filters',
-        `Key=InstanceIds,Values=${server}`,
-      ])) as { InstanceInformationList: { PingStatus: string }[] };
-      return InstanceInformationList[0]?.PingStatus === 'Online' || undefined;
+        `Key=InstanceIds,Values=${id}`,
+      ])) as { InstanceInformationList: { PingStatus: string; LastPingDateTime: string }[] };
+      const [seen] = InstanceInformationList;
+      // Right after a start, "Online" can still be from the time before.
+      return (seen?.PingStatus === 'Online' && Date.parse(seen.LastPingDateTime) >= since) || undefined;
     },
   );
+
+/** Turns the server on, and waits until it takes commands and its DNS record is right. */
+async function turnOn(deps: StagingDeps, stack: Stack): Promise<Server> {
+  const { aws, say } = deps;
+  const inState = (wanted: string, minutes: number) =>
+    until(
+      deps,
+      { every: 5 * SECOND, atMost: minutes * MINUTE, failure: `The server is still not ${wanted}.` },
+      async () => {
+        const server = await readServer(aws);
+        return server.state === wanted ? server : undefined;
+      },
+    );
+
+  let server = await readServer(aws);
+  if (server.state === 'stopping') server = await inState('stopped', 10);
+  if (server.state === 'stopped') {
+    await checkCosts(deps, server);
+    say('Turning the server on. It turns itself off after 20 minutes without use, or after 2 hours.');
+    await aws(['ec2', 'start-instances', '--instance-ids', server.id]);
+  }
+  server = await inState('running', 5);
+
+  say('Waiting for the server.');
+  await takesCommands(deps, server, 10);
+  await until(
+    deps,
+    { every: 10 * SECOND, atMost: 8 * MINUTE, failure: 'The DNS record is not set. See the log group everkeep-guard.' },
+    async () => (await readRecord(aws, hostOf(stack))) === server.address || undefined,
+  );
+  return server;
+}
+
+/** Saves, stops, and makes sure of it: in the end the server is off and has no DNS record. */
+async function turnOff(deps: StagingDeps): Promise<void> {
+  const { aws, say } = deps;
+  let stack = await stagingStack(aws);
+  if (stack?.status.endsWith('_IN_PROGRESS')) stack = await finishedStack(deps);
+  if (!stack || stack.status === 'ROLLBACK_COMPLETE') {
+    say('There is no server.');
+    return;
+  }
+  const isOff = async () => ((await readServer(aws)).state === 'stopped' ? true : undefined);
+  const server = await readServer(aws);
+  if (server.state === 'running' || server.state === 'pending') {
+    say('Turning the server off. It saves the database first.');
+    try {
+      await takesCommands(deps, server, 3);
+      // The first setup never runs again, so it has to end. The stop runs on its own, because
+      // the server cannot report a command that turns it off.
+      const { ok } = await onServer(
+        deps,
+        server.id,
+        [
+          'timeout 600 cloud-init status --wait >/dev/null 2>&1',
+          'systemd-run --collect /usr/local/bin/everkeep-stop "somebody asked for it"',
+        ],
+        11,
+      );
+      if (!ok) throw new Error('it did not start to stop');
+      const failure = 'it takes too long';
+      await until(deps, { every: 10 * SECOND, atMost: 6 * MINUTE, failure }, async () =>
+        (await readServer(aws)).state === 'running' ? undefined : true,
+      );
+    } catch (error) {
+      say(`The server does not turn itself off (${reasonOf(error)}). AWS does it now.`);
+      await aws(['ec2', 'stop-instances', '--instance-ids', server.id]);
+    }
+  }
+  const page = `${CONSOLE}/ec2/home?region=${REGION}#Instances:`;
+  await until(
+    deps,
+    { every: 10 * SECOND, atMost: 10 * MINUTE, failure: `THE SERVER IS STILL NOT OFF. Stop it at ${page}` },
+    isOff,
+  );
+  await until(
+    deps,
+    { every: 10 * SECOND, atMost: 6 * MINUTE, failure: 'The server is off, but its DNS record is still there. See the log group everkeep-guard.' },
+    async () => ((await readRecord(aws, hostOf(stack))) === undefined ? true : undefined),
+  );
+  say('The server is off, and its DNS record is gone.');
+}
+
+/** Changes AWS resources and starts costs. Safe to run again: it goes on where it stopped. */
+async function release(deps: StagingDeps, plan: Preflight): Promise<void> {
+  const { aws, say } = deps;
+  const { host } = plan.place;
+  const stack = await makeStack(deps, plan);
+  const { id, address } = await turnOn(deps, stack);
+
   const { output } = await onServer(
     deps,
-    server,
+    id,
     [
       'cloud-init status --wait >/dev/null 2>&1',
       'test -x /usr/local/bin/everkeep-release && echo setup=done',
       'test -e /srv/everkeep/everkeep.db && echo database=yes',
-      `HOME=/root GIT_SSH_COMMAND='ssh -o BatchMode=yes' git ls-remote git@github.com:${REPOSITORY}.git HEAD >/dev/null 2>&1 && echo github=yes`,
+      `export HOME=/root GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes'`,
+      `for from in https://github.com/${REPOSITORY}.git git@github.com:${REPOSITORY}.git; do`,
+      '  if git ls-remote $from HEAD >/dev/null 2>&1; then echo github=yes; break; fi',
+      'done',
       'cat /root/.ssh/id_ed25519.pub',
     ],
     20,
@@ -614,7 +819,7 @@ async function goLive(deps: StagingDeps, plan: Preflight): Promise<void> {
     throw new Error('The server did not finish its own setup. See /var/log/cloud-init-output.log on it.');
   }
 
-  const settings = await storeSettings(deps, plan, facts.includes('database=yes'));
+  await storeSettings(deps, plan, facts.includes('database=yes'));
 
   const steps: string[] = [];
   if (!facts.includes('github=yes')) {
@@ -626,31 +831,34 @@ async function goLive(deps: StagingDeps, plan: Preflight): Promise<void> {
       ].join('\n'),
     );
   }
-  const address = stack.outputs.get('IpAddress') ?? '';
-  const pointsHere = async () => (await deps.addresses(host)).includes(address) || undefined;
-  if (zoneId) {
-    const failure = `${host} does not lead to the server yet. Run the same command again in 15 minutes.`;
-    await until(deps, { every: 15 * SECOND, atMost: 5 * MINUTE, failure }, pointsHere);
-  } else if (!(await pointsHere())) {
-    const email = ['EmailDns1', 'EmailDns2', 'EmailDns3'].map(
-      (name) => `  CNAME  ${stack.outputs.get(name) ?? name}`,
-    );
+  const plain = (name: string) => name.toLowerCase().replace(/\.$/, '');
+  const wanted = (stack.outputs.get('NameServers') ?? '').split(' ').map(plain);
+  const live = (await deps.nameServers(host)).map(plain);
+  if (!live.some((server) => wanted.includes(server))) {
     steps.push(
       [
-        `Add these DNS records for ${host}. At Cloudflare, choose "DNS only" for each:`,
-        `  A      ${host} -> ${address}`,
-        ...email,
-        `  TXT    _dmarc.${emailDomain} -> v=DMARC1; p=none`,
+        `Add these DNS records for ${host}, where the DNS of its parent domain is:`,
+        ...wanted.map((server) => `  NS  ${host} -> ${server}`),
+        'If they are there already, wait: it can take half an hour until everybody sees them.',
       ].join('\n'),
     );
   }
   if (steps.length > 0) throw new StepsForYou(steps.join('\n\n'));
+  await until(
+    deps,
+    {
+      every: 15 * SECOND,
+      atMost: 16 * MINUTE,
+      failure: `${host} does not lead to the server yet. Run the same command again in 15 minutes.`,
+    },
+    async () => (await deps.addresses(host)).includes(address ?? '') || undefined,
+  );
 
   say('Releasing the newest main. The first time takes a few minutes.');
   // AWS keeps only the start of a long output, and the reason is at the end.
-  const release = await onServer(
+  const result = await onServer(
     deps,
-    server,
+    id,
     [
       'log=$(mktemp)',
       'sudo everkeep-release >"$log" 2>&1',
@@ -661,38 +869,96 @@ async function goLive(deps: StagingDeps, plan: Preflight): Promise<void> {
     ],
     45,
   );
-  say(release.output);
-  if (!release.ok) throw new Error('The release failed. The reason is above.');
+  say(result.output);
+  if (!result.ok) throw new Error('The release failed. The reason is above.');
 
-  const baseUrl = `https://${host}`;
   await until(
     deps,
-    { every: 10 * SECOND, atMost: 3 * MINUTE, failure: `${baseUrl}/healthz does not answer.` },
-    async () => (await deps.answers(`${baseUrl}/healthz`)) || undefined,
+    { every: 10 * SECOND, atMost: 3 * MINUTE, failure: `https://${host}/healthz does not answer.` },
+    async () => (await deps.answers(`https://${host}/healthz`)) || undefined,
   );
-  if (settings.RING_CLIENT_ID && !(await deps.smokeTest(baseUrl, settings.RING_HMAC_KEY ?? ''))) {
-    throw new Error('The server runs, but a check failed. See above.');
+  say(`Live: https://${host}`);
+}
+
+/** The checks from outside, as a visitor and as Ring. */
+async function test(deps: StagingDeps, settings: Env): Promise<void> {
+  const { aws, say } = deps;
+  const stack = await stagingStack(aws);
+  const server = stack && (await readServer(aws));
+  if (!stack || server?.state !== 'running') {
+    throw new Error('The server is off. Turn it on first: npm run staging up');
+  }
+  // A test counts as use.
+  await onServer(deps, server.id, ['touch /run/everkeep-used'], 1);
+  const baseUrl = `https://${hostOf(stack)}`;
+  if (!(await deps.answers(`${baseUrl}/healthz`))) throw new Error(`${baseUrl}/healthz does not answer.`);
+  if (settings.RING_CLIENT_ID) {
+    if (!(await deps.smokeTest(baseUrl, settings.RING_HMAC_KEY ?? ''))) {
+      throw new Error('The server runs, but a check failed. See above.');
+    }
+  } else {
+    say('Without the Ring keys only the health check and the public pages are tested.');
   }
   const pagesMissing = loadCompanyDetails({ ...settings, NODE_ENV: 'production' }).missing;
   if (pagesMissing.length === 0 && !(await deps.answers(`${baseUrl}/privacy`))) {
     throw new Error('The server runs, but /privacy does not answer.');
   }
-  say(`\nLive: ${baseUrl}`);
-  say('Confirm the AWS alarm email if you have not yet.');
+  say('All checks passed.');
 }
 
-/** The exit code: 0 done, 1 not ready or failed, 2 when a step only a person can do is left. */
-export async function runStaging(deps: StagingDeps, deploy: boolean): Promise<number> {
-  const plan = await preflight(deps);
-  deps.say(describePreflight(plan));
-  if (!deploy) {
-    if (plan.ready) deps.say('To deploy: npm run staging:deploy. That starts costs on AWS.');
-    return plan.ready ? 0 : 1;
-  }
-  if (!plan.ready) return 1;
-  deps.say('');
+async function describeStatus(deps: StagingDeps): Promise<string> {
+  const { aws, now } = deps;
+  const stack = await stagingStack(aws);
+  if (!stack) return 'There is no server yet. To make it: npm run staging run';
+  if (!stack.status.endsWith('_COMPLETE')) return `The stack is ${stack.status}.`;
+  const server = await readServer(aws);
+  const record = await readRecord(aws, hostOf(stack));
+  const minutes = Math.round((now() - server.since) / MINUTE);
+  return [
+    server.state === 'running' ? `The server has been on for ${minutes} minutes.` : `The server is ${server.state}.`,
+    record === undefined
+      ? 'It has no DNS record.'
+      : `Its DNS record is ${record === server.address ? 'right' : 'WRONG'}: https://${hostOf(stack)}`,
+    `${describeCosts(await readCosts(deps, server))}.`,
+  ].join('\n');
+}
+
+/**
+ * After Ctrl+C every step fails, except those that turn the server off. A question to AWS that
+ * is under way ends first: it may be the one that turns the server on.
+ */
+function interruptible(deps: StagingDeps): StagingDeps {
+  const { interrupted: signal } = deps;
+  if (!signal) return deps;
+  const reason = () => new Error('you stopped it');
+  const stopped = new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => reject(reason()), { once: true });
+  });
+  stopped.catch(() => {});
+  const orStop = async <T>(work: () => Promise<T>): Promise<T> => {
+    if (signal.aborted) throw reason();
+    return Promise.race([work(), stopped]);
+  };
+  return {
+    ...deps,
+    aws: async (args, input) => {
+      if (signal.aborted) throw reason();
+      const answer = await deps.aws(args, input);
+      if (signal.aborted) throw reason();
+      return answer;
+    },
+    nameServers: (domain) => orStop(() => deps.nameServers(domain)),
+    addresses: (host) => orStop(() => deps.addresses(host)),
+    answers: (url) => orStop(() => deps.answers(url)),
+    smokeTest: (baseUrl, hmacKey) => orStop(() => deps.smokeTest(baseUrl, hmacKey)),
+    sleep: (ms) => orStop(() => deps.sleep(ms)),
+  };
+}
+
+/** Does the work and says why it stopped. The exit code: see `runStaging`. */
+async function attempt(deps: StagingDeps, work: () => Promise<void>): Promise<number> {
   try {
-    await goLive(deps, plan);
+    await work();
     return 0;
   } catch (error) {
     if (error instanceof StepsForYou) {
@@ -702,4 +968,43 @@ export async function runStaging(deps: StagingDeps, deploy: boolean): Promise<nu
     deps.say(`\nStopped: ${reasonOf(error)}`);
     return 1;
   }
+}
+
+/** The exit code: 0 done, 1 not ready or failed, 2 when a step only a person can do is left. */
+export async function runStaging(always: StagingDeps, command: Command): Promise<number> {
+  const deps = interruptible(always);
+  const { say } = deps;
+  if (command === 'status') return attempt(deps, async () => say(await describeStatus(deps)));
+  if (command === 'down') return attempt(always, () => turnOff(always));
+  if (command === 'up') {
+    return attempt(deps, async () => {
+      const stack = await stagingStack(deps.aws);
+      if (!stack) throw new Error('there is no server yet. To make it: npm run staging run');
+      await turnOn(deps, stack);
+      say(`The server is on: https://${hostOf(stack)}`);
+    });
+  }
+
+  const plan = await preflight(deps);
+  if (command !== 'test' || !plan.ready) say(describePreflight(plan));
+  if (command === 'check') {
+    if (plan.ready) say('To release, test and turn it off again: npm run staging run');
+    return plan.ready ? 0 : 1;
+  }
+  if (!plan.ready && command !== 'run') return 1;
+  always.say('');
+  if (command === 'test') return attempt(deps, () => test(deps, plan.settings));
+  if (command === 'deploy') {
+    const code = await attempt(deps, () => release(deps, plan));
+    say('The server may still be on. It turns itself off, or: npm run staging down');
+    return code;
+  }
+  // Also when nothing can be released: the server may be on from before.
+  const code = await attempt(deps, async () => {
+    if (!plan.ready) throw new Error('see what is needed above');
+    await release(deps, plan);
+    await test(deps, plan.settings);
+  });
+  say('');
+  return Math.max(code, await attempt(always, () => turnOff(always)));
 }

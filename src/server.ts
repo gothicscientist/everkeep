@@ -16,6 +16,7 @@ import {
   loadTokenKeyConfig,
 } from './config.js';
 import { createDeletionMark, createTokenCipher } from './crypto.js';
+import { noteLastUse } from './lastUse.js';
 import { createStop } from './lifecycle.js';
 import { createLogger, secretSettings } from './log.js';
 import { createDatabaseBackup } from './ops/databaseBackup.js';
@@ -190,6 +191,7 @@ try {
     logger.info('listening', { port: config.port });
   });
   limitRequestTime(server);
+  if (env.LAST_USE_FILE) noteLastUse(server, env.LAST_USE_FILE);
   const stop = createStop({ server, logger, ...steps });
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {
