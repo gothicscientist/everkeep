@@ -331,11 +331,13 @@ try {
       }
     }
 
-    // The narrowest phone: checked, not pictured.
+    // The narrowest phone.
     await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true });
     await call('Page.reload');
     await sleep(450);
     for (const fault of (await evaluate(measure(320))).faults) problems.push(`${name}-320: ${fault}`);
+    const small = await call('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(out, `${name}-320.png`), small.data, 'base64');
 
     log(
       `captured ${name} (mobile: ${metrics[`${name}-mobile`].words}w / ${metrics[`${name}-mobile`].height}px, desktop: ${metrics[`${name}-desktop`].words}w / ${metrics[`${name}-desktop`].height}px)`,

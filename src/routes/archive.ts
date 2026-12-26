@@ -572,7 +572,7 @@ ${active}
     const lastSeen = lastClip && dateAndTime(lastClip.eventTime, timeZone);
     const last = lastClip &&
       lastSeen && {
-        label: `${cameras.find(({ deviceId }) => deviceId === lastClip.deviceId)?.name ?? lastClip.deviceName ?? 'Camera'}, ${lastSeen.date}, ${lastSeen.time}`,
+        label: `${cameras.find(({ deviceId }) => deviceId === lastClip.deviceId)?.name ?? lastClip.deviceName ?? 'Camera'}, ${lastSeen.date}, ${lastSeen.time.replace(/ (?=[AP]M$)/, '\u00a0')}`,
         url: lastFile && driveUrl(lastFile),
         recent: lastClip.eventTime > now() - DAY_MS,
         newest: latest?.clip?.id === lastClip.id,
