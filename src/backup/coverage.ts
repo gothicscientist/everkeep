@@ -285,7 +285,13 @@ export function createCoverage(options: CoverageOptions) {
       const { accountId, type, source: deviceId } = event;
       if (type !== 'device_online' && type !== 'device_offline') {
         // Ring sends one per permission, so only its device list says what is true now.
-        await sync(accountId);
+        // A newly shared camera may already be paid for, with the plan webhook still
+        // on its way. Check before showing an offer. Repeated scopes need only a sync.
+        if (type === 'device_added' && deviceId && !(await find(accountId, deviceId))) {
+          await ask(accountId);
+        } else {
+          await sync(accountId);
+        }
         return;
       }
       if (!deviceId) return;

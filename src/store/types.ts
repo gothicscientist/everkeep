@@ -116,7 +116,10 @@ export type AlertKind =
   | 'offline_gap'
   | 'back_online'
   | 'monthly_digest'
-  | 'first_clip_saved';
+  | 'first_clip_saved'
+  /** Not an email: when an account with a plan first had this camera. */
+  | 'camera_seen'
+  | 'camera_not_saved';
 
 export interface AlertDelivery {
   accountId: string;

@@ -24,7 +24,7 @@ import { dateAndTime, intersect, timeRanges } from '../time.js';
 import { isPaid, motionOff, nextStep } from '../ui/nextStep.js';
 import { auroraBannerSvg } from '../ui/pine.js';
 import { motionOffNotice } from '../ui/ringSettings.js';
-import { PRICE } from '../ui/plan.js';
+import { addCamerasAnchor, PRICE } from '../ui/plan.js';
 import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
 import { type AccountState, type PlanState, readAccounts } from './accountState.js';
 
@@ -696,28 +696,31 @@ ${active}
 
     // Never stack an upsell bar beneath an offline/status bar: at most one slim bar on screen.
     const known = accounts.filter(
-      ({ accountId, plan }) => plan !== 'signed_out' && deps.coverage.isPlanCurrent(accountId),
+      ({ accountId }) => current(accountId) && deps.coverage.isPlanCurrent(accountId),
     );
     const uncovered =
       step.live && !filtered && !offlineHtml
         ? known.flatMap((account) =>
-            account.cameras
-              .filter((camera) => camera.isCamera && camera.encrypted === false && !paid(camera))
-              .map((camera) => ({ name: camera.name, plan: account.plan })),
+            account.cameras.filter((camera) => camera.isCamera && camera.encrypted === false && !paid(camera)),
           )
         : [];
-    const uncoveredCameras = uncovered.map(({ name }) => name);
-    const nudgeLabel =
-      uncoveredCameras.length === 1
-        ? `${uncoveredCameras[0]} not in plan · $2.99/mo`
-        : `${uncoveredCameras.length} cameras not in plan · $2.99/mo`;
-    const nudgeHtml =
-      uncoveredCameras.length > 0
-        ? `<aside class="slim-bar" data-coverage-nudge data-coverage-key="${escapeHtml(uncoveredCameras.join(','))}">
-  <span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>${escapeHtml(nudgeLabel)}</span></span>
-  <span class="slim-bar-actions"><a class="slim-bar-link" href="/ring/linked">Add</a><button class="icon-btn" type="button" data-dismiss-nudge aria-label="Dismiss">×</button></span>
-</aside>`
-        : '';
+    // A rename or reorder keeps a dismissal. A replacement with the same name does not.
+    let nudgeHtml = '';
+    const first = uncovered[0];
+    if (first) {
+      const keys = uncovered.map(({ accountId, deviceId }) =>
+        createHash('sha256').update(JSON.stringify([accountId, deviceId])).digest('base64url'),
+      );
+      const active = known.some(({ accountId, plan }) => accountId === first.accountId && plan === 'active');
+      const anchor = active ? '#' + addCamerasAnchor(first.accountId) : '';
+      const nudgeLabel = uncovered.length === 1
+        ? `${first.name} not in plan · $2.99/mo`
+        : `${uncovered.length} cameras not in plan · ${PRICE}`;
+      nudgeHtml = `<aside class="slim-bar" data-coverage-nudge data-coverage-key="${keys.join(' ')}">
+  <span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>${escapeHtml(nudgeLabel).replace(/ · (?=\$)/, '&nbsp;· ')}</span></span>
+  <span class="slim-bar-actions"><a class="slim-bar-link" href="/ring/linked${anchor}">Add</a><button class="icon-btn" type="button" data-dismiss-nudge aria-label="Dismiss">×</button></span>
+</aside>`;
+    }
 
     const older = counts.older
       ? `<a class="pill" href="/clips?view=older">${number(counts.older)} past 180d</a>`
