@@ -41,6 +41,12 @@ const REACH = 179 * DAY;
  * Unless it was given up for want of a place to save, and there has been one since.
  */
 const LOOK_AGAIN_AFTER = 7 * DAY;
+/**
+ * Ring listed it, but was not ready to hand over the video. That is mostly over by the next
+ * run. Once we came back to it this long after it happened, the video is taken for gone, so
+ * there are two more rounds at most.
+ */
+const NOT_READY_FOR = LOOK_AGAIN_AFTER;
 /** Per camera and run. The next run goes on from there. */
 const MAX_PAGES = 50;
 /** Per account, so a long backlog comes in portions. New recordings go before these. */
@@ -66,6 +72,8 @@ type Listed = RingHistoryEvent & { kind: 'motion' | 'ding' };
 interface Account {
   connection: RingConnection;
   startedAt: number;
+  /** Google Drive is connected. */
+  drive: boolean;
   /** How many more clips may be queued. */
   room: number;
   /** Google Drive took a clip of this time, so older ones that did not fit can be tried again. */
@@ -119,7 +127,12 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
       case 'storage_full':
         return clip.eventTime < fullBefore;
       case 'no_recording':
-        return !clip.eventId; // Ring listed it later than the worker looked
+        if (!clip.eventId) return true; // Ring listed it later than the worker looked
+        // A computer asks for it by itself, and says so when Ring no longer has it.
+        if (!account.drive) return false;
+        return lookedAt >= startedAt
+          ? clip.unlisted === true
+          : lookedAt < clip.eventTime + NOT_READY_FOR;
       default:
         return false;
     }
@@ -171,6 +184,7 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
       nextAttemptAt: now(),
       attempts: 0,
       firstDownloadAt: undefined,
+      notReady: undefined,
       lookedAgainAt: now(),
       unlisted: undefined,
       eventId: event.id,
@@ -268,6 +282,7 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
         discoverFrom,
         lookedBefore: lookedBefore(account),
         fullBefore: account.fullBefore,
+        notReadyFor: account.drive ? NOT_READY_FOR : undefined,
       });
       const from = Math.min(
         Math.max(discoverFrom, (position.checkedTo ?? discoverFrom) - OVERLAP),
@@ -370,6 +385,7 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
     const account: Account = {
       connection,
       startedAt: now(),
+      drive,
       room: maxWaiting - waiting.length,
       fullBefore: newest?.eventTime ?? 0,
       roomAt: newest?.saved?.files?.[0]?.savedAt ?? 0,

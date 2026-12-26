@@ -51,6 +51,16 @@ async function customer(devices: FakeDevice[], paid = ['d1', 'd2']) {
   return { ...context, cookie, read, row, signOut };
 }
 
+async function connectDrive(context: ReturnType<typeof setup> & { cookie: string }, accountId: string) {
+  const post = await request(context.app).post('/api/drive/connect').set('Cookie', context.cookie)
+    .set('Origin', ORIGIN).type('form').send({ accountId, timeZone: 'America/New_York' }).expect(303);
+  context.google.addCode(`google-${accountId}`);
+  await request(context.app).get('/api/drive/callback').set('Cookie', context.cookie).query({
+    state: new URL(post.headers.location!).searchParams.get('state')!,
+    code: `google-${accountId}`,
+  }).expect(303);
+}
+
 describe('camera status', () => {
   it('labels offline cameras with a clean chip and clears it once back online', async () => {
     const context = await customer([DOOR, { ...GARAGE, offline: true }]);
@@ -203,6 +213,166 @@ describe('when Ring does not answer', () => {
       expect(await context.row('/settings', 'Front Door')).toContain('In plan');
       expect(await context.row('/settings', 'Garage')).toContain('Offline');
     }
+  });
+});
+
+describe('Clips before Ring has listed the cameras', () => {
+  const DEVICES = 'GET /v1/devices';
+  const second = { accountId: 'account-alice-2', email: alice.email };
+  const plan = (...devices: string[]) => [{ devices, expiresAt: NOW + 30 * DAY }];
+  const NONE = 'No cameras shared from Ring.';
+
+  /** The card at the top of Clips. */
+  function hero(html: string) {
+    const card = html.split('<section data-live-poll')[1]!.split('</section>')[0]!;
+    const words = (part: RegExp) => card.match(part)?.[1]?.replace(/<[^>]*>/g, '');
+    return {
+      status: words(/<span class="pill (?:warn|live)">(.*?)<\/span><\/span>/),
+      headline: words(/<p class="headline">(.*?)<\/p>/),
+      detail: words(/<p class="sub">(.*?)<\/p>/),
+      action: words(/<a class="btn gold"[^>]*>(.*?)<\/a>/),
+    };
+  }
+  const WAITING = {
+    status: 'Waiting for Ring',
+    headline: 'Checking cameras',
+    detail: undefined,
+    action: undefined,
+  };
+  const EMPTY = {
+    status: 'No camera',
+    headline: 'Check cameras',
+    detail: NONE,
+    action: 'Review cameras',
+  };
+
+  /** Linked and paid. Ring has not been asked for the cameras. */
+  async function paid(devices: FakeDevice[], options: Parameters<typeof setup>[0] = {}) {
+    const context = setup(options);
+    const cookie = cookieOf(await link(context, alice));
+    context.fake.setDevices(alice.accountId, devices);
+    context.fake.setSubscriptions(alice.accountId, plan('d1'));
+    await context.billing.reconcile(alice.accountId);
+    expect(await context.stores.cameras.list([alice.accountId])).toEqual([]);
+    const clips = async () =>
+      (await request(context.app).get('/clips').set('Cookie', cookie).expect(200)).text;
+    const asked = () => context.fake.calls('GET', '/v1/devices').length;
+    return { ...context, cookie, clips, asked };
+  }
+
+  it.each([true, false])('waits for a list that failed, then shows the camera (Drive: %s)', async (drive) => {
+    const context = await paid([DOOR]);
+    if (drive) await connectDrive(context, alice.accountId);
+    context.fake.failNext(DEVICES, 400);
+    for (let i = 0; i < 2; i++) {
+      const page = await context.clips();
+      expect(hero(page)).toEqual(WAITING);
+      expect(page).not.toContain('slim-bar');
+    }
+    expect(context.asked()).toBe(1);
+
+    vi.setSystemTime(NOW + MINUTE);
+    expect(hero(await context.clips()).headline).toBe(
+      drive ? 'Ready for your first clip' : 'Connect Google Drive',
+    );
+    expect(context.asked()).toBe(2);
+  });
+
+  it('waits for a list that is late, and shows it once it is there', async () => {
+    let answer = () => {};
+    const silence = new Promise<void>((done) => {
+      answer = done;
+    });
+    const { fake } = setup();
+    const fetch: typeof fake.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : input;
+      if (new URL(url).pathname === '/v1/devices') await silence;
+      return fake.fetch(input, init);
+    };
+    const context = await paid([DOOR], { fake: { ...fake, fetch }, firstCheckWaitMs: 40 });
+    await connectDrive(context, alice.accountId);
+    expect(hero(await context.clips())).toEqual(WAITING);
+    answer();
+    await vi.waitFor(async () =>
+      expect(hero(await context.clips()).headline).toBe('Ready for your first clip'),
+    );
+    expect(context.asked()).toBe(1);
+  });
+
+  it('says that none are shared only while that is what Ring last answered', async () => {
+    const context = await paid([]);
+    expect(hero(await context.clips())).toEqual(EMPTY);
+    expect(hero(await context.clips())).toEqual(EMPTY);
+    expect(context.asked()).toBe(1);
+
+    context.fake.failNext(DEVICES, 400);
+    await context.coverage.sync(alice.accountId).catch(() => undefined);
+    expect(hero(await context.clips())).toEqual(WAITING);
+    vi.setSystemTime(NOW + MINUTE);
+    expect(hero(await context.clips())).toEqual(EMPTY);
+  });
+
+  it('keeps what is known about cameras, the plan and the sign-in when Ring is silent', async () => {
+    const fail = async (context: Awaited<ReturnType<typeof customer>>) => {
+      context.fake.failNext(DEVICES, 400);
+      await context.coverage.sync(alice.accountId).catch(() => undefined);
+      expect(context.coverage.isCurrent(alice.accountId)).toBe(false);
+      return hero(await context.read('/clips'));
+    };
+    expect(await fail(await customer([{ ...DOOR, encrypted: true }]))).toMatchObject({
+      status: 'No camera',
+      detail: expect.stringContaining('ncrypt') as string,
+    });
+    expect(await fail(await customer([DOOR], ['d2']))).toMatchObject({
+      status: 'No camera',
+      detail: 'No cameras ready to save.',
+    });
+    expect(await fail(await customer([], []))).toMatchObject({ status: 'No plan' });
+
+    const unknown = await customer([], []);
+    unknown.fake.silencePlan(alice.accountId);
+    await unknown.read('/settings?checked=1');
+    expect(hero(await unknown.read('/clips'))).toMatchObject({ status: 'Unconfirmed' });
+
+    const signedOut = await customer([]);
+    await signedOut.signOut();
+    expect(await fail(signedOut)).toMatchObject({ status: 'Ring signed out' });
+  });
+
+  describe('with a second Ring account that Ring did not list', () => {
+    async function two(devices: FakeDevice[], covered: string[]) {
+      const context = await customer(devices, covered);
+      await link(context, second, 'code-2');
+      context.fake.setDevices(second.accountId, [{ id: 'd9', name: 'Barn' }]);
+      context.fake.setSubscriptions(second.accountId, plan('d9'));
+      await context.billing.reconcile(second.accountId);
+      context.fake.failNext(DEVICES, 400);
+      return context;
+    }
+
+    it('says that saving works for the first one, and nothing about the other', async () => {
+      const context = await two([DOOR], ['d1']);
+      await connectDrive(context, alice.accountId);
+      const page = await context.read('/clips');
+      expect(hero(page).headline).toBe('Ready for your first clip');
+      expect(page).not.toMatch(/No camera|no cameras|slim-bar/);
+    });
+
+    it('does not say that it has no cameras when it leads', async () => {
+      const context = await two([DOOR], []);
+      const page = await context.read('/clips');
+      expect(hero(page)).toEqual({ ...WAITING, detail: 'For 1 of 2 Ring accounts.' });
+      expect(page).not.toMatch(/No camera|no cameras/);
+      vi.setSystemTime(NOW + MINUTE);
+      expect(hero(await context.read('/clips')).detail).toContain('Ring account with Barn.');
+    });
+
+    it('leads with the account that Ring said shares none', async () => {
+      const context = await two([], ['d1']);
+      const { detail, ...rest } = hero(await context.read('/clips'));
+      expect(rest).toEqual({ status: EMPTY.status, headline: EMPTY.headline, action: EMPTY.action });
+      expect(detail).toContain(NONE);
+    });
   });
 });
 
@@ -371,15 +541,6 @@ describe('Ring settings that stop clips', () => {
 
   describe('before the first clip', () => {
     const WALK = 'Walk past a camera';
-    async function connectDrive(context: Awaited<ReturnType<typeof customer>>, accountId: string) {
-      const post = await request(context.app).post('/api/drive/connect').set('Cookie', context.cookie)
-        .set('Origin', ORIGIN).type('form').send({ accountId, timeZone: 'America/New_York' }).expect(303);
-      context.google.addCode(`google-${accountId}`);
-      await request(context.app).get('/api/drive/callback').set('Cookie', context.cookie).query({
-        state: new URL(post.headers.location!).searchParams.get('state')!,
-        code: `google-${accountId}`,
-      }).expect(303);
-    }
     async function ready(devices: FakeDevice[]) {
       const context = await customer(devices);
       await connectDrive(context, alice.accountId);

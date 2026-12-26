@@ -1147,7 +1147,11 @@ export function openSqliteStores(
           accountId,
         );
       },
-      async firstGap(accountId, deviceId, { from, lookedBefore, fullBefore, discoverFrom = from }) {
+      async firstGap(
+        accountId,
+        deviceId,
+        { from, lookedBefore, fullBefore, discoverFrom = from, notReadyFor = 0 },
+      ) {
         const row = db
           .prepare(
             `SELECT event_time FROM clips
@@ -1162,6 +1166,9 @@ export function openSqliteStores(
                AND (json_extract(data, '$.reason') = 'no_destination'
                  OR (json_extract(data, '$.reason') = 'failed'
                    AND json_extract(data, '$.lookedAgainAt') IS NULL)
+                 OR (json_extract(data, '$.reason') = 'no_recording' AND event_id IS NOT NULL
+                   AND ?9 > 0
+                   AND coalesce(json_extract(data, '$.lookedAgainAt'), 0) < event_time + ?9)
                  OR (json_extract(data, '$.reason') = 'storage_full' AND event_time < ?5))
              ORDER BY event_time LIMIT 1`,
           )
@@ -1174,6 +1181,7 @@ export function openSqliteStores(
             lookedBefore.no_destination,
             lookedBefore.storage_full,
             discoverFrom,
+            notReadyFor,
           );
         return row && Number(row.event_time);
       },
