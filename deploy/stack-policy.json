@@ -8,7 +8,6 @@
       "Resource": [
         "LogicalResourceId/Server",
         "LogicalResourceId/Address",
-        "LogicalResourceId/Zone",
         "LogicalResourceId/Key",
         "LogicalResourceId/Backups"
       ]
