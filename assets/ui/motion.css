@@ -103,7 +103,7 @@
 .clip.tap { transition: transform .3s var(--settle); cursor: pointer; }
 .clip.tap .play { transform: scale(.82); opacity: 0; transition: transform .3s var(--spring), opacity .12s; }
 @media (hover: hover) {
-  .btn:hover > span { transform: translateY(-7px); filter: brightness(1.06); }
+  .btn:hover > span { transform: translateY(-4px); filter: brightness(1.05); }
   .btn:hover:active > span { transform: translateY(0); }
   .clip.tap:hover { transform: translateY(-6px) rotate(-1deg); }
   .clip.tap:hover .play { transform: none; opacity: 1; }
@@ -116,7 +116,7 @@
    !important is on purpose: it must beat every hook and :hover rule above, whatever its specificity. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  .btn:hover > span, .btn:active > span { transform: translateY(-5px) !important; }
+  .btn:hover > span, .btn:active > span { transform: translateY(-3px) !important; }
   .clip.tap, .clip.tap:hover, .clip.tap:active, .clip.tap .play { transform: none !important; }
   .states > * { transform: none !important; }
   .m-case .copy, .m-case .playhead { opacity: 0 !important; }

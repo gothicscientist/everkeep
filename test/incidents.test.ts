@@ -387,9 +387,9 @@ describe('incidents, timeline, manual MP4 drop-in and case export', () => {
       .get(`/incidents/${id}`)
       .set('Cookie', context.cookie)
       .expect(200);
-    expect(page.text).toContain('Added by you');
+    expect(page.text).toContain('Added');
     expect(page.text).toContain('Garage offline');
-    expect(page.text).toContain('Not tracked for offline gaps: Neighbour driveway');
+    expect(page.text).toContain('Untracked for gaps: Neighbour driveway');
 
     // One-tap Case Bundle ZIP download.
     const zipRes = await request(context.app)
@@ -754,9 +754,9 @@ describe('incidents, timeline, manual MP4 drop-in and case export', () => {
       .attach('file', makeMp4('neighbor-clip'), 'van.mp4')
       .expect(303);
 
-    // 3. Populated index shows clip count, camera count, offline gap count, and Export ready chip.
+    // 3. Populated index shows clip count, camera count, offline gap count, and Ready chip.
     const popIndex = await request(ctx.app).get('/incidents').set('Cookie', cookie).expect(200);
-    expect(popIndex.text).toContain('Export ready');
+    expect(popIndex.text).toContain('>Ready<');
     expect(popIndex.text).toContain('4 clips');
     expect(popIndex.text).toContain('1 offline gap');
     expect(popIndex.text).toContain('New incident');
@@ -795,8 +795,7 @@ describe('incidents, timeline, manual MP4 drop-in and case export', () => {
       .get(`/incidents/${id}`)
       .set('Cookie', cookie)
       .expect(200);
-    expect(noDrive.text).toContain('Google Drive is not connected');
-    expect(noDrive.text).toContain('Summary PDF only until Google Drive is reconnected.');
+    expect(noDrive.text).toContain('Drive disconnected · PDF only');
     expect(noDrive.text).not.toContain('btn gold" data-export-trigger');
 
     // 7. When companion (PC/NAS) is enabled, delete reassurance notes both Google Drive and computer.

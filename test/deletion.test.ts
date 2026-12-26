@@ -175,16 +175,16 @@ function rowsLeft(path: string) {
 describe('delete my account', () => {
   it('says that Ring keeps charging, before and after', async () => {
     const context = await customer();
-    expect((await get(context, '/ring/linked')).text).toContain('href="/account/delete"');
+    expect((await get(context, '/settings')).text).toContain('href="/account/delete"');
     const before = await get(context, '/account/delete').expect(200);
-    expect(before.text).toContain('does not stop Ring from charging you');
+    expect(before.text).toContain('does not cancel Ring billing');
     expect(before.text).toContain('Ring My Apps');
     expect(before.text).not.toContain('trashDrive'); // no Google Drive connected
 
     const response = await remove(context).expect(303);
     expect(response.headers.location).toBe('/account/deleted');
     const after = await request(context.app).get('/account/deleted').expect(200);
-    expect(after.text).toContain('does not stop Ring from charging you');
+    expect(after.text).toContain('does not cancel Ring billing');
     expect(after.text).toContain('remove Everkeep in Ring My Apps');
   });
 

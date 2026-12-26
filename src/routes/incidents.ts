@@ -316,11 +316,10 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
 <section class="panel inc-empty">
   <div class="stack-sm">
     <h2>No incidents yet</h2>
-    <p class="sub">Group clips from multiple cameras, add your own notes or MP4s, and download a clear record in one tap.</p>
+    <p class="sub">Group clips and notes to export a single ZIP and PDF.</p>
   </div>
   ${newIncidentForm('Create incident')}
 </section>
-<p class="clip-links"><a href="/clips">Clips</a><a href="/ring/linked">Your cameras</a></p>
 </div>`;
     } else {
       const summaries = await Promise.all(
@@ -344,11 +343,10 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
           const updated = dateAndTime(item.updatedAt, timeZone);
 
           const statusChip = {
-            ready: '<span class="chip">Export ready</span>',
-            drive_off:
-              '<span class="chip warn"><span aria-hidden="true">!</span>&nbsp;Google Drive disconnected</span>',
-            elsewhere: '<span class="chip off">Not in Google Drive</span>',
-            none_saved: '<span class="chip off">No saved clips yet</span>',
+            ready: '<span class="chip">Ready</span>',
+            drive_off: '<span class="chip warn">Drive off</span>',
+            elsewhere: '<span class="chip off">Not in Drive</span>',
+            none_saved: '<span class="chip off">No clips</span>',
             empty: '<span class="chip off">Empty</span>',
           }[exportState(timeline, driveReady.get(item.accountId) ?? false)];
 
@@ -357,14 +355,14 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
             metaParts.push(`<span>${plural(totalClips, 'clip', 'clips')}</span>`);
             metaParts.push(`<span>${plural(cameraCount, 'camera', 'cameras')}</span>`);
           } else {
-            metaParts.push('<span>No clips yet</span>');
+            metaParts.push('<span>No clips</span>');
           }
           if (gapCount > 0) {
             metaParts.push(
-              `<span class="inc-gap-inline"><span aria-hidden="true">!</span> ${plural(gapCount, 'offline gap', 'offline gaps')}</span>`,
+              `<span class="inc-gap-inline">${plural(gapCount, 'offline gap', 'offline gaps')}</span>`,
             );
           }
-          metaParts.push(`<span>Updated ${updated.date}</span>`);
+          metaParts.push(`<span>${updated.date}</span>`);
 
           const noteLine = item.note.trim().split('\n')[0] ?? '';
           const noteHtml = noteLine
@@ -384,14 +382,12 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
 
       body = `<div class="inc-page stack">
 <details class="panel inc-disclosure">
-  <summary><span>New incident</span><span class="inc-summary-hint">Create a folder</span></summary>
+  <summary><span>New incident</span></summary>
   <div class="inc-disclosure-body">
-    <p class="sub">Group clips from multiple cameras, add your own notes or MP4s, and download a clear record.</p>
     ${newIncidentForm('Create incident')}
   </div>
 </details>
 <ul class="inc-list">${cards}</ul>
-<p class="clip-links"><a href="/clips">Clips</a><a href="/ring/linked">Your cameras</a></p>
 </div>`;
     }
 
@@ -523,53 +519,34 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
 
       let noticeHtml = '';
       if (state === 'drive_off') {
-        noticeHtml = `<aside class="notice warn">
-  <strong>Google Drive is not connected</strong>
-  <p>Reconnect Google Drive to include your MP4 files in the ZIP bundle. Your clear summary PDF is still available now. <a href="/ring/linked">Connect Google Drive</a></p>
-</aside>`;
+        noticeHtml = `<aside class="slim-bar warn"><span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>Drive disconnected · PDF only</span></span><span class="slim-bar-actions"><a class="slim-bar-link" href="/ring/linked">Reconnect</a></span></aside>`;
       } else if (state === 'none_saved') {
-        noticeHtml = `<aside class="notice warn">
-  <strong>No saved MP4s in this incident yet</strong>
-  <p>Clips that are still copying or were not saved are documented in the summary PDF.</p>
-</aside>`;
+        noticeHtml = `<aside class="slim-bar warn"><span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>No saved MP4s yet · PDF ready</span></span></aside>`;
       } else if (state === 'elsewhere') {
-        noticeHtml = `<aside class="notice warn">
-  <strong>${outsideDrive.length === 1 ? 'This video is' : 'These videos are'} ${outsideDriveOnPc ? 'only on your PC or NAS' : 'not in Google Drive'}</strong>
-  <p>The ZIP can hold only videos from Google Drive, so it has just the summary PDF.${outsideDriveOnPc ? ' Copy the MP4 from your PC or NAS yourself.' : ''}</p>
-</aside>`;
+        noticeHtml = `<aside class="slim-bar warn"><span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>${outsideDriveOnPc ? 'Clips only on PC/NAS' : 'Clips not in Drive'} · PDF only</span></span></aside>`;
       }
 
       const statusNotes: string[] = [];
-      if (state === 'drive_off') {
-        statusNotes.push('Summary PDF only until Google Drive is reconnected.');
-      } else if (state === 'none_saved') {
-        statusNotes.push('Summary PDF ready. Add or wait for saved clips to bundle MP4s.');
-      } else if (state === 'elsewhere') {
-        statusNotes.push('Summary PDF only. The ZIP has no videos.');
-      } else {
-        statusNotes.push('Plain MP4s and a clear summary PDF.');
+      if (state === 'ready') {
         const caveats: string[] = [];
         if (waitingCount > 0) caveats.push(`${waitingCount} copying`);
         if (notSavedCount > 0) caveats.push(`${notSavedCount} not saved`);
-        if (caveats.length > 0) {
-          statusNotes.push(`Also noted in the PDF: ${caveats.join(', ')}.`);
-        }
+        if (caveats.length > 0) statusNotes.push(`Also in PDF: ${caveats.join(', ')}.`);
       }
       if (outsideDrive.length > 0 && state !== 'elsewhere') {
-        const one = outsideDrive.length === 1;
         statusNotes.push(
-          `${plural(outsideDrive.length, 'saved clip is', 'saved clips are')} ${outsideDriveOnPc ? 'only on your PC or NAS' : 'not in Google Drive'}, so the ZIP leaves ${one ? 'it' : 'them'} out.`,
+          `${plural(outsideDrive.length, 'clip', 'clips')} ${outsideDriveOnPc ? 'only on PC/NAS' : 'not in Drive'} left out of ZIP.`,
         );
       }
 
       const buttonsHtml = state !== 'ready'
         ? `<div class="row">
-    <a class="btn" href="/incidents/${encodedId}/summary.pdf"><span>Download summary (PDF)</span></a>
-    <a class="btn soft" data-export-trigger href="/incidents/${encodedId}/export.zip"><span>Download bundle (ZIP)</span></a>
+    <a class="btn" href="/incidents/${encodedId}/summary.pdf"><span>Summary PDF</span></a>
+    <a class="btn soft" data-export-trigger href="/incidents/${encodedId}/export.zip"><span>Bundle ZIP</span></a>
   </div>`
         : `<div class="row">
-    <a class="btn gold" data-export-trigger href="/incidents/${encodedId}/export.zip"><span>Download case bundle (ZIP)</span></a>
-    <a class="btn soft" href="/incidents/${encodedId}/summary.pdf"><span>Download summary (PDF)</span></a>
+    <a class="btn gold" data-export-trigger href="/incidents/${encodedId}/export.zip"><span>Download ZIP</span></a>
+    <a class="btn soft" href="/incidents/${encodedId}/summary.pdf"><span>Summary PDF</span></a>
   </div>`;
 
       heroHtml = `<section class="panel m-case" data-state="idle" data-export-url="/incidents/${encodedId}/export.zip">
@@ -659,8 +636,9 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
             });
           }
 
-          // 11% is at least 24 px on the smallest phones. The style sheet has a class for each 1%.
-          const { blocks, rows } = layoutLane(items, { min: 11, step: 1 });
+          // Reserve the tap width before grouping, so adjoining links never overlap.
+          // At 320 px the lane is 244 px wide, and 19% gives each link at least 46 px.
+          const { blocks, rows } = layoutLane(items, { min: 19, step: 1 });
           const segs = blocks.map(({ status, left, width, row, open, items: held }) => {
             const look = LANE_LOOK[status];
             const cls = open ? `${look.cls} open` : look.cls;
@@ -690,18 +668,18 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
 
       laneBarHtml = `<section class="time-card" aria-label="Multi-camera timeline">
   <div class="spread">
-    <h2>Multi-camera timeline</h2>
+    <h2>Timeline</h2>
     <span class="lane-window">${escapeHtml(windowDateLabel)} · ${escapeHtml(startDt.time)} – ${escapeHtml(endDt.time)}</span>
   </div>
   <ul class="lane-legend" aria-label="Timeline key">
     <li><span class="leg-swatch saved" aria-hidden="true">✓</span><span>Saved</span></li>
-    <li><span class="leg-swatch waiting" aria-hidden="true">…</span><span>Dashed = copying or waiting</span></li>
-    <li><span class="leg-swatch owner" aria-hidden="true">+</span><span>Added by you</span></li>
+    <li><span class="leg-swatch waiting" aria-hidden="true">…</span><span>Copying</span></li>
+    <li><span class="leg-swatch owner" aria-hidden="true">+</span><span>Added</span></li>
     <li><span class="leg-swatch unsaved" aria-hidden="true">—</span><span>Not saved</span></li>
     <li><span class="leg-swatch gap" aria-hidden="true">!</span><span>Offline</span></li>${
       timeline.gaps.some(endNotKnown)
         ? `
-    <li><span class="leg-swatch gap open" aria-hidden="true">!</span><span>Fading = offline, end not known</span></li>`
+    <li><span class="leg-swatch gap open" aria-hidden="true">!</span><span>End unknown</span></li>`
         : ''
     }
   </ul>
@@ -740,10 +718,10 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
                 return `<li${idAttr} class="inc-row">
   <span class="thumb owner"><span class="thumb-label" aria-hidden="true">MP4</span><span class="tick busy" aria-hidden="true">+</span></span>
   <div class="grow inc-row-body">
-    <div class="inc-row-top"><strong>${escapeHtml(item.cameraName)}</strong> <span class="tag">Added by you</span></div>
-    <p class="inc-row-sub">${when.date}, ${when.time}${dur ? ` · ${dur}` : ''} · ${escapeHtml(item.manual.fileName)}</p>
+    <div class="inc-row-top"><strong>${escapeHtml(item.cameraName)}</strong> <span class="tag">Added</span></div>
+    <p class="inc-row-sub">${when.time} · ${when.date}${dur ? ` · ${dur}` : ''}</p>
   </div>
-  <form class="inline" method="post" action="/api/incidents/${encodedId}/manual/${encodeURIComponent(item.manual.id)}/remove"><button class="btn soft sm" type="submit"><span>Remove</span></button></form>
+  <form class="inline" method="post" action="/api/incidents/${encodedId}/manual/${encodeURIComponent(item.manual.id)}/remove"><button class="cam-recheck" type="submit">Remove</button></form>
 </li>`;
               }
               const { item } = entry;
@@ -763,14 +741,19 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
                   });
                 }
               }
-              const statusCls = item.clip.status === 'not_saved' ? 'bad' : 'sub';
+              const statusExtra =
+                item.clip.status === 'saved'
+                  ? item.clip.partial
+                    ? ' · <span class="clip-state waiting">Partial</span>'
+                    : ''
+                  : ` · <span class="${item.clip.status === 'not_saved' ? 'bad' : 'sub'}">${escapeHtml(item.statusLabel)}</span>`;
               return `<li${idAttr} class="inc-row">
   <span class="thumb">${picture}${clipTick(item.clip.status)}</span>
   <div class="grow inc-row-body">
-    <div class="inc-row-top"><strong>${escapeHtml(item.cameraName)}</strong> <span class="inc-row-meta">${escapeHtml(item.eventLabel)}${dur ? ` · ${dur}` : ''}</span></div>
-    <p class="inc-row-sub">${when.date}, ${when.time} · <span class="${statusCls}">${escapeHtml(item.statusLabel)}</span>${item.clip.partial ? ' · Ring had only part of it.' : ''}</p>
+    <div class="inc-row-top"><strong>${escapeHtml(item.eventLabel)}</strong> <span class="inc-row-meta">· ${escapeHtml(item.cameraName)}</span></div>
+    <p class="inc-row-sub">${when.time}${dur ? ` · ${dur}` : ''} · ${when.date}${statusExtra}</p>
   </div>
-  <form class="inline" method="post" action="/api/incidents/${encodedId}/clips/${encodeURIComponent(item.clip.id)}/remove"><button class="btn soft sm" type="submit"><span>Remove</span></button></form>
+  <form class="inline" method="post" action="/api/incidents/${encodedId}/clips/${encodeURIComponent(item.clip.id)}/remove"><button class="cam-recheck" type="submit">Remove</button></form>
 </li>`;
             })
             .join('')}</ul>`
@@ -883,9 +866,9 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
 ${heroHtml}
 ${laneBarHtml}
 <section class="stack-sm">
-  <h2>Timeline</h2>
+  <h2>Clips</h2>
   ${entriesHtml}
-  ${timeline.untrackedCameras.length ? `<p class="sub">Not tracked for offline gaps: ${escapeHtml(timeline.untrackedCameras.join(', '))}.</p>` : ''}
+  ${timeline.untrackedCameras.length ? `<p class="sub">Untracked for gaps: ${escapeHtml(timeline.untrackedCameras.join(', '))}.</p>` : ''}
 </section>
 ${verifyHtml}
 ${notesPreviewHtml}
@@ -895,7 +878,6 @@ ${notesPreviewHtml}
   ${editSection}
 </div>
 ${deleteSection}
-<p class="clip-links"><a href="/incidents">All incidents</a><a href="/clips">Clips</a></p>
 </div>`,
       { nav: 'incidents' },
     );

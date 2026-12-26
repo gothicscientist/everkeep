@@ -93,7 +93,7 @@ describe('restore drill', () => {
     });
     after.stores.checkKey(after.cipher);
     const page = await request(after.app)
-      .get('/ring/linked')
+      .get('/settings')
       .set('Cookie', server.cookie)
       .expect(200);
     expect(page.text).toContain(alice.email);

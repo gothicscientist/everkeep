@@ -124,12 +124,11 @@ describe('Pine v4 Aurora live state, billing wording and Drive-only compliance',
       .get('/clips')
       .set('Cookie', context.cookie)
       .expect(200);
-    expect(pausedClips.text).toContain('Not saving yet');
-    expect(pausedClips.text).toMatch(/<a class="btn gold" href="\/ring\/linked"><span>Connect Google Drive/);
+    expect(pausedClips.text).toContain('<span>Setup</span>');
+    expect(pausedClips.text).toMatch(/<a class="btn gold" href="\/ring\/linked"><span>Connect Drive/);
     expect(pausedClips.text).not.toContain('class="vault m-live is-live"');
     expect(pausedClips.text).not.toContain('data-coverage-nudge');
 
-    // Connect Google Drive: aurora turns ON, live status says "Saving new clips", nudge names Garage only (not Encrypted Shed).
     await connectDrive(context);
     const liveStatus = await request(context.app)
       .get('/api/status')
@@ -144,10 +143,10 @@ describe('Pine v4 Aurora live state, billing wording and Drive-only compliance',
       .set('Cookie', context.cookie)
       .expect(200);
     expect(liveClips.text).toContain('class="vault m-live is-live"');
-    expect(liveClips.text).toContain('Saving new clips');
+    expect(liveClips.text).toContain('<span>Saving</span>');
     expect(liveClips.text).toContain('data-coverage-nudge');
-    expect(liveClips.text).toContain('Garage · $2.99 per month in Ring My Apps.');
-    expect(liveClips.text).not.toContain('Encrypted Shed · $2.99');
+    expect(liveClips.text).toContain('Garage not in plan · $2.99/mo');
+    expect(liveClips.text).not.toContain('Encrypted Shed not in plan');
   });
 
   it('shows "Paid through" (never "Renews") in Settings, and stays strictly Drive-only when PC/NAS is off', async () => {
@@ -158,11 +157,10 @@ describe('Pine v4 Aurora live state, billing wording and Drive-only compliance',
       .get('/settings')
       .set('Cookie', context.cookie)
       .expect(200);
-    expect(settings.text).toContain('Automatic backup');
+    expect(settings.text).toContain('<h2>Plan</h2>');
     expect(settings.text).toContain('Paid through');
     expect(settings.text).not.toMatch(/\bRenews\b/i);
-    expect(settings.text).toContain('Clips are saved without sound.');
-    expect(settings.text).toContain('open Ring My Apps in the Ring app');
+    expect(settings.text).toContain('Ring My Apps');
 
     // Drive-only guard (DEC-005 & Board 003 §9): zero PC or NAS mentions across all pages when companion=false.
     for (const path of [
@@ -359,6 +357,57 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
       attempts: 0,
     });
 
+  it('allows same-origin incident saves from Clips and rejects missing, null and foreign origins', async () => {
+    const context = await linked();
+    await connectDrive(context);
+    await addClip(context, 's1', 'saved');
+    const { app, cookie, stores } = context;
+    const created = await request(app).post('/api/incidents')
+      .set({ Cookie: cookie, Origin: ORIGIN }).type('form').send({ title: 'Porch' }).expect(303);
+    const incident = created.headers.location!;
+    const id = incident.split('/').pop()!;
+    const action = `/api${incident}/clips`;
+    const clips = await request(app).get('/clips').set('Cookie', cookie).expect(200);
+    expect(clips.headers['referrer-policy']).toBe('same-origin');
+    expect(clips.text).toContain(`formaction="${action}"`);
+    expect((await request(app).get('/clips')).headers['referrer-policy']).toBe('no-referrer');
+    for (const origin of [undefined, 'null', 'https://other.example']) {
+      const post = request(app).post(action).set('Cookie', cookie);
+      if (origin) post.set('Origin', origin);
+      await post.type('form').send({ clipId: 's1' }).expect(403);
+    }
+    expect(await stores.incidents.listClips(id)).toHaveLength(0);
+    await request(app).post(action).set({ Cookie: cookie, Origin: ORIGIN })
+      .type('form').send({ clipId: 's1' }).expect(303).expect('Location', incident);
+    expect(await read(context, incident)).toContain(`action="${action}/s1/remove"`);
+    expect(await read(context, '/clips')).toContain(`href="${incident}">In Porch`);
+  });
+
+  it.each([0, 1, 2])('counts exactly %i saving rows when other paid cameras are offline', async (saving) => {
+    const context = await linked();
+    await connectDrive(context);
+    vi.setSystemTime(NOW + 60_000);
+    context.fake.setDevices(alice.accountId, [
+      { id: 'd1', name: 'Front Door', offline: saving < 1 },
+      { id: 'd2', name: 'Garage', offline: saving < 2 },
+    ]);
+    context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1', 'd2'], expiresAt: NOW + DAY }]);
+    await context.maintain();
+    const page = await read(context, '/ring/linked');
+    expect(page).toContain(`${saving} of 2 saving`);
+    expect(page.match(/>Saving<\/span>/g) ?? []).toHaveLength(saving);
+    expect(page.match(/>Offline<\/span>/g) ?? []).toHaveLength(2 - saving);
+  });
+
+  it.each(['UTC', 'US/Eastern'])('keeps the selected zone %s after a reload', async (timeZone) => {
+    const context = await linked();
+    await request(context.app).post('/api/settings/timezone')
+      .set({ Cookie: context.cookie, Origin: ORIGIN }).type('form').send({ timeZone }).expect(303);
+    const page = await read(context, '/settings');
+    expect(page).toContain(`<option selected>${timeZone}</option>`);
+    expect(page.match(/<option selected>/g)).toHaveLength(1);
+  });
+
   /** The Clips page with its real script, in a browser stand-in that talks to the real app. */
   async function openClips(context: Context) {
     const window = new Window({ url: `${ORIGIN}/clips` });
@@ -372,6 +421,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
       setInterval: (poll: () => Promise<void>) => (tick = poll),
       location: { href: `${ORIGIN}/clips`, reload },
       localStorage: window.localStorage,
+      addEventListener: window.addEventListener.bind(window),
       scrollY: 0,
       innerHeight: 300,
       scrollBy: (_x: number, y: number) => void (page.scrollY += y),
@@ -430,8 +480,8 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
 
   it('changes the words with the glow when Google Drive signs out', async () => {
     for (const [waiting, before] of [
-      [true, 'Copying new clip'],
-      [false, 'Saving new clips'],
+      [true, 'Copying'],
+      [false, 'Saving'],
     ] as const) {
       const context = await linked(false);
       await connectDrive(context);
@@ -444,7 +494,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
       await tab.check();
       expect(tab.glows()).toBe(false);
       expect(tab.state()).toBe('idle');
-      expect(tab.words()).toContain('Google Drive signed out');
+      expect(tab.words()).toContain('Drive signed out');
       expect(tab.words()).not.toContain(before);
       expect(tab.words()).not.toContain('✓');
     }
@@ -460,16 +510,16 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
 
     await addClip(context, 'w1', 'waiting');
     await tab.check();
-    expect(tab.words()).toContain('Copying new clip');
+    expect(tab.words()).toContain('Copying');
     expect(tab.state()).toBe('copying');
     expect(tab.document.querySelector('[data-live-list]')!.textContent).toContain('Copying');
 
     const clip = (await context.stores.clips.get('w1'))!;
     await context.stores.clips.update({ ...clip, status: 'saved' });
     await tab.check();
-    expect(tab.words()).toContain('Saving new clips');
+    expect(tab.words()).toContain('Saving');
     expect(tab.state()).toBe('idle');
-    expect(tab.document.querySelector('[data-live-list]')!.textContent).toContain('Saved');
+    expect(tab.document.querySelector('[data-clip="w1"]')!.getAttribute('data-status')).toBe('saved');
     expect(from.value).toBe('2026-12-24');
     expect(tab.document.contains(from as never)).toBe(true);
   });
@@ -489,7 +539,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     }
     const tab = await openClips(context);
     const list = () => tab.document.querySelector('[data-live-list]')!;
-    const menu = (id: string) => tab.document.querySelector(`[data-clip="${id}"] .clip-add`)!;
+    const menu = (id: string) => tab.document.querySelector(`[data-clip="${id}"] .clip-more`)!;
     const focused = () => tab.document.activeElement!;
     // This test page has no layout, so it checks how the focus was asked for.
     // The scroll position itself is checked in Chrome: docs/design-boards/clips-archive/capture.mjs.
@@ -581,27 +631,25 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
 
     await addClip(context, 'w1', 'waiting');
     await tab.check();
-    expect(hero().textContent).toContain('Your first clip is on its way');
+    expect(hero().textContent).toContain('First clip on its way');
     expect(hero().matches('.go')).toBe(false);
 
     const clip = (await context.stores.clips.get('w1'))!;
     await context.stores.clips.update({ ...clip, status: 'saved' });
     await tab.check();
-    expect(hero().textContent).toContain('Your first clip is saved');
+    expect(hero().textContent).toContain('First clip saved');
     expect(hero().matches('.m-first.go')).toBe(true);
-    expect(said()).toBe('Your first clip is saved');
+    expect(said()).toBe('First clip saved');
 
-    // Opened later, the page says the same and does not play it again.
     const later = await openClips(context);
     await later.check();
     expect(later.document.querySelector('.m-first')).not.toBeNull();
     expect(later.document.querySelector('.go')).toBeNull();
 
-    // The second save is an everyday one.
     await addClip(context, 's2', 'saved');
     await tab.check();
     expect(tab.document.querySelector('.m-first')).toBeNull();
-    expect(hero().textContent).toContain('clips kept.');
+    expect(hero().textContent).toContain('clips saved');
   });
 
   it('keeps the clips in place under a new one, but shows it at the top of the page', async () => {
@@ -651,10 +699,10 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     await tab.check();
     expect(tab.glows()).toBe(false);
     expect(tab.state()).toBe('idle');
-    expect(tab.words()).toContain('Ring is signed out');
-    expect(tab.words()).not.toContain('Copying new clip');
+    expect(tab.words()).toContain('Ring signed out');
+    expect(tab.words()).not.toContain('Copying');
     for (const path of ['/settings', '/ring/linked']) {
-      expect(await read(context, path), path).toContain('Ring is signed out');
+      expect(await read(context, path), path).toContain('Ring signed out');
     }
   });
 
@@ -668,17 +716,17 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
       context.stores.cameras.observe({ accountId: alice.accountId, deviceId, at, state: 'offline', source: 'event' });
 
     vi.setSystemTime(NOW + DAY);
-    await offline('d2', NOW + 1000); // not in the plan
+    await offline('d2', NOW + 1000);
     await tab.check();
     expect(notice().textContent).toBe('');
 
     await offline('d1', NOW + 1000);
     await tab.check();
     expect(notice().hasAttribute('hidden')).toBe(false);
-    expect(notice().textContent).toContain('Front Door is offline since 3:00 PM, Dec 25, 2026');
+    expect(notice().textContent).toContain('Front Door offline · since 3:00 PM, Dec 25, 2026');
     expect(notice().textContent).not.toContain('Garage');
-    expect(tab.glows()).toBe(false); // it was the only camera that is saved
-    expect(tab.words()).toContain('Cameras are offline');
+    expect(tab.glows()).toBe(false);
+    expect(tab.words()).toContain('Offline');
     await tab.matchesReload();
   });
 
@@ -691,33 +739,29 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const tab = await openClips(context);
     const notice = () => tab.document.querySelector('[data-live-notice]')!;
     const activity = () => read(context, '/activity');
-    expect(notice().textContent).toContain('Front <Door> is offline');
-    expect(tab.words()).toContain('Cameras are offline');
-    expect(tab.list()).toMatch(/Offline since/);
+    expect(notice().textContent).toContain('Front <Door> offline');
+    expect(tab.words()).toContain('Offline');
+    expect(tab.list()).toMatch(/Offline.*since/);
     expect(await activity()).toMatch(/>since \d/);
 
-    // The scheduled check fails. The open page follows by itself.
     context.fake.failNext('GET /v1/devices', 400);
     await context.maintain();
     await tab.check();
-    expect(notice().textContent).toContain('Front <Door> was offline when Ring last told us');
-    expect(notice().textContent).toContain('this may have changed');
-    expect(notice().textContent).not.toMatch(/is offline|records nothing/);
-    expect(tab.words()).toContain('Cameras may be offline');
-    expect(tab.words()).not.toContain('Cameras are offline');
+    expect(notice().textContent).toContain('Front <Door> last seen offline');
+    expect(notice().textContent).not.toMatch(/records nothing/);
+    expect(tab.words()).toContain('Offline');
     expect(tab.glows()).toBe(false);
-    expect(tab.list()).toMatch(/Offline from .+, end not known/);
+    expect(tab.list()).toMatch(/Offline.*from .+, end not known/);
     expect(tab.list()).not.toContain('since');
     expect(await activity()).toMatch(/>from \d.+, end not known/);
     expect(await activity()).not.toMatch(/>since \d/);
     await tab.matchesReload();
 
-    // Ring answers again, and the camera is still off.
     await context.maintain();
     await tab.check();
-    expect(notice().textContent).toContain('Front <Door> is offline');
-    expect(tab.words()).toContain('Cameras are offline');
-    expect(tab.list()).toMatch(/Offline since/);
+    expect(notice().textContent).toContain('Front <Door> offline');
+    expect(tab.words()).toContain('Offline');
+    expect(tab.list()).toMatch(/Offline.*since/);
     expect(await activity()).toMatch(/>since \d/);
 
     const connection = (await context.stores.connections.get(alice.accountId))!;
@@ -727,8 +771,8 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     );
     await tab.check();
     expect(notice().hasAttribute('hidden')).toBe(true);
-    expect(tab.words()).toContain('Ring is signed out');
-    expect(tab.list()).toMatch(/Offline from .+, end not known/);
+    expect(tab.words()).toContain('Ring signed out');
+    expect(tab.list()).toMatch(/Offline.*from .+, end not known/);
     expect(await activity()).toMatch(/>from \d.+, end not known/);
   });
 
@@ -759,7 +803,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(await week(context)).toEqual([]);
     const page = await read(context, '/activity');
     expect(page).toContain('No clips saved.');
-    expect(page).toContain('Nothing yet.');
+    expect(page).toContain('No activity yet.');
   });
 
   it('counts every clip of the past week, on a busy week too', async () => {
@@ -800,7 +844,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     window.document.write(await read(context, '/activity'));
     expect(window.document.querySelectorAll('.rows > li')).toHaveLength(30);
     // The numbers are on the page, not in a hover text that phones and keyboards never show.
-    expect(window.document.querySelector('.bar-key')!.textContent).toBe('282 saved 1 not saved');
+    expect(window.document.querySelector('.bar-key')!.textContent).toBe('282 saved 1 missed');
     expect(window.document.querySelectorAll('.bars [title]')).toHaveLength(0);
   });
 
@@ -825,7 +869,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(days.filter((day) => !day.endsWith(': 0 saved'))).toEqual([bar]);
   });
 
-  it('speaks of two offline cameras in the plural', async () => {
+  it('summarizes multiple offline cameras cleanly in one slim bar', async () => {
     const context = await linked(false);
     context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1', 'd2'], expiresAt: NOW + 30 * DAY }]);
     await context.maintain();
@@ -834,10 +878,10 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const offline = (deviceId: string) =>
       context.stores.cameras.observe({ accountId: alice.accountId, deviceId, at: NOW + 1000, state: 'offline', source: 'event' });
     await offline('d1');
-    expect(await read(context, '/clips')).toContain('It records nothing until it is back. Check its power');
+    expect(await read(context, '/clips')).toContain('Front Door offline');
     await offline('d2');
     const both = await read(context, '/clips');
-    expect(both).toContain('They record nothing until they are back. Check their power and Wi-Fi.');
+    expect(both).toContain('2 cameras offline');
     expect(both).not.toContain('It records nothing');
   });
 
@@ -845,10 +889,10 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const stopped = async (context: Context, name: string) => {
       const tab = await openClips(context);
       expect(tab.glows(), name).toBe(false);
-      expect(tab.words(), name).toContain('No camera to save');
+      expect(tab.words(), name).toContain('No camera');
       const hero = tab.document.querySelector('[data-live-poll]')!;
-      expect(hero.textContent, name).toContain('Everkeep has no camera from Ring right now.');
-      expect(hero.textContent, name).not.toMatch(/Saving new clips|Ready for your first clip/);
+      expect(hero.textContent, name).toContain('No cameras shared from Ring.');
+      expect(hero.textContent, name).not.toMatch(/Ready for your first clip/);
       expect(hero.querySelector('a[href="/ring/linked"]')?.textContent, name).toContain('Review cameras');
       return tab;
     };
@@ -895,21 +939,19 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     context.fake.setSubscriptions(alice.accountId, []); // Ring no longer lists it
     await context.maintain();
     const tab = await openClips(context);
-    expect(tab.words()).toContain('Your plan ended Dec 27, 2026');
+    expect(tab.words()).toContain('Ended Dec 27, 2026');
     const check = tab.document.querySelector('[data-live-poll] a[href="/ring/linked"]');
     expect(check?.textContent).toContain('How to restart');
 
     const ended = await read(context, '/settings');
-    expect(ended).toContain('Your plan ended Dec 27, 2026.');
-    expect(ended).toContain('Restart your plan in Ring My Apps');
-    expect(ended).not.toContain('Change or cancel');
+    expect(ended).toContain('Ended Dec 27, 2026');
+    expect(ended).toContain('Open Ring My Apps');
 
-    // Paid again: the page asks Ring, without waiting for a webhook.
     context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1'], expiresAt: NOW + 33 * DAY }]);
     const active = await read(context, '/settings');
     expect(active).toContain('Paid through Jan 27, 2027');
-    expect(active).toContain('Change or cancel');
-    expect(active).not.toContain('Restart your plan');
+    expect(active).toContain('Manage or cancel anytime in Ring My Apps.');
+    expect(active).not.toContain('Restart Everkeep');
   });
 
   it('shows Settings, and how to start, when there is no plan or Ring does not answer', async () => {
@@ -918,28 +960,40 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     await context.stores.billing.put({ accountId: alice.accountId, coverage: [], updatedAt: NOW });
     context.fake.failNext('GET /v1/accounts/me/subscriptions', 403);
     const page = await read(context, '/settings');
-    expect(page).toContain('Plan not confirmed');
-    expect(page).toContain('Ring did not answer. Try again in a few minutes.');
-    expect(page).toContain('<summary>If you have no plan yet</summary>');
-    expect(page).not.toContain('Start your plan');
-    expect(page).not.toContain('Ring shows no active plan');
-    expect(page).toContain('Change or cancel');
-    // Ring answers again.
-    expect(await read(context, '/settings')).toContain('Start your plan in the Ring Appstore');
-    expect(page).not.toContain('Your plan ended');
+    expect(page).toContain('Unconfirmed');
+    expect(page).toContain('Ring did not answer. Try again shortly.');
+    expect(page).toContain('<summary>Need a plan?</summary>');
+    expect(page).not.toContain('No active plan found yet');
+    expect(page).toContain('Manage or cancel anytime in Ring My Apps.');
+    expect(await read(context, '/settings')).toContain('Find Everkeep in Appstore');
+    expect(page).not.toContain('Ended ');
   });
 
-  it('puts Google Drive first until it is connected, then lands on Clips', async () => {
+  it('puts Google Drive first with silent timezone auto-detect, and allows timezone change in Settings', async () => {
     const context = await linked(false);
     const before = await read(context, '/ring/linked');
     expect(before).toContain('<h1>One step left</h1>');
-    expect(before.indexOf('Connect Google Drive')).toBeLessThan(before.indexOf('cameras covered'));
-    expect(before).toContain('<select name="timeZone" data-guess-zone>');
+    expect(before.indexOf('Connect Google Drive')).toBeLessThan(before.indexOf('<h2>Cameras</h2>'));
+    // Silent hidden timezone input on onboarding (no raw dropdown clutter).
+    expect(before).toContain('<input type="hidden" name="timeZone" value="America/New_York" data-guess-zone>');
+    expect(before).not.toContain('<select name="timeZone"');
     await connectDrive(context);
     const after = await read(context, '/ring/linked');
     expect(after).toContain('<h1>Your cameras</h1>');
     expect(after).not.toContain('panel todo');
-    // The customer's own choice is never replaced by a guess.
+    // Manual timezone override is tucked cleanly in Settings.
+    const settings = await read(context, '/settings');
+    expect(settings).toContain('action="/api/settings/timezone"');
+    expect(settings).toContain('<select name="timeZone">');
+    await request(context.app)
+      .post('/api/settings/timezone')
+      .set('Cookie', context.cookie)
+      .set('Origin', ORIGIN)
+      .type('form')
+      .send({ timeZone: 'America/Los_Angeles' })
+      .expect(303)
+      .expect('Location', '/settings?tz=1');
+    expect(await read(context, '/settings')).toContain('America/Los_Angeles');
     await signDriveOut(context);
     const again = await read(context, '/ring/linked');
     expect(again).toContain('Reconnect Google Drive');
@@ -970,10 +1024,10 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     await tab.check();
     expect(tab.list()).toContain('Waiting: Google Drive is full');
     expect(tab.list()).not.toContain('Copying');
-    expect(tab.words()).toContain('Google Drive is full');
-    expect(tab.words()).not.toContain('Copying new clip');
+    expect(tab.words()).toContain('Drive full');
+    expect(tab.words()).not.toContain('Copying');
     expect(tab.glows()).toBe(false);
-    expect(await read(context, '/settings')).toContain('Full · Free up space today');
+    expect(await read(context, '/settings')).toContain('<div class="bad">Full</div>');
     await tab.matchesReload();
 
     // Space again: it copies again.
@@ -1054,7 +1108,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(tab.offer()).toContain('Garage');
 
     // The button works on a card that arrived later, and the choice survives every refresh.
-    const button = tab.document.querySelector('[data-dismiss-nudge] span') as unknown as {
+    const button = tab.document.querySelector('[data-dismiss-nudge]') as unknown as {
       click(): void;
     };
     button.click();
@@ -1094,7 +1148,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const waiting = await attach('w1', 'waiting');
     expect(waiting).toMatch(/class="lane-seg waiting [^>]*title="Motion. Copying"/);
     expect(waiting).not.toContain('lane-seg unsaved');
-    expect(waiting).toContain('Dashed = copying or waiting');
+    expect(waiting).toContain('<span>Copying</span>');
     expect(await attach('n1', 'not_saved')).toContain('lane-seg unsaved');
     expect(waiting).not.toMatch(/1-page|one-page/i);
     const css = (await request(context.app).get('/assets/pine-v4.css')).text;
@@ -1111,9 +1165,9 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const paths = ['/clips', '/incidents', '/settings', '/ring/linked', '/account/delete'];
     for (const path of paths) {
       const buttons = (await read(context, path)).match(/<button[^>]*>/g) ?? [];
-      for (const button of buttons) expect(button, path).toContain('class="btn');
+      for (const button of buttons) expect(button, path).toMatch(/class="(btn|icon-btn|cam-recheck)/);
     }
-    expect(await read(context, '/ring/linked')).toContain('<span>Check Encrypted Shed again</span>');
+    expect(await read(context, '/ring/linked')).toContain('Recheck<span class="sr-only"> Encrypted Shed</span>');
   });
 
   it('has an icon for browser tabs', async () => {
@@ -1174,14 +1228,13 @@ describe('Board 006 follow-ups: links and words', () => {
     }
   });
 
-  it('says why Ring may leave a camera out', async () => {
+  it('says why Ring may leave a camera out in Help and when none are shared', async () => {
     const context = await linked(false);
     expect(await read(context, '/help')).toContain(
       'Ring does not share cameras with end-to-end encryption.',
     );
-    expect(await read(context, '/ring/linked')).toContain('Is a camera missing here?');
     context.fake.setDevices(alice.accountId, []);
-    expect(await read(context, '/ring/linked')).toContain('Ring shared no cameras with Everkeep.');
+    expect(await read(context, '/ring/linked')).toContain('No cameras shared from Ring.');
   });
 });
 
@@ -1189,8 +1242,8 @@ describe('from first opening the app to a paid camera', () => {
   type Context = Awaited<ReturnType<typeof linked>>;
   const read = async (context: Context, path: string) =>
     (await request(context.app).get(path).set('Cookie', context.cookie).expect(200)).text;
-  const PRICE = '$2.99 per camera, per month';
-  const START = 'find Everkeep in the Ring Appstore and choose your cameras.';
+  const PRICE = '$2.99/camera/mo';
+  const START = 'Open Ring Appstore, find Everkeep, and pick your cameras.';
   const SUBSCRIPTIONS = 'GET /v1/accounts/me/subscriptions';
 
   /** Linked, but Ring knows no plan. */
@@ -1212,16 +1265,16 @@ describe('from first opening the app to a paid camera', () => {
     await context.maintain();
   }
 
-  it('says the price, who bills and where to start before anyone signs in', async () => {
+  it('says the price cleanly on landing and how-it-works before anyone signs in', async () => {
     const { app } = setup();
     const landing = (await request(app).get('/').expect(200)).text;
     expect(landing).toContain(PRICE);
-    expect(landing).toContain('Billed by Ring. Cancel anytime in Ring My Apps.');
+    expect(landing).toContain('Automatic MP4 backup to Google Drive.');
     const about = (await request(app).get('/how-it-works').expect(200)).text;
     expect(about).toContain(PRICE);
     const signedOut = (await request(app).get('/ring/linked').expect(401)).text;
     expect(signedOut).toMatch(/class="btn" href="\/auth\/sign-in"/);
-    for (const text of [landing, signedOut]) expect(text).toContain(START);
+    expect(signedOut).toContain(START);
     for (const text of [landing, about, signedOut]) expect(text).not.toMatch(/trial/i);
   });
 
@@ -1238,29 +1291,27 @@ describe('from first opening the app to a paid camera', () => {
     expect(start).toContain('<h1>Two steps left</h1>');
     expect(start).toContain('✓ Ring linked');
     expect(start).toContain(PRICE);
-    for (const step of ['Open the Ring app.', 'Find Everkeep in the Ring Appstore.', 'Choose your cameras.']) {
+    for (const step of ['Open the Ring app', 'Find Everkeep in Appstore', 'Choose your cameras']) {
       expect(start).toContain(`<li>${step}</li>`);
     }
-    expect(start).toContain('to your own Google Drive.');
-    expect(start).toContain('Not saved.');
+    expect(start).toContain('Automatic MP4 backup to your Google Drive.');
+    expect(start).toContain('Not in plan');
     expect(start.indexOf('Start your plan')).toBeLessThan(start.indexOf('Connect Google Drive'));
     expect(start.match(/panel todo/g)).toHaveLength(1);
     expect(start.match(/btn gold/g)).toHaveLength(1);
-    expect(start).not.toContain('Checked just now');
-    // Nothing was checked yet, so not "again".
+    expect(start).not.toContain('No active plan found yet.');
     expect(start).toContain('<span>Check my plan</span>');
     expect(start).not.toContain('Check again');
     expect(start).toContain('<h2>Then connect Google Drive</h2>');
 
     const still = await read(context, '/ring/linked?checked=1');
-    expect(still).toContain('Checked just now. Ring shows no active plan yet.');
+    expect(still).toContain('No active plan found yet.');
     expect(still).toContain('<span>Check again</span>');
 
-    // Paid in the Ring app. No webhook came yet: the page asks Ring.
     pay(context);
     const paid = await read(context, '/ring/linked?checked=1');
-    expect(paid).toContain('Your plan is active.');
-    expect(paid).not.toContain('New clips from cameras in your plan are saved from now on.'); // nowhere to save them yet
+    expect(paid).toContain('Plan active.');
+    expect(paid).not.toContain('Saving new clips.');
     expect(paid).toContain('<h1>One step left</h1>');
     expect(paid).toContain('✓ Paid through Jan 24, 2027');
     expect(paid).not.toContain('Start your plan');
@@ -1270,7 +1321,6 @@ describe('from first opening the app to a paid camera', () => {
     await connectDrive(context);
     const ready = await read(context, '/ring/linked');
     expect(ready).toContain('<h1>Your cameras</h1>');
-    expect(ready).toContain('<span>Go to Clips</span>');
     expect(ready).not.toContain('btn gold');
   });
 
@@ -1280,15 +1330,12 @@ describe('from first opening the app to a paid camera', () => {
     await endPlan(context);
     const ended = await read(context, '/ring/linked');
     expect(ended).toContain('Restart your plan');
-    expect(ended).toContain('Your plan ended Dec 27, 2026.');
-    expect(ended).toContain('<li>Open Ring My Apps in the Ring app.</li><li>Restart your Everkeep plan.</li>');
-    // Ring does not say why a plan ended.
-    expect(ended).toContain('If a payment failed or your Ring subscription ended, fix that in the Ring app first.');
+    expect(ended).toContain('Ended Dec 27, 2026.');
+    expect(ended).toContain('<li>Open Ring My Apps</li><li>Restart Everkeep</li>');
     expect(ended).not.toContain('Start your plan');
     expect(ended).not.toContain('Go to Clips');
-    expect(ended).not.toContain('saved clip'); // there is none
+    expect(ended).not.toContain('saved clip');
 
-    // What they already have comes before what to do.
     const saveClip = (id: string, eventTime: number) =>
       context.stores.clips.add({
         id, accountId: alice.accountId, deviceId: 'd1', deviceName: 'Front Door', kind: 'motion',
@@ -1297,21 +1344,20 @@ describe('from first opening the app to a paid camera', () => {
       });
     await saveClip('one', NOW + 60_000);
     for (const path of ['/ring/linked', '/settings']) {
-      expect(await read(context, path), path).toContain('Your saved clip stays where it is.');
+      expect(await read(context, path), path).toContain('Your saved clip stays in Drive.');
     }
     await saveClip('two', NOW + DAY);
     for (const path of ['/ring/linked', '/settings']) {
       const text = await read(context, path);
-      expect(text.match(/Your 2 saved clips stay where they are\./g), path).toHaveLength(1);
+      expect(text.match(/Your 2 saved clips stay in Drive\./g), path).toHaveLength(1);
       expect(text.indexOf('Your 2 saved clips'), path).toBeLessThan(text.indexOf('Open Ring My Apps'));
     }
 
-    // Restarted: the check says that it worked, and that nothing else is left to do.
     pay(context);
     const back = await read(context, '/ring/linked?checked=1');
-    expect(back).toContain('Your plan is active. New clips from cameras in your plan are saved from now on.');
+    expect(back).toContain('Plan active. Saving new clips.');
     expect(back.match(/<span>Go to Clips<\/span>/g)).toHaveLength(1);
-    expect(back.indexOf('Go to Clips')).toBeLessThan(back.indexOf('cameras covered'));
+    expect(back.indexOf('Go to Clips')).toBeLessThan(back.indexOf('<h2>Cameras</h2>'));
     expect(back).not.toContain('Restart your plan');
   });
 
@@ -1320,8 +1366,8 @@ describe('from first opening the app to a paid camera', () => {
       const context = await unpaid();
       context.fake.failNext(SUBSCRIPTIONS, 403);
       const text = await read(context, path);
-      expect(text, path).toContain('Ring did not answer');
-      expect(text, path).not.toContain('Ring shows no active plan');
+      expect(text, path).toMatch(/Ring did not answer|Plan unconfirmed/);
+      expect(text, path).not.toContain('No active plan found yet');
     }
   });
 
@@ -1329,11 +1375,10 @@ describe('from first opening the app to a paid camera', () => {
     const context = await unpaid();
     expect(await read(context, '/settings')).toContain('href="/settings?checked=1"');
     const still = await read(context, '/settings?checked=1');
-    expect(still).toContain('Checked just now. Ring shows no active plan yet.');
-    expect(still.match(/Ring shows no active plan/g)).toHaveLength(1);
+    expect(still).toContain('No active plan found yet.');
     pay(context);
     const paid = await read(context, '/settings?checked=1');
-    expect(paid).toContain('Your plan is active.');
+    expect(paid).toContain('Plan active.');
     expect(paid).toContain('Paid through Jan 24, 2027');
     expect(paid).not.toContain('Check again');
   });
@@ -1343,45 +1388,41 @@ describe('from first opening the app to a paid camera', () => {
     await connectDrive(lapsed);
     await endPlan(lapsed);
     for (const [context, ended] of [[await unpaid(), false], [lapsed, true]] as const) {
-      // Paid just now, but the webhook did not come and Ring does not answer the check.
       context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1'], expiresAt: NOW + 40 * DAY }]);
       const silent = () => context.fake.failNext(SUBSCRIPTIONS, 403);
       silent();
       const cameras = await read(context, '/ring/linked?checked=1');
-      expect(cameras).toContain('<h1>Your cameras</h1>'); // no count of steps that may be done
+      expect(cameras).toContain('<h1>Your cameras</h1>');
       expect(cameras).toContain('<h2>Your plan is not confirmed</h2>');
-      expect(cameras).toContain('We could not check your plan.');
+      expect(cameras).toContain('Plan unconfirmed');
       const clips = await read(context, '/clips');
-      expect(clips).toContain('Plan not confirmed');
+      expect(clips).toContain('Unconfirmed');
       expect(clips).toContain('Ring did not answer.');
       expect(clips).toMatch(/btn gold" href="\/ring\/linked\?checked=1"><span>Check again/);
       silent();
       const settings = await read(context, '/settings');
-      expect(settings).toContain('Plan not confirmed');
+      expect(settings).toContain('Unconfirmed');
       for (const [text, page] of [[cameras, '/ring/linked'], [settings, '/settings']] as const) {
-        expect(text.match(/Ring did not answer\. Try again in a few minutes\./g), page).toHaveLength(1);
-        expect(text, page).toContain('If you already paid, do not pay again.');
+        expect(text.match(/Ring did not answer\. Try again shortly\./g), page).toHaveLength(1);
+        expect(text, page).toContain('Already paid? Do not pay again.');
         expect(text, page).toMatch(new RegExp(`btn gold" href="${page}\\?checked=1"><span>Check again`));
-        // Paying stays closed, and comes after checking again.
-        expect(text.indexOf('Check again'), page).toBeLessThan(text.indexOf('<details><summary>If you have'));
-        expect(text.indexOf('<details><summary>If you have'), page).toBeLessThan(text.indexOf(PRICE));
-        expect(text.includes('Ring last showed a plan that ended Dec 27, 2026.'), page).toBe(ended);
+        expect(text.indexOf('Check again'), page).toBeLessThan(text.indexOf('<summary>Need'));
+        expect(text.indexOf('<summary>Need'), page).toBeLessThan(text.indexOf(PRICE));
+        expect(text.includes('Ended Dec 27, 2026.'), page).toBe(ended);
       }
       silent();
       const setupPage = await read(context, '/onboarding');
-      expect(setupPage).toContain('Ring did not answer, so your plan is not confirmed.');
+      expect(setupPage).toContain('Plan unconfirmed.');
       expect(setupPage).toContain('href="/settings?checked=1"><span>Check again');
       for (const text of [cameras, clips, settings, setupPage]) {
-        expect(text).not.toMatch(/No active plan|Start your plan|Restart your plan|Your plan ended|Not in your|How to (re)?start/);
+        expect(text).not.toMatch(/No plan|Start your plan|Restart your plan|Not in plan|How to (re)?start/);
       }
 
-      // A later check of only the cameras works. That says nothing about the plan.
       await context.coverage.sync(alice.accountId);
-      expect(await read(context, '/clips')).toContain('Plan not confirmed');
+      expect(await read(context, '/clips')).toContain('Unconfirmed');
 
-      // The recheck finds the plan, and Clips follows.
-      expect(await read(context, '/ring/linked?checked=1')).toContain('Your plan is active.');
-      expect(await read(context, '/clips')).not.toContain('Plan not confirmed');
+      expect(await read(context, '/ring/linked?checked=1')).toContain('Plan active.');
+      expect(await read(context, '/clips')).not.toContain('Unconfirmed');
     }
   });
 
@@ -1393,22 +1434,18 @@ describe('from first opening the app to a paid camera', () => {
       const encrypted = [{ id: 'd1', name: 'Front Door', encrypted: true }, { id: 'd2', name: 'Garage', encrypted: true }];
       context.fake.setDevices(alice.accountId, encrypted);
       await context.maintain();
-      const WHY = 'Everkeep cannot save any of your cameras while video encryption is on.';
+      const WHY = 'Video encryption is on for all cameras.';
       for (const path of ['/clips', '/settings', '/ring/linked', '/onboarding']) {
         const text = await read(context, path);
         expect(text, path).toContain(WHY);
-        // No price, no steps to pay and no button that leads there.
         expect(text, path).not.toMatch(/\$2\.99|Start your plan|Restart your plan|Check my plan|How to (re)?start|Ring Appstore/);
         expect(text.match(/btn gold/g)?.length ?? 0, path).toBeLessThanOrEqual(1);
       }
       const cameras = await read(context, '/ring/linked');
       expect(cameras).toContain('<h1>Your cameras</h1>');
       expect(cameras).toContain('<div class="panel todo"><h2>No camera to save</h2>');
-      expect(cameras).toContain('You can keep it on, or change it in the Ring app.');
-      expect(cameras.indexOf(WHY)).toBeLessThan(cameras.indexOf('A plan would not save anything now.'));
-      expect(cameras.includes('Your plan ended Dec 27, 2026.')).toBe(ended);
+      expect(cameras.includes('Ended Dec 27, 2026.')).toBe(ended);
 
-      // One camera can be saved: now a plan is worth it.
       context.fake.setDevices(alice.accountId, [{ id: 'd1', name: 'Front Door' }, encrypted[1]!]);
       const check = await request(context.app).post('/api/cameras/check').set('Cookie', context.cookie)
         .set('Origin', ORIGIN).type('form').send({ accountId: alice.accountId, deviceId: 'd1' }).expect(200);
@@ -1427,14 +1464,12 @@ describe('from first opening the app to a paid camera', () => {
     context.fake.setSubscriptions(second.accountId, []);
     await context.maintain();
     const both = await read(context, '/ring/linked');
-    expect(both.match(/Find Everkeep in the Ring Appstore/g)).toHaveLength(1);
+    expect(both.match(/Find Everkeep in Appstore/g)).toHaveLength(1);
     expect(both).toContain('<h2>Start your plans</h2>');
     expect(both).toContain('<li>Ring account with Front Door</li><li>Ring account with Barn and Gate &#60;1&#62;</li>');
     expect(both.match(/btn gold/g)).toHaveLength(1);
-    // Each Google Drive panel says which account it is for.
     expect(both).toContain('<h2>Then connect Google Drive</h2><p class="sub">For the Ring account with Front Door.</p>');
 
-    // One is paid: only the other one is asked for a plan.
     pay(context);
     const one = await read(context, '/ring/linked?checked=1');
     expect(one).toContain('<h2>Start your plan</h2>\n<p class="sub">For the Ring account with Barn and Gate &#60;1&#62;.</p>');
@@ -1453,35 +1488,29 @@ describe('from first opening the app to a paid camera', () => {
       );
     };
 
-    // Unpaid and signed out.
     const fresh = await unpaid();
     await signOut(fresh);
     for (const path of ['/settings', '/settings?checked=1', '/ring/linked', '/ring/linked?checked=1']) {
       const text = await read(fresh, path);
-      expect(text, path).toContain('Ring is signed out');
-      expect(text, path).toContain('Your plan can be checked after Ring is linked again.');
+      expect(text, path).toContain('Ring signed out');
       expect(text, path).not.toContain('Start your plan');
       expect(text, path).not.toContain('Restart your plan');
       expect(text, path).not.toContain('Check again');
       expect(text, path).not.toContain('Ring did not answer');
-      expect(text, path).not.toContain('Not in your Everkeep plan');
-      expect(text, path).not.toContain('Not in your plan');
-      expect(text, path).not.toContain('cameras covered');
+      expect(text, path).not.toContain('Not in plan');
     }
 
-    // Ended plan and signed out: never claim the plan ended when it may have renewed.
     const lapsed = await linked(false);
     await connectDrive(lapsed);
     await endPlan(lapsed);
     await signOut(lapsed);
     for (const path of ['/settings', '/settings?checked=1', '/ring/linked']) {
       const text = await read(lapsed, path);
-      expect(text, path).toContain('Ring is signed out');
-      expect(text, path).toContain('Your plan can be checked after Ring is linked again.');
-      expect(text, path).not.toContain('Your plan ended');
+      expect(text, path).toContain('Ring signed out');
+      expect(text, path).not.toContain('Ended ');
       expect(text, path).not.toContain('Restart your plan');
       expect(text, path).not.toContain('Check again');
-      expect(text, path).not.toContain('Not in your Everkeep plan');
+      expect(text, path).not.toContain('Not in plan');
     }
   });
 
@@ -1493,19 +1522,19 @@ describe('from first opening the app to a paid camera', () => {
     };
     let now = await setupPage();
     expect([now.done, now.gold]).toEqual(['1', 1]);
-    expect(now.text).toContain('Three steps left');
+    expect(now.text).toContain('3 steps left');
     expect(now.text).toContain('How to start');
 
     pay(context);
     now = await setupPage();
     expect([now.done, now.gold]).toEqual(['2', 1]);
-    expect(now.text).toContain('Paid through Jan 24, 2027.');
+    expect(now.text).toContain('Paid through Jan 24, 2027');
     expect(now.text).toContain('<span>Connect</span>');
 
     await connectDrive(context);
     now = await setupPage();
     expect([now.done, now.gold]).toEqual(['3', 1]);
-    expect(now.text).toContain('One step left');
+    expect(now.text).toContain('1 step left');
 
     await context.stores.clips.add({
       id: 's1', accountId: alice.accountId, deviceId: 'd1', kind: 'motion', eventTime: NOW, createdAt: NOW,
@@ -1513,13 +1542,13 @@ describe('from first opening the app to a paid camera', () => {
     });
     now = await setupPage();
     expect([now.done, now.gold]).toEqual(['4', 0]);
-    expect(now.text).toContain('Everkeep is set up');
+    expect(now.text).toContain('All set');
 
     const drive = (await context.stores.drive.get(alice.accountId))!;
     await context.stores.drive.put({ ...drive, status: 'needs_reconnect' });
     now = await setupPage();
     expect(now.done).toBe('3');
-    expect(now.text).toContain('Google signed Everkeep out.');
+    expect(now.text).toContain('Signed out');
     expect(now.text).toContain('<span>Reconnect</span>');
 
     const connection = (await context.stores.connections.get(alice.accountId))!;
@@ -1529,7 +1558,7 @@ describe('from first opening the app to a paid camera', () => {
     );
     now = await setupPage();
     expect([now.done, now.gold]).toEqual(['2', 0]);
-    expect(now.text).toContain('Open Everkeep from the Ring app.');
+    expect(now.text).toContain('Open Everkeep from Ring');
   });
 
   it('counts no steps when Ring shares no camera to save, and puts the reason first', async () => {
@@ -1538,22 +1567,21 @@ describe('from first opening the app to a paid camera', () => {
     await context.maintain();
     const cameras = await read(context, '/ring/linked');
     expect(cameras).toContain('<h1>Your cameras</h1>');
-    expect(cameras).toContain('Ring shared no cameras with Everkeep.');
-    expect(cameras.indexOf('Ring shared no cameras with Everkeep.')).toBeLessThan(
+    expect(cameras).toContain('No cameras shared from Ring.');
+    expect(cameras.indexOf('No cameras shared from Ring.')).toBeLessThan(
       cameras.indexOf('Connect Google Drive'),
     );
     expect(cameras).not.toContain('btn gold');
     const clips = await read(context, '/clips');
-    expect(clips).toContain('No camera to save');
+    expect(clips).toContain('No camera');
     expect(clips).not.toContain('One step left');
     const setupText = await read(context, '/onboarding');
     expect(setupText).toContain('Everkeep has no camera from Ring right now.');
-    expect(setupText).not.toContain('Press your doorbell or walk past a camera');
+    expect(setupText).not.toContain('Walk past a camera');
 
-    // Connected Drive + active plan, still no savable camera: Setup points to Review cameras.
     await connectDrive(context);
     const setupConnected = await read(context, '/onboarding');
     expect(setupConnected).toContain('Review cameras');
-    expect(setupConnected).not.toContain('Press your doorbell or walk past a camera');
+    expect(setupConnected).not.toContain('Walk past a camera');
   });
 });

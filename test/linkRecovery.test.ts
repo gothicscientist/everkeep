@@ -81,7 +81,7 @@ describe('when Ring cannot say whose token it gave', () => {
       .send(linkParams(alice))
       .expect(303);
     const done = await request(context.app)
-      .get('/ring/linked')
+      .get('/settings')
       .set('Cookie', res.headers['set-cookie']!);
     expect(done.text).toContain('alice@example.com');
     const stored = await context.stores.connections.get(alice.accountId);
