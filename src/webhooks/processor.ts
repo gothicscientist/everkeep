@@ -30,6 +30,9 @@ export function createRingEventProcessor(deps: ProcessorDeps) {
     const link = await deps.connectionStore.get(accountId);
     if (!link || (timestamp !== undefined && timestamp < link.confirmedAt)) {
       deps.logger.info('event for an account that is not linked', { type });
+      if (type === 'subscription_activated' || type === 'subscription_deactivated') {
+        await deps.billing.onEarlySubscriptionEvent(accountId, type, event.deviceIds, timestamp);
+      }
       return;
     }
 

@@ -306,6 +306,8 @@ ${timeZoneHidden(savedZone)}
       signedOut || (!planAnswered && !planActive) ? 'unknown' : planActive ? 'active' : 'none';
     // Only what Ring confirmed counts, and only that is worth paying for.
     const covered = cameras.filter((camera) => camera.inPlan && camera.encrypted === false).length;
+    // An encrypted camera is paid for too, although nothing of it can be saved.
+    const paid = cameras.filter((camera) => camera.inPlan && camera.encrypted !== undefined).length;
     const total = cameras.filter((camera) => camera.inPlan || camera.isCamera).length;
     // Without a confirmed active plan, the panel above (or the signed-out banner) says what to do.
     // While Ring is silent, a camera may be in the plan by now: say nothing about paying for it.
@@ -332,7 +334,7 @@ ${timeZoneHidden(savedZone)}
       : planMode === 'unknown'
         ? 'Plan unconfirmed'
         : total > 0 && planMode === 'active'
-          ? `${destinationReady ? saving : covered} of ${total} ${destinationReady ? 'saving' : 'in plan'}`
+          ? `${destinationReady ? saving : paid} of ${total} ${destinationReady ? 'saving' : 'in plan'}`
           : '';
     const html = [
       `<div class="spread"><h2>Cameras</h2>${headerMeta ? `<span class="muted">${escapeHtml(headerMeta)}</span>` : ''}</div>`,
