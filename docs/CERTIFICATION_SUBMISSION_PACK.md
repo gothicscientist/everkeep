@@ -5,7 +5,7 @@
 - **Hard External Deadline:** Submit for certification **by Feb 15, 2027 latest** (ship earlier to unlock Beta Rollout before the **March 1, 2027** launch)
 - **Active Submission Mode:** **Google Drive only** (`COMPANION_ENABLED=false` per `DEC-005`) until Ring Developer Support confirms the PC/NAS companion program in writing (Question #1 in `docs/CONNECTORS_AND_INFRA.md`).
 - **Bracketed Placeholders:** Fill `[Company legal name]`, `[Postal address]`, `[Year]` and `[domain]` once Founder completes items 7–9 in `docs/CONNECTORS_AND_INFRA.md`. The public pages take the same values from the server's settings.
-- **Code baseline:** Verified against `main` at `0ebf219`, where all 6 former certification build gaps are closed (#55, #56/#65, #57/#67, #58/#67, #59/#65, #60/#69), along with 44 px mobile touch targets (#70), security hardening (#72), and reliability/clarity fixes (#61, #62, #63, #66, #68, and #71). The listing pictures (section 1.2) are captured from `main` at `184c44c`, after the Clean UI (#89, #91), and the button and status names in section 4 were read again in that code; the listing set remains **DO NOT SUBMIT** until frame 2 is retaken with watermarked stills from our own test cameras. Compare everything with the deployed app before submitting (section 5).
+- **Code baseline:** Verified against `main` at `0ebf219`, where all 6 former certification build gaps are closed (#55, #56/#65, #57/#67, #58/#67, #59/#65, #60/#69), along with 44 px mobile touch targets (#70), security hardening (#72), and reliability/clarity fixes (#61, #62, #63, #66, #68, and #71). The listing pictures (section 1.2) are captured from the app code of #95 (`2a84be4`), after the Clean UI (#89, #91), and the button and status names in section 4 were read again in that code; the listing set remains **DO NOT SUBMIT** until frame 2 is retaken with watermarked stills from our own test cameras. Compare everything with the deployed app before submitting (section 5).
 
 ---
 
@@ -83,13 +83,13 @@ One set, in this order. "Frame" is the number in the file name. All files are in
 | **Additional image 1** (frame 2) | `2-saves-itself.png` | "New clips save themselves." Two rows of the real Clips page | **DO NOT SUBMIT.** The clip pictures are samples, marked SAMPLE. Capture again with watermarked stills from our own test cameras, and whenever the Clips page changes |
 | **Additional image 2** (frame 3) | `3-past-180-days.png` | "Keep clips past 180 days." The real status card on the Clips page. 153 clips is sample data. No clip ages | Yes, after the final review in section 5 |
 | **Additional image 3** (frame 4) | `4-whole-case.png` | "One incident. One download." The real clip count, offline gap and download button on the incident page | Yes, after the final review in section 5. Capture again if the page changes |
-| **Additional image 4** (frame 5) | `5-price.png` | "$2.99 per camera, per month" and the real cancel line in Settings | Yes, once Ring approves the billing plan at this price. The cancel line says "Ring My Apps", so ask Ring to confirm that wording in a picture |
+| **Additional image 4** (frame 5) | `5-price.png` | "$2.99 per camera, per month". No app picture | Yes, once Ring approves the billing plan at this price |
 | **Video *(optional)*** | 30s Drive-only cut (see `docs/VIDEO_PRODUCTION_GUIDE.md`) | MP4, `1280×720`, ≤ 30s, ≤ 5 MB | Not filmed yet |
 | **Video thumbnail *(optional)*** | `1-plain-mp4.png` | Same file as the main image | Only together with the video |
 
 - **Four additional images, not five:** the main image is not repeated in the additional images, so every picture says something new.
 - **PC and NAS swaps: not part of this set.** `swap-1-pc-nas-plain-mp4.png` and `swap-2-pc-nas-saves.png` stay out while the listing is Google Drive only.
-- **How to capture again:** one command photographs all five: `node capture-app.mjs <app checkout> --pictures <folder>`. Then `node build.mjs`, `node render.mjs`, `node check.mjs` in `docs/design-boards/pine-v4-cert-pack/`. `captures/source.json` records which app commit was photographed (`184c44c`) and whether the clip pictures are samples. The folder holds 320 × 180 JPEG stills from our own test cameras, with names that start with `front`, `drive` or `garage`. Without a folder, the pictures are marked SAMPLE.
+- **How to capture again:** one command photographs the app for frames 1 to 4 and the PC and NAS swaps: `node capture-app.mjs <app checkout> --pictures <folder>`. Then `node build.mjs`, `node render.mjs`, `node check.mjs` in `docs/design-boards/pine-v4-cert-pack/`. `captures/source.json` records which app commit was photographed (`2a84be4`) and whether the clip pictures are samples. The folder holds 320 × 180 JPEG stills from our own test cameras, with names that start with `front`, `drive` or `garage`. Without a folder, the pictures are marked SAMPLE.
 - **Sample data:** the captures run the real app code with stand-ins for Ring and Google, so the household, cameras and 153 clips are samples.
 - **Ring's watermark:** frame 2 shows clip pictures. The ones we submit must come from our own test cameras with Ring's watermark left in place. Do not submit stock or sample photos.
 
@@ -325,13 +325,13 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
 
 Complete every row before clicking **Start review process** in the Ring Developer Portal:
 
-- [ ] **Code Deployed:** `main` at `184c44c` or later (the Clean UI in the pictures) is deployed.
+- [ ] **Code Deployed:** `main` with #95 merged, or later, is deployed. The pictures show its app code (`2a84be4`).
 - [ ] **Screenshots Match The Product:** Compare every frame with the deployed app, side by side:
   - [ ] **Main image (frame 1):** matches the Google Drive row in the deployed Settings page. One real save from the deployed app plays as a plain MP4. **Not checked yet.**
   - [ ] **Frame 2:** matches the deployed Clips page. **DO NOT SUBMIT yet:** retake it with watermarked stills from our own test cameras, and check that no picture says SAMPLE. Event names and times look like a real day.
   - [ ] **Frame 3:** matches the status card on the deployed Clips page. No clip ages, and nothing that suggests a customer already has clips past 180 days.
   - [ ] **Frame 4:** matches the deployed incident page: the clip count, the offline gap, and a button that reads "Download ZIP".
-  - [ ] **Frame 5:** price matches the approved billing plan, and the cancel line matches the deployed Settings page. **Not checked yet:** needs the plan approved by Ring.
+  - [ ] **Frame 5:** price matches the approved billing plan. **Not checked yet:** needs the plan approved by Ring.
   - [ ] **PC and NAS swaps:** not uploaded.
   - [ ] **Any clip picture:** comes from our own test camera and still has Ring's watermark.
 - [ ] **Email Sign-In & Already-Linked Ring Deep-Link Verified For Real:** Amazon SES is out of its sandbox, and a test account received a code and signed in. Also confirm on a real Ring account what URL Ring opens when an already-linked customer launches Everkeep from Ring `My Apps` (the fallback named on `/auth/sign-in` when email sending is off). If SES is not live, remove the "Coming back later" paragraph from Reviewer Field 1.

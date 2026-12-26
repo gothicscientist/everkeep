@@ -50,7 +50,7 @@ Nothing here has been tested on Ring's store yet. Treat every number as a reason
 3. **Headline of two to five short words, at least 130 px tall in the 1024 px file.** It should read before the eye reaches the picture. Name the thing: "Keep clips past 180 days", not "Keep past 180 days".
 4. **Sell the result.** "Outlives 180 days", not "Unlimited retention". ([Jorge Castillo](https://x.com/JorgeCastilloPr/status/1959518319393796405), C)
 5. **No caveats, footnotes or helper sentences on a picture.** Limits belong in the listing text beside it.
-6. **Every frame shows the real app.** Ring requires accurate pictures. Only the pine world and the headline are drawn. Mark sample footage SAMPLE until it is our own.
+6. **Every frame shows the real app.** Only the price frame may stand without a picture. Ring requires accurate pictures. Only the pine world and the headline are drawn. Mark sample footage SAMPLE until it is our own.
 7. **Pine in every frame, a different light in each.** Aurora, morning, moonlight, dawn, night. The row should look like one place.
 8. **One enlarged piece of the real page, not the whole screen.** A row, a card or a button. The words that sell need about 48 px or more in the 1024 px file to be read at 160 px. Never redraw a part to make it look better. (Our judgment, C. See [before and after](design-boards/006-conversion-and-certification-pack.md#before-and-after).)
 9. **Two lines, and the second one pays off.** Give it the accent color: "Plain MP4s. **Yours to keep.**" (Seen at rivals, A. That it sells more is our judgment, C.)
@@ -222,7 +222,7 @@ Before and after pictures: [The paid path](design-boards/paid-path/README.md).
 - [ ] Two to five short words in the headline, and one promise. It names the thing
 - [ ] The pine is there and the color is rich
 - [ ] No caveats and no helper sentences
-- [ ] One real capture, taken from the current `main`, and it looks the same in the app
+- [ ] One real capture, taken from the current app code, and it looks the same in the app (the price frame needs none)
 - [ ] No banned claim, real person, house number or number plate
 - [ ] 1024 × 1024, under 2 MB
 

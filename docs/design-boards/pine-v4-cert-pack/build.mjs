@@ -2,7 +2,7 @@
 // - the five Appstore listing frames in store order, and the two PC/NAS swap frames
 // - the store grid illustration (54 px icon, 160 px and 320 px frames)
 // - the motion-app.css showcase and its test page
-// Every frame is a headline over a capture of the real app (DEC-011): run capture-app.mjs first when the app's pages change.
+// Every frame but the price is a headline over a capture of the real app (DEC-011): run capture-app.mjs first when the app's pages change.
 // Run: node build.mjs && node render.mjs
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -55,11 +55,11 @@ const sky = { sky: 'day', horizon: 900, trees: [{ x: 112, y: 1000, scale: 1.3 },
 //    carries Ring's watermark. Capture again with --pictures and our own test-camera stills to replace them.
 // =========================================================================
 const { pictures } = JSON.parse(readFileSync(new URL('./captures/source.json', import.meta.url), 'utf8'));
-const night = { moon: [922, 112, 66], horizon: 900, tree: { x: 800, y: 994, scale: 0.94 } };
+const night = { moon: [922, 112, 66], horizon: 900, tree: { x: 800, y: 994, scale: 0.94 }, words: [40, 40, 850, 280] };
 /** For a tall card: the pines stand in the margins. */
 const edge = { ...sky, trees: [{ x: 22, y: 1012, scale: 1.3 }, { x: 1002, y: 1012, scale: 1.3 }] };
 /** The app's status card has its own moon and pine, so the sky around it stays empty. */
-const dark = { horizon: 900 };
+const dark = { horizon: 900, words: [40, 40, 850, 280] };
 /** The second line carries the payoff, in the accent color. */
 const head = (first, second) => `<h1 class="h-lg">${first}<br><span class="payoff">${second}</span></h1>`;
 const listing = {
@@ -67,8 +67,9 @@ const listing = {
   '2-saves-itself': `<div class="fr ink">${F(1, edge)}${head('New clips save', 'themselves.')}${cut('clips')}</div>`,
   '3-past-180-days': `<div class="fr">${F(2, dark)}${head('Keep clips', 'past 180 days.')}${cut('vault')}</div>`,
   '4-whole-case': `<div class="fr ink">${F(3, sky)}${head('One incident.', 'One download.')}${cut('incident')}</div>`,
-  '5-price': `<div class="fr">${F(4, { ...night, moon: [890, 150, 84] })}
-    <h1 class="h-price">$2.99</h1><p class="price-sub payoff">per camera, per month</p>${cut('plan')}</div>`,
+  // No capture: the price stands alone over the forest.
+  '5-price': `<div class="fr">${F(4, { ...night, moon: [890, 150, 84], tree: { x: 700, y: 994, scale: 2.1 }, words: [40, 40, 880, 390] })}
+    <h1 class="h-price">$2.99</h1><p class="price-sub payoff">per camera, per month</p></div>`,
 };
 
 // =========================================================================
@@ -88,7 +89,7 @@ const contactSheet = (title, sub, badge, badgeCls, entries) => `<div class="shee
 
 page('listing-sheet', 'Listing set', contactSheet(
   'Appstore listing set, in store order',
-  'Frame 1 is also the main image. Every frame shows the real app with sample data.',
+  'Frame 1 is also the main image. Frames 1 to 4 show the real app with sample data.',
   'Google Drive only', '',
   [
     ['1', 'Ready for review', listing['1-plain-mp4']],

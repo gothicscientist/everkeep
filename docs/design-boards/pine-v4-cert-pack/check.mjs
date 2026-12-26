@@ -62,12 +62,14 @@ const source = JSON.parse(readFileSync(join(here, 'captures', 'source.json'), 'u
 const { pictures } = source;
 check('frame 2 is held back while its pictures are samples', pictures === 'test cameras' || readFileSync(join(here, 'html', 'listing-sheet.html'), 'utf8').includes('Do not submit yet. Needs our own camera pictures'));
 
-// 2c. Every frame shows a capture of the real app and nothing drawn that could pass for it (DEC-011)
+// 2c. Every frame shows one capture of the real app and nothing drawn that could pass for it (DEC-011).
+// Frame 5 is the exception: the price alone, with no picture of the app
 for (const frame of STORE_FRAMES) {
   const html = readFileSync(join(here, 'html', `${frame}.html`), 'utf8');
   const shown = [...html.matchAll(/<img src="\.\.\/captures\/([\w-]+\.png)"/g)].map(([, file]) => file);
   const words = html.replace(/<title>.*?<\/title>/, '').replace(/<h1.*?<\/h1>/s, '').replace(/<[^>]+>/g, ' ').trim();
-  check(`real app capture in ${frame}`, shown.length === 1 && existsSync(join(here, 'captures', shown[0])), shown.join(', '));
+  if (frame === '5-price') check(`only the price in ${frame}`, !html.includes('<img') && !html.includes('cutout'));
+  else check(`real app capture in ${frame}`, shown.length === 1 && existsSync(join(here, 'captures', shown[0])), shown.join(', '));
   check(`no drawn words but the headline in ${frame}`, words === (frame === '5-price' ? 'per camera, per month' : ''), words);
 }
 const headlineOf = (frame) => (readFileSync(join(here, 'html', `${frame}.html`), 'utf8').match(/<h1[^>]*>(.*?)<\/h1>/)?.[1] ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();

@@ -93,17 +93,17 @@
   width: 100%;
 }
 
-.fr .cutout.clips { padding: 14px 0 16px; }
 .fr .cutout.incident { padding-bottom: 36px; }
 
 /* The next button starts right below this one, so the capture ends inside the button's shadow. Fade that edge. */
 .fr .cutout.incident img { mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
 
-.fr .cutout.plan { top: 452px; padding: 20px 0 8px; }
+.fr .cutout.pc-storage { border-radius: 72px; }
 
-/* The app's own night card on a night frame needs a lit edge. */
+/* The app's own night card on a night frame needs a lit edge. It is rounder than the card in the capture,
+   so the page behind that card never shows in the corners. */
 .fr .cutout.vault,
-.fr .cutout.pc-vault { box-shadow: 0 0 0 6px #a9ffd8, 0 0 80px 10px rgb(95 239 174 / .4); }
+.fr .cutout.pc-vault { border-radius: 76px; background: #042117; box-shadow: 0 0 0 6px #a9ffd8, 0 0 80px 10px rgb(95 239 174 / .4); }
 
 /* ---- Contact Sheets ---- */
 .sheet-5up {

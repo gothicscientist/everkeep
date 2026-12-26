@@ -1,4 +1,4 @@
-// Captures the REAL Everkeep pages for every listing frame (DEC-011). Nothing on these pages is drawn by hand.
+// Captures the REAL Everkeep pages for listing frames 1 to 4 and the swaps (DEC-011). Frame 5 is only the price. Nothing on these pages is drawn by hand.
 // It runs the app from a checkout, sends it Ring-shaped events through the same webhook, backup and
 // incident code customers use, and photographs parts of the pages with headless Chrome.
 // Ring and Google are the in-process fakes from test/helpers, so the household and its clips are sample data.
@@ -274,7 +274,10 @@ try {
 
   // The narrowest phone the app supports: fewer pixels across, so the same words are larger in a frame.
   const phone = { width: 320, height: 2400 };
-  const flush = [0, 0, 0];
+  // One pixel inside the card, so the page around it never shows at an edge.
+  const flush = [-1, -1, -1];
+  // A common phone width, where a clip's kind and camera share one line and two rows fit in a frame.
+  const usualPhone = { width: 390, height: 2400 };
   const house = await household(false);
   await ordinaryDays(house);
   await theDay(house);
@@ -282,10 +285,9 @@ try {
   const incident = `/incidents/${id}`;
   await photograph(house, [
     { name: 'drive', path: '/settings', ...phone, parts: ['h2:Storage > li:first-child .tick', 'h2:Storage > li:first-child strong'], pad: [11, 8, 17] },
-    { name: 'clips', path: '/clips', ...phone, parts: ['.clip-row:nth-child(3) .thumb', '.clip-row:nth-child(4) .clip-body'], pad: [10, 9, 8] },
+    { name: 'clips', path: '/clips', ...usualPhone, parts: ['.clip-row:nth-child(3) .thumb', '.clip-row:nth-child(3) .clip-body', '.clip-row:nth-child(4) .thumb'], pad: [15, 9, 9] },
     { name: 'vault', path: '/clips', ...phone, parts: ['.vault'], pad: flush },
     { name: 'incident', path: incident, ...phone, parts: ['.m-case .inc-facts .chip:last-child', '.m-case .btn.gold'], pad: [18, 18, 7] },
-    { name: 'plan', path: '/settings', ...phone, parts: ['h2:Plan > .sub:last-of-type'], pad: [20, 10, 18] },
   ]);
   // The PC and NAS swaps need the companion program switched on.
   const pcHouse = await household(true);
