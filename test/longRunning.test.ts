@@ -213,6 +213,22 @@ describe('the clip list', () => {
     expect(ids(due).slice(0, 4)).toEqual(['b0', 'q0', 'b1', 'b2']);
   });
 
+  it('puts what a camera saw in the past hour before the backlog of the account', async () => {
+    const stores = opened();
+    await linkAccount(stores, 'busy');
+    await linkAccount(stores, 'quiet');
+    for (let i = 0; i < 150; i++) {
+      await stores.clips.add(clip('busy', `b${i}`, { eventTime: NOW - DAY + i }));
+    }
+    await stores.clips.add(clip('busy', 'now', { eventTime: NOW - 1 }));
+    await stores.clips.add(clip('busy', 'hour', { eventTime: NOW - HOUR }));
+    await stores.clips.add(clip('quiet', 'q0', { eventTime: NOW - 2 * HOUR }));
+
+    const due = ids(await stores.clips.listDue(NOW));
+    expect(due).toHaveLength(100);
+    expect(due.slice(0, 5)).toEqual(['q0', 'hour', 'now', 'b0', 'b1']);
+  });
+
   it('reads only the part that was asked for', async () => {
     const stores = opened();
     await linkAccount(stores, 'a');

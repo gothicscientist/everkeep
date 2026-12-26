@@ -39,7 +39,7 @@ const REACH = 179 * DAY;
 const LOOK_AGAIN_AFTER = 7 * DAY;
 /** Per camera and run. The next run goes on from there. */
 const MAX_PAGES = 50;
-/** Per account. New recordings wait behind these, so a long backlog comes in portions. */
+/** Per account, so a long backlog comes in portions. New recordings go before these. */
 const MAX_WAITING = 500;
 
 export interface HistoryCheckOptions {
