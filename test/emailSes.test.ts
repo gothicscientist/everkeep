@@ -460,15 +460,18 @@ describe('email config and SES v2 transport', () => {
       const one = renderBackOnlineEmail({ ...footer, cameras: [front] });
       const body = one.html.slice(one.html.indexOf('<h1'));
       expect(times(body, 'Front Door')).toBe(1);
-      expect(body).toContain('>Saving again. Offline 1:40 PM to 2:20 PM (40 min)</p>');
+      expect(times(body, 'Saving again.')).toBe(1);
+      expect(body).toContain('>Offline 1:40\u00a0PM to 2:20\u00a0PM (40\u00a0min)</p>');
+      expect(one.text).toContain('Front Door offline, 1:40 PM to 2:20 PM (40 min)');
 
       const two = renderBackOnlineEmail({
         ...footer,
-        cameras: [front, { ...front, camera: 'Garage' }],
+        cameras: [front, { ...front, camera: 'Garage', duration: '1 hr 25 min' }],
       });
       expect(times(two.html.slice(two.html.indexOf('<h1')), 'Saving again.')).toBe(1);
       expect(two.html).toContain('<strong>Garage</strong>');
-      expect(two.text).toContain('Garage offline, 1:40 PM to 2:20 PM (40 min)');
+      expect(two.html).toContain('(1\u00a0hr\u00a025\u00a0min)</span>');
+      expect(two.text).toContain('Garage offline, 1:40 PM to 2:20 PM (1 hr 25 min)');
     });
   });
 

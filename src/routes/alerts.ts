@@ -75,7 +75,7 @@ export function alertsRouter(deps: AlertsRouterDeps): Router {
 <li><label class="check grow"><input type="checkbox" name="savingStopped" value="yes"${prefs.savingStopped ? ' checked' : ''}> Saving stops</label></li>
 <li><label class="check grow"><input type="checkbox" name="cameraOffline" value="yes"${prefs.cameraOffline ? ' checked' : ''}> Offline &amp; back online</label></li>
 <li class="under"><div class="spread grow"><label class="check" for="frequency">Offline emails</label>
-<select id="frequency" name="offlineEvery"><option value="day"${prefs.offlineEvery === 'day' ? ' selected' : ''}>Once a day</option><option value="week"${prefs.offlineEvery === 'week' ? ' selected' : ''}>Once a week</option></select></div></li>
+<select id="frequency" name="offlineEvery"><option value="day"${prefs.offlineEvery === 'day' ? ' selected' : ''}>Daily</option><option value="week"${prefs.offlineEvery === 'week' ? ' selected' : ''}>Weekly</option></select></div></li>
 <li><label class="check grow"><input type="checkbox" name="monthlyDigest" value="yes"${prefs.monthlyDigest ? ' checked' : ''}> Monthly summary</label></li>
 </ul>
 <div class="row"><button class="btn" type="submit"><span>Save changes</span></button></div>
