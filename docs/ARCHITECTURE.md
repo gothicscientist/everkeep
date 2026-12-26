@@ -208,7 +208,7 @@ The URL handoff keeps local backups off our servers. It is **our design and need
 
 **Videos that a customer adds (up to 250 MB)**
 1. The form fields come before the file. Date, camera and Google Drive are checked before any of the video is read.
-2. The video goes on to Google Drive in parts of 8 MB while it still arrives, never faster than Google takes it. At most 32 at once; the rest wait their turn. Measured with 249 MB videos against a local stand-in for Google: 76 MB above idle for one, 409 MB for 32 at once.
+2. The video goes on to Google Drive in parts of 8 MB while it still arrives, never faster than Google takes it. At most 32 at once, 4 of them from one customer; the rest wait their turn, and those of a customer who already has 4 do not hold up others. Measured with 249 MB videos against a local stand-in for Google: 76 MB above idle for one, 409 MB for 32 at once.
 3. SHA-256, CRC-32, duration and size are worked out on the way. The last part is held back until the whole file is here and is an MP4 within the limit. Google makes a file only from a finished upload, so a wrong file or a lost connection leaves nothing in the customer's Drive.
 4. Such a request may take up to 60 minutes, but not 60 seconds without a byte. All other requests must arrive within 5 minutes, which was the limit for videos too: too short for 250 MB below about 7 Mbps.
 
