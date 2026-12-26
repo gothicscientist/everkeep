@@ -253,6 +253,12 @@ The URL handoff keeps local backups off our servers. It is **our design and need
 - When a check failed, the next page view asks Ring again after a minute.
 - A 403 on the subscriptions or the device list is retried for a day. A 403 on one camera's events or video ends that clip.
 
+**The second month and later** (rehearsed in `test/secondMonth.test.ts`)
+- Ring says when a plan ends. A plan that runs out without that word is probably renewed, with Ring's notice or list late. For a day, clips wait, the missed-clip check does not skip the time, pages say "Unconfirmed", and the plan is read again every 30 minutes. Nothing is saved until Ring lists the plan. `subscription_deactivated` ends this at once. The day is our guess, not from Ring's docs.
+- Ring's docs give 401 on a token refresh for a wrong client ID or secret, which is our mistake. It only ends a customer's link after an hour in which others were refreshed, or after 3 days. A 400 ends it at once.
+- "Ring is signed out" and "Reconnect Google Drive" are sent again after 7 days and then every 30, while the problem lasts and the plan is paid. The same goes for a paid customer without Google Drive or a computer, one hour after the first clip that waits.
+- Known gap: when the plan lapses, clips of the paid time before it that were still waiting for Google Drive are not looked for again after a restart of the plan.
+
 **Cameras, offline gaps and the archive** (built)
 - `cameras` holds each camera's name, modules and encryption setting. A camera that Ring no longer lists is marked as removed, so its clips keep a name. Sensors are left out: a camera is a device with video codecs or camera modules.
 - `camera_status` is a history of what we learned: Ring's `device_online` and `device_offline` events at the time they happened, and the daily check when it says something new. The view `offline_gaps` works the gaps out from it, so late, repeated and swapped events need no repair. A time that comes from a check is shown as "or earlier". A gap without an end reads "since" only while Ring answers; otherwise it reads "end not known", also on incident pages and in the Case Summary PDF. The first page after a restart asks Ring and waits at most 3.5 seconds; without an answer by then it opens the same way, while the check goes on in the background.

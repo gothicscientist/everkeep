@@ -205,24 +205,46 @@ export function renderLinkCodeEmail(input: {
   return { subject, html, text };
 }
 
+export type StoppedReason = 'drive_disconnected' | 'no_destination' | 'storage_full';
+
+const STOPPED: Record<
+  StoppedReason,
+  { subject: string; headline: string; fix: string; button: string }
+> = {
+  drive_disconnected: {
+    subject: 'Everkeep: Reconnect Google Drive to keep saving clips',
+    headline: 'Google Drive disconnected',
+    fix: 'Reconnect to keep saving to Drive.',
+    button: 'Reconnect Drive',
+  },
+  no_destination: {
+    subject: 'Everkeep: Connect Google Drive to save clips',
+    headline: 'Clips are not being saved',
+    fix: 'Connect Google Drive to save them.',
+    button: 'Connect Drive',
+  },
+  storage_full: {
+    subject: 'Everkeep: Google Drive is full, saving has paused',
+    headline: 'Google Drive is full',
+    fix: 'Free up space to keep saving to Drive.',
+    button: 'Manage storage',
+  },
+};
+
 export function renderSavingStoppedEmail(input: {
-  reason: 'drive_disconnected' | 'storage_full';
+  reason: StoppedReason;
   openUrl: string;
   emailsUrl: string;
   stopUrl: string;
   companyName: string;
   postalAddress: string;
 }): RenderedEmail {
-  const isFull = input.reason === 'storage_full';
-  const subject = isFull
-    ? 'Everkeep: Google Drive is full, saving has paused'
-    : 'Everkeep: Reconnect Google Drive to keep saving clips';
-  const headline = isFull ? 'Google Drive is full' : 'Google Drive disconnected';
-  const fix = isFull ? 'Free up space to keep saving to Drive.' : 'Reconnect to keep saving to Drive.';
+  const { subject, headline, fix, button } = STOPPED[input.reason];
   // Only Google can make space, so that button goes straight there.
-  const cta = isFull
-    ? { label: 'Manage storage', url: GOOGLE_STORAGE }
-    : { label: 'Reconnect Drive', url: input.openUrl };
+  const cta = {
+    label: button,
+    url: input.reason === 'storage_full' ? GOOGLE_STORAGE : input.openUrl,
+  };
 
   const html = wrapHtml({
     title: subject,

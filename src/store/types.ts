@@ -56,6 +56,8 @@ export interface RingConnection {
    */
   confirmedAt: number;
   refreshedAt: number;
+  /** Since when Ring answers 401 to a refresh, which can also be about our own password. */
+  refusedSince?: number;
   /** Bumped on every token write, so a stale refresh cannot overwrite a newer one. */
   version: number;
 }
@@ -155,11 +157,19 @@ export interface ConnectionStore {
   replace(connection: RingConnection, expectedVersion: number): Promise<boolean>;
 }
 
+export interface PlanCoverage {
+  deviceIds: string[];
+  locationIds: string[];
+  expiresAt: number;
+  /** Ring said that it is over. Without this, one past its date may well be renewed. */
+  ended?: boolean;
+}
+
 /** What we last learned from Ring about a customer's payment. */
 export interface BillingRecord {
   accountId: string;
   /** What each active Ring subscription covers. */
-  coverage: { deviceIds: string[]; locationIds: string[]; expiresAt: number }[];
+  coverage: PlanCoverage[];
   updatedAt: number;
   /** Staging only: Ring said that this test account's plan ended, and none has started since. */
   testPlanEnded?: boolean;
