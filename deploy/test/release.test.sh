@@ -29,7 +29,7 @@ export PATH="$fake:$PATH" COMPOSE_FILE=compose.yaml:test/compose.yaml
 mkdir -p /etc/everkeep
 install -d -m 700 -o 1000 -g 1000 /srv/everkeep
 cat >/etc/everkeep/server.env <<'ENV'
-AWS_REGION=us-east-1
+AWS_REGION=us-east-2
 PUBLIC_BASE_URL=https://localhost
 SETTINGS_PARAMETER=/everkeep/settings
 ENV
