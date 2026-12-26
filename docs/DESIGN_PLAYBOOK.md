@@ -198,7 +198,7 @@ Before and after pictures: [Clips archive](design-boards/clips-archive/README.md
 Ring sells the plan and takes the payment. We cannot link to the listing or charge anyone, so our screens have two jobs: say exactly where to go, and notice when they come back.
 
 1. **Start is the Ring Appstore. Restart is Ring My Apps.** Never mix them, and never show a Subscribe button that cannot subscribe.
-2. **The price sits beside the place it is paid:** "$2.99 per camera, per month. Billed by Ring." One place in the code holds these words: `src/ui/plan.ts`.
+2. **The price sits beside the place it is paid:** "$2.99/camera/mo", large and on its own line, then "Billed by Ring". One place in the code holds these words: `src/ui/plan.ts`.
 3. **Coming back must show a change.** **Check my plan** asks Ring and always answers: active, none yet, or no answer. After the first answer the button says **Check again**.
 4. **"Ring did not answer" is not "no plan".** Never tell a paying customer that they have not paid. Every page says "Plan not confirmed" until Ring answers, and the way to pay stays closed under "If you have no plan yet".
 5. **Tick only what is true now.** A setup step goes back to undone when Google Drive signs out.
@@ -211,8 +211,10 @@ Ring sells the plan and takes the payment. We cannot link to the listing or char
 11. **Someone who left sees what they still own first,** then one way back. No pressure and no countdown.
 12. **Can we save it? Then the price.** When every camera is encrypted, say so first and show no price. A plan would save nothing yet.
 13. **One panel for one job.** Two Ring accounts without a plan share one panel that names the cameras of each. Never the same panel twice.
+14. **One wide gold button on a phone.** It fills the card. Any other button beside it is quiet, and Google Drive before a plan is one row.
+15. **Before the first clip, the picture is the page.** Clips shows a tall night sky with the next step under it. It shrinks to a normal card when there is something to list.
 
-Before and after pictures: [The paid path](design-boards/paid-path/README.md).
+Before and after pictures: [The paid path](design-boards/paid-path/README.md) and [Pay and get started](design-boards/start-and-pay/README.md).
 
 ## 8. Checklists
 
