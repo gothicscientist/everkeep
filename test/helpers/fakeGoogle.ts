@@ -28,8 +28,11 @@ export interface FakeDownload {
 
 interface Upload {
   file: FakeFile;
-  total: number;
+  /** Unknown until the last part, when the sender did not say. */
+  total?: number;
   received: Buffer;
+  /** The size of each request that brought bytes. */
+  parts: number[];
 }
 
 export function createFakeGoogle() {
@@ -179,8 +182,11 @@ export function createFakeGoogle() {
         const id = `file-${(serial += 1)}`;
         uploads.set(id, {
           file: { id, ...body, parentId: body.parents[0] },
-          total: Number(headers['X-Upload-Content-Length']),
+          total: headers['X-Upload-Content-Length']
+            ? Number(headers['X-Upload-Content-Length'])
+            : undefined,
           received: Buffer.alloc(0),
+          parts: [],
         });
         url.searchParams.set('upload_id', id);
         return json(200, {}, { Location: url.toString() });
@@ -190,8 +196,15 @@ export function createFakeGoogle() {
       if (headers['Content-Range']?.startsWith('bytes */')) return resumeFrom(upload);
 
       const chunk = Buffer.from(await new Response(init.body).arrayBuffer());
+      upload.parts.push(chunk.length);
+      const [, start, size] = /^bytes (\d+)-\d+\/(\d+|\*)$/.exec(headers['Content-Range'] ?? '') ?? [];
+      if (Number(start ?? 0) !== upload.received.length) return json(400, {});
+      // Without a range, it is the whole file.
+      if (size !== '*') upload.total ??= Number(size ?? chunk.length);
+      // Google takes any size only as the last part.
+      if (size === '*' && chunk.length % (256 * 1024) !== 0) return json(400, {});
       if (cutUploadAfter !== undefined) {
-        upload.received = chunk.subarray(0, cutUploadAfter);
+        upload.received = Buffer.concat([upload.received, chunk.subarray(0, cutUploadAfter)]);
         cutUploadAfter = undefined;
         return json(503, {});
       }
@@ -236,6 +249,8 @@ export function createFakeGoogle() {
       cutDownloadsAfter.push(...afterBytes);
     },
     downloads,
+    /** Every upload that was started, also those that never became a file. */
+    uploads: () => [...uploads.values()].map(({ file, parts }) => ({ name: file.name, parts })),
     putFile(file: FakeFile) {
       files.set(file.id, file);
     },

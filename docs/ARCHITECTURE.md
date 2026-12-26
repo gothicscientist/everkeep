@@ -206,7 +206,11 @@ The URL handoff keeps local backups off our servers. It is **our design and need
 3. Pass the videos on from Google Drive to the customer in small pieces, never faster than the customer takes them. Memory use does not grow with the case (measured: 1.7 GB and 4.6 GB both peaked at about 140 MB above idle). A lost connection to Google is picked up where it stopped.
 4. Check every video on the way. If one is not what its header promised, the connection is cut, so that the browser reports a failed download instead of keeping a damaged ZIP.
 
-Videos that a customer adds do pass through memory whole (up to 250 MB each), with at most 512 MB of them together. The rest waits its turn.
+**Videos that a customer adds (up to 250 MB)**
+1. The form fields come before the file. Date, camera and Google Drive are checked before any of the video is read.
+2. The video goes on to Google Drive in parts of 8 MB while it still arrives, never faster than Google takes it. At most 32 at once; the rest wait their turn. Measured with 249 MB videos against a local stand-in for Google: 76 MB above idle for one, 409 MB for 32 at once.
+3. SHA-256, CRC-32, duration and size are worked out on the way. The last part is held back until the whole file is here and is an MP4 within the limit. Google makes a file only from a finished upload, so a wrong file or a lost connection leaves nothing in the customer's Drive.
+4. Such a request may take up to 60 minutes, but not 60 seconds without a byte. All other requests must arrive within 5 minutes, which was the limit for videos too: too short for 250 MB below about 7 Mbps.
 
 - The program never gets a Ring or Google token. It asks for jobs, downloads from Everkeep and reports size and SHA-256.
 - It writes each MP4 under a temporary name and renames it when complete. It never overwrites a file the customer changed.
