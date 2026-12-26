@@ -56,6 +56,8 @@ export interface RingConnection {
    */
   confirmedAt: number;
   refreshedAt: number;
+  /** Since when Ring answers 401 to a refresh, which can also be about our own password. */
+  refusedSince?: number;
   /** Bumped on every token write, so a stale refresh cannot overwrite a newer one. */
   version: number;
 }
@@ -155,11 +157,19 @@ export interface ConnectionStore {
   replace(connection: RingConnection, expectedVersion: number): Promise<boolean>;
 }
 
+export interface PlanCoverage {
+  deviceIds: string[];
+  locationIds: string[];
+  expiresAt: number;
+  /** Ring said that it is over. Without this, one past its date may well be renewed. */
+  ended?: boolean;
+}
+
 /** What we last learned from Ring about a customer's payment. */
 export interface BillingRecord {
   accountId: string;
   /** What each active Ring subscription covers. */
-  coverage: { deviceIds: string[]; locationIds: string[]; expiresAt: number }[];
+  coverage: PlanCoverage[];
   updatedAt: number;
   /** Staging only: Ring said that this test account's plan ended, and none has started since. */
   testPlanEnded?: boolean;
@@ -249,6 +259,8 @@ export interface ClipRecord {
   attempts: number;
   /** When the history check last came back to a clip that was not saved. */
   lookedAgainAt?: number;
+  /** Ring did not list it then, so it was not tried again. */
+  unlisted?: boolean;
   /** Ring's event id, once found in Event History. */
   eventId?: string;
   /** First download try. Ring's "not ready yet" answers are retried from here. */
@@ -325,12 +337,19 @@ export interface ClipStore {
   /**
    * When the oldest clip happened that was not saved because of a problem that can be over:
    * no destination, a full Drive for events before `fullBefore`, or an error, which gets one
-   * more try. Leaves out what the history check came back to after `lookedBefore`.
+   * more try. Leaves out what the history check came back to after `lookedBefore`, which for
+   * two of the reasons can be later than for `any`, but not for what Ring did not list.
    */
   firstGap(
     accountId: string,
     deviceId: string,
-    which: { from: number; lookedBefore: number; fullBefore: number },
+    which: {
+      from: number;
+      /** Before this time only paid clips waiting for a destination can be retried. */
+      discoverFrom?: number;
+      lookedBefore: { any: number; no_destination: number; storage_full: number };
+      fullBefore: number;
+    },
   ): Promise<number | undefined>;
   /** Records already matched to this Ring event. */
   listByEvent(accountId: string, eventId: string): Promise<ClipRecord[]>;
@@ -361,8 +380,10 @@ export interface CameraRecord {
 export interface HistoryPosition {
   accountId: string;
   deviceId: string;
-  /** Never look before this: the camera was not being saved then. */
+  /** Never discover new clips before this time. */
   since?: number;
+  /** A lapse can leave older paid clips waiting for Drive. Removal or encryption resets both. */
+  retrySince?: number;
   /** Everything before this was checked. */
   checkedTo?: number;
   /** A check that is not finished: the next page to read, and what it will have covered. */

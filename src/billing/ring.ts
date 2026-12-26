@@ -4,12 +4,33 @@
  */
 import type { RingClient } from '../ring/client.js';
 import type { RingConnections } from '../ring/connections.js';
-import type { BillingRecord, BillingStore } from '../store/types.js';
+import type { BillingRecord, BillingStore, PlanCoverage } from '../store/types.js';
 
 /** Long enough to outlive the regular check, which renews it. */
 const TEST_PLAN_MS = 30 * 24 * 60 * 60_000;
 /** How long after Ring announced a plan its list may still leave it out. */
 const CONFIRM_WITHIN_MS = 60 * 60_000;
+
+/** How long a plan may be past its date before we take it for over, although Ring did not say so. */
+const RENEWS_WITHIN_MS = 24 * 60 * 60_000;
+
+/**
+ * What ran out in the past day without a word from Ring, which tells us when a plan ends. The
+ * new month is then probably paid, and Ring's notice or list is late. It pays for nothing yet.
+ */
+export function awaitingRenewal(record: BillingRecord | undefined, now: number): PlanCoverage[] {
+  const coverage = record?.coverage ?? [];
+  const active = coverage.filter(({ expiresAt }) => expiresAt > now);
+  const has = (kind: 'deviceIds' | 'locationIds') => (id: string) =>
+    active.some((entry) => entry[kind].includes(id));
+  return coverage.filter(
+    ({ deviceIds, locationIds, expiresAt, ended }) =>
+      !ended &&
+      expiresAt <= now &&
+      expiresAt > now - RENEWS_WITHIN_MS &&
+      !(deviceIds.every(has('deviceIds')) && locationIds.every(has('locationIds'))),
+  );
+}
 
 /** Ring announced a plan that it does not list yet. The event is worth another try. */
 class PlanNotListedError extends Error {
@@ -28,7 +49,8 @@ export interface Billing {
   reconcile(accountId: string): Promise<void>;
   /**
    * Whether Ring answered the latest question about this plan. Undefined after a restart.
-   * False too while Ring's list leaves out a plan that it just announced.
+   * False too while Ring's list leaves out a plan that it just announced, or that ran out
+   * without Ring saying that it ended.
    */
   answered(accountId: string): boolean | undefined;
   onSubscriptionEvent(
@@ -72,7 +94,7 @@ export function createRingBilling(options: RingBillingOptions): Billing {
   const answers = new Map<string, { ok: boolean; asked: number }>();
   /** When Ring said that a plan ended, by device or '' for all: older start events do not count. */
   const endedAt = new Map<string, Map<string, number>>();
-  /** Announced plans that Ring does not list yet, so a customer who paid is not told to pay. */
+  /** Announced or renewed plans that Ring does not list yet, so a customer who paid is not told to pay. */
   const announced = new Map<string, { deviceIds: string[]; until: number }>();
   connections.onRemoval(async (accountId) => {
     answers.delete(accountId);
@@ -106,6 +128,15 @@ export function createRingBilling(options: RingBillingOptions): Billing {
     }
   }
 
+  /** Until then, Ring's list may leave out a plan for these devices. */
+  function expect(accountId: string, deviceIds: string[], until: number): void {
+    const before = announced.get(accountId);
+    announced.set(accountId, {
+      deviceIds: [...new Set([...(before?.deviceIds ?? []), ...deviceIds])],
+      until: Math.max(before?.until ?? 0, until),
+    });
+  }
+
   function isUnconfirmed(accountId: string): boolean {
     const plan = announced.get(accountId);
     if (plan && plan.until <= now()) announced.delete(accountId);
@@ -130,6 +161,9 @@ export function createRingBilling(options: RingBillingOptions): Billing {
       note(accountId, asked, true);
       const plan = announced.get(accountId);
       if (plan && lists(record, plan.deviceIds)) announced.delete(accountId);
+      for (const { deviceIds, expiresAt } of awaitingRenewal(record, now())) {
+        expect(accountId, deviceIds, expiresAt + RENEWS_WITHIN_MS);
+      }
       return record;
     } catch (error) {
       note(accountId, asked, false);
@@ -150,17 +184,31 @@ export function createRingBilling(options: RingBillingOptions): Billing {
     // Ring stops listing a plan that is over. Keeping it, as ended, pays for nothing
     // and lets the customer see when it ended.
     const ended = async () =>
-      ((await store.get(accountId))?.coverage ?? []).map((entry) => ({
-        ...entry,
-        expiresAt: Math.min(entry.expiresAt, now()),
-      }));
+      ((await store.get(accountId))?.coverage ?? []).map((entry) =>
+        entry.expiresAt > now() ? { ...entry, expiresAt: now(), ended: true } : entry,
+      );
+    // Each camera can have its own plan and date, so one can be late while others are listed.
+    const late = async () => {
+      return awaitingRenewal(await store.get(accountId), now()).filter(
+        ({ deviceIds, locationIds }) =>
+          !active.some(
+            (listed) =>
+              deviceIds.every((id) => listed.deviceIds.includes(id)) &&
+              locationIds.every((id) => listed.locationIds.includes(id)),
+          ),
+      );
+    };
     const isTest = testAccountIds.includes(accountId);
     const testPlanEnded = isTest && (await store.get(accountId))?.testPlanEnded === true;
     const madeUpPlan = isTest && !testPlanEnded;
     const record: BillingRecord = {
       accountId,
       // A test account's made-up plan is replaced below, so its old ones must not pile up.
-      coverage: active.length > 0 || madeUpPlan ? active : await ended(),
+      coverage: madeUpPlan
+        ? active
+        : active.length > 0
+          ? [...active, ...(await late())]
+          : await ended(),
       updatedAt: now(),
       ...(testPlanEnded && { testPlanEnded }),
     };
@@ -214,13 +262,18 @@ export function createRingBilling(options: RingBillingOptions): Billing {
           record.coverage = record.coverage.map((entry) => ({
             ...entry,
             expiresAt: Math.min(entry.expiresAt, now()),
+            ended: true,
           }));
         } else {
           record.coverage = record.coverage.map((entry) => ({
             ...entry,
             deviceIds: entry.deviceIds.filter((id) => !deviceIds.includes(id)),
+            // Which cameras a location has is not known here. Ring's list is, right below.
+            ...(entry.locationIds.length > 0 && { ended: true }),
           }));
         }
+        // Newer than the last list, also when Ring cannot be asked: see the alerts.
+        record.updatedAt = now();
         await store.put(record);
       }
       if (type === 'subscription_deactivated') {
@@ -239,11 +292,7 @@ export function createRingBilling(options: RingBillingOptions): Billing {
       const expected = deviceIds.filter(holds);
       if (deviceIds.length > 0 ? expected.length === 0 : !holds('')) return;
       if (lists(updated, expected)) return;
-      const before = announced.get(accountId);
-      announced.set(accountId, {
-        deviceIds: [...new Set([...(before?.deviceIds ?? []), ...expected])],
-        until: Math.max(before?.until ?? 0, until),
-      });
+      expect(accountId, expected, until);
       throw new PlanNotListedError();
     },
   };

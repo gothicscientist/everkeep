@@ -440,6 +440,7 @@ describe('email config and SES v2 transport', () => {
     it.each([
       ['storage_full', 'Free up space to keep saving to Drive.', 'Manage storage', 'https://one.google.com/storage'],
       ['drive_disconnected', 'Reconnect to keep saving to Drive.', 'Reconnect Drive', 'https://everkeep.test/ring/linked'],
+      ['no_destination', 'Connect Google Drive to save them.', 'Connect Drive', 'https://everkeep.test/ring/linked'],
     ] as const)('says one thing above one button: %s', (reason, line, label, url) => {
       const mail = renderSavingStoppedEmail({ ...footer, reason, openUrl: 'https://everkeep.test/ring/linked' });
       const body = mail.html.slice(mail.html.indexOf('</h1>'), mail.html.indexOf('Change emails'));

@@ -305,6 +305,7 @@ describe('companion server route hardening', () => {
                 logger: silentLogger,
                 publicBaseUrl: ORIGIN,
                 maxClipBytes,
+                onPaired: () => {},
               }).router,
             ],
           });

@@ -7,7 +7,7 @@ import { createCoverage } from './backup/coverage.js';
 import type { Destination } from './backup/destination.js';
 import { createHistoryCheck } from './backup/historyCheck.js';
 import { createBackup } from './backup/worker.js';
-import { createRingBilling } from './billing/ring.js';
+import { awaitingRenewal, createRingBilling } from './billing/ring.js';
 import type {
   BillingConfig,
   CompanyDetails,
@@ -158,7 +158,9 @@ export function compose(deps: ComposeDeps) {
         if (deviceIds.length > 0 && !deviceIds.includes(clip.deviceId)) continue;
         const locationId = clip.locationId ?? cameras.get(clip.deviceId)?.locationId;
         if (await billing.isEntitled(accountId, { deviceId: clip.deviceId, locationId })) continue;
-        if (await stores.clips.cancel(clip.id, 'not_subscribed')) cancelled += 1;
+        // Stop immediately, but remember a clip that already qualified while Drive was off.
+        const reason = clip.reason === 'no_destination' ? clip.reason : 'not_subscribed';
+        if (await stores.clips.cancel(clip.id, reason)) cancelled += 1;
       }
       if (cancelled > 0) {
         logger.info('revoked subscription jobs cancelled', { accountId, cancelled });
@@ -167,7 +169,7 @@ export function compose(deps: ComposeDeps) {
     now: deps.now,
   });
 
-  /** Google Drive was connected since the last check for missed clips. */
+  /** Google Drive or a computer was connected since the last check for missed clips. */
   const justConnected = new Set<string>();
   let drive;
   if (deps.drive) {
@@ -234,6 +236,7 @@ export function compose(deps: ComposeDeps) {
         logger,
         publicBaseUrl: config.publicBaseUrl,
         packagesDir: deps.companionPackagesDir,
+        onPaired: (accountId) => void justConnected.add(accountId),
       })
     : undefined;
   if (companion) routers.push(companion.router);
@@ -374,10 +377,16 @@ export function compose(deps: ComposeDeps) {
   }
 
   async function runCheckNew(): Promise<void> {
-    const since = (deps.now ?? Date.now)() - NEW_FOR_MS;
+    const at = (deps.now ?? Date.now)();
+    const since = at - NEW_FOR_MS;
     const waiting: string[] = [];
     for (const { accountId, status, confirmedAt } of await stores.connections.list()) {
-      if (status !== 'active' || confirmedAt < since) continue;
+      if (status !== 'active') continue;
+      if (confirmedAt < since) {
+        const ranOut = awaitingRenewal(await stores.billing.get(accountId), at);
+        if (ranOut.length > 0) await refresh(accountId);
+        continue;
+      }
       if ((await stores.archive.counts([accountId], 0)).kept > 0) continue;
       await refresh(accountId);
       waiting.push(accountId);
@@ -387,7 +396,8 @@ export function compose(deps: ComposeDeps) {
 
   /**
    * The same for customers who linked today and have no clip yet: somebody who just paid
-   * must not wait hours because one webhook got lost.
+   * must not wait hours because one webhook got lost. A plan that ran out is read again too,
+   * because Ring has usually renewed it.
    */
   async function checkNew(): Promise<void> {
     if (maintaining) return; // does it all
@@ -405,8 +415,9 @@ export function compose(deps: ComposeDeps) {
   }
 
   /**
-   * The same for customers who just connected Google Drive: clips given up while it was off
-   * must not wait hours. A restart forgets who they are, but begins with a check of everybody.
+   * The same for customers who just connected Google Drive or a computer: clips given up while
+   * there was neither must not wait hours. A restart forgets who they are, but begins with a
+   * check of everybody.
    */
   async function checkConnected(): Promise<void> {
     if (justConnected.size === 0) return;

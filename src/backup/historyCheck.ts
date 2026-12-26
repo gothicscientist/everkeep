@@ -5,7 +5,7 @@
  * recordings, so this reads it from time to time and hands what is missing to the backup
  * worker.
  *
- * It never looks before the current link, nor at times when a camera was not in the plan.
+ * Never discover clips before the current link or across a gap in camera coverage.
  *
  * Ring's request limit is for all customers together. So this makes one request at a time,
  * remembers per camera how far it came, and usually needs one request per camera.
@@ -24,6 +24,7 @@ import type {
   Stores,
 } from '../store/types.js';
 import type { Destination } from './destination.js';
+import { GIVE_UP_AFTER } from './worker.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -35,7 +36,10 @@ const SETTLE = 15 * MINUTE;
 const OVERLAP = 6 * HOUR;
 /** Ring hands out video of the past 180 days. The clip still has to be downloaded. */
 const REACH = 179 * DAY;
-/** A clip that failed again, or that Ring does not list, is not worth asking about more often. */
+/**
+ * A clip that failed again, or that Ring does not list, is not worth asking about more often.
+ * Unless it was given up for want of a place to save, and there has been one since.
+ */
 const LOOK_AGAIN_AFTER = 7 * DAY;
 /** Per camera and run. The next run goes on from there. */
 const MAX_PAGES = 50;
@@ -66,6 +70,10 @@ interface Account {
   room: number;
   /** Google Drive took a clip of this time, so older ones that did not fit can be tried again. */
   fullBefore: number;
+  /** When Google Drive last took a clip. */
+  roomAt: number;
+  /** When Google Drive or a computer was last connected. */
+  connectedAt: number;
 }
 
 export function createHistoryCheck(options: HistoryCheckOptions) {
@@ -75,12 +83,34 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
   const maxWaiting = options.maxWaiting ?? MAX_WAITING;
   let stopped = false;
 
+  /**
+   * Clips we came back to before these times can have another try. A clip is tried for a
+   * day, so one queued longer ago than that had been given up when the place came back.
+   */
+  function lookedBefore({ startedAt, connectedAt, roomAt }: Account) {
+    const any = startedAt - LOOK_AGAIN_AFTER;
+    return {
+      any,
+      no_destination: Math.max(any, connectedAt - GIVE_UP_AFTER),
+      storage_full: Math.max(any, roomAt - GIVE_UP_AFTER),
+    };
+  }
+
   /** Not saved, but the reason can be over by now. */
-  function canRetry(clip: ClipRecord, { fullBefore, startedAt }: Account): boolean {
+  function canRetry(clip: ClipRecord, account: Account): boolean {
     if (clip.status !== 'not_saved' || clip.nextAttemptAt !== undefined) return false;
+    const { fullBefore, startedAt } = account;
     // One noted as not listed by this very run can still be on the next page.
     const lookedAt = clip.lookedAgainAt ?? 0;
-    if (lookedAt < startedAt && lookedAt >= startedAt - LOOK_AGAIN_AFTER) return false;
+    const { any, no_destination, storage_full } = lookedBefore(account);
+    const before = clip.unlisted
+      ? any
+      : clip.reason === 'no_destination'
+        ? no_destination
+        : clip.reason === 'storage_full'
+          ? storage_full
+          : any;
+    if (lookedAt < startedAt && lookedAt >= before) return false;
     switch (clip.reason) {
       case 'no_destination':
         return true;
@@ -142,6 +172,7 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
       attempts: 0,
       firstDownloadAt: undefined,
       lookedAgainAt: now(),
+      unlisted: undefined,
       eventId: event.id,
       recording: recordingOf(event),
     });
@@ -153,7 +184,12 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
     account: Account,
     camera: CameraRecord,
     listed: Listed[],
-    { from, before, settledBefore }: { from: number; before: number; settledBefore: number },
+    { from, before, settledBefore, discoverFrom }: {
+      from: number;
+      before: number;
+      settledBefore: number;
+      discoverFrom: number;
+    },
   ): Promise<{ queued: number; again: number }> {
     const { accountId, deviceId } = camera;
     const clips = (
@@ -178,6 +214,12 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
           (clip) => clip.deviceId === deviceId,
         );
       }
+      // A paid clip may have waited for Drive through a lapse. That is the only
+      // reason to revisit the older pages. Never import other recordings from them.
+      if (event.start < discoverFrom) {
+        known = known.filter((clip) => clip.reason === 'no_destination');
+        if (known.length === 0) continue;
+      }
       if (known.length === 0) {
         await queueNew(account, camera, event);
         count.queued += 1;
@@ -193,8 +235,9 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
     for (const { id, eventTime } of unlisted) {
       if (eventTime >= before) continue;
       const clip = await stores.clips.get(id);
+      if (eventTime < discoverFrom && clip?.reason !== 'no_destination') continue;
       if (clip && canRetry(clip, account)) {
-        await stores.clips.update({ ...clip, lookedAgainAt: now() });
+        await stores.clips.update({ ...clip, lookedAgainAt: now(), unlisted: true });
       }
     }
     return count;
@@ -209,8 +252,9 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
     const floor = Math.max(
       account.connection.confirmedAt,
       now() - REACH,
-      position.since ?? 0,
+      position.retrySince ?? position.since ?? 0,
     );
+    const discoverFrom = Math.max(floor, position.since ?? 0);
     const total = { queued: 0, again: 0 };
     let pages = 0;
 
@@ -221,13 +265,15 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
       if (to <= floor) return true;
       const gap = await stores.clips.firstGap(accountId, deviceId, {
         from: floor,
-        lookedBefore: now() - LOOK_AGAIN_AFTER,
+        discoverFrom,
+        lookedBefore: lookedBefore(account),
         fullBefore: account.fullBefore,
       });
-      const from = Math.max(
-        floor,
-        Math.min(position.checkedTo ?? floor, gap ?? Infinity) - OVERLAP,
+      const from = Math.min(
+        Math.max(discoverFrom, (position.checkedTo ?? discoverFrom) - OVERLAP),
+        Math.max(floor, (gap ?? Infinity) - OVERLAP),
       );
+      if (to <= from) return true;
       let key = resume?.key;
       /** The pages so far cover everything from here on. */
       let covered = resume?.covered ?? to;
@@ -251,6 +297,7 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
         for (const { start, end } of listed) if (end > settledBefore) to = Math.min(to, start);
         const { queued, again } = await compare(account, camera, listed, {
           from: reached,
+          discoverFrom,
           before: covered,
           settledBefore,
         });
@@ -305,24 +352,31 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
       } else {
         // Once it is saved again, that starts from here.
         const at = now();
-        await stores.historyPositions.put({ accountId, deviceId, since: at, checkedTo: at });
+        const previous = await stores.historyPositions.get(accountId, deviceId);
+        const retrySince = camera.removedAt || camera.encrypted
+          ? at
+          : previous?.retrySince ?? previous?.since ?? connection.confirmedAt;
+        await stores.historyPositions.put({ accountId, deviceId, since: at, retrySince, checkedTo: at });
       }
     }
     // Nowhere to save: what is missed until then is found once there is.
-    if (
-      !(await destination.ready(accountId)) &&
-      (await stores.companions.listByAccount(accountId)).length === 0
-    ) {
-      return;
-    }
+    const drive = await destination.ready(accountId);
+    const computers = await stores.companions.listByAccount(accountId);
+    if (!drive && computers.length === 0) return;
 
     const waiting = await stores.clips.listScheduled(accountId);
     const isFull = waiting.some((clip) => clip.reason === 'storage_full');
+    const newest = isFull ? undefined : await stores.clips.lastInDrive(accountId);
     const account: Account = {
       connection,
       startedAt: now(),
       room: maxWaiting - waiting.length,
-      fullBefore: isFull ? 0 : ((await stores.clips.lastInDrive(accountId))?.eventTime ?? 0),
+      fullBefore: newest?.eventTime ?? 0,
+      roomAt: newest?.saved?.files?.[0]?.savedAt ?? 0,
+      connectedAt: Math.max(
+        (drive && (await stores.drive.get(accountId))?.connectedAt) || 0,
+        ...computers.map(({ pairedAt }) => pairedAt),
+      ),
     };
     for (const camera of saving) {
       if (stopped) return;

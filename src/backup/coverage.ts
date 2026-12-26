@@ -3,7 +3,7 @@
  * and when was it offline. Ring's webhooks say most of it. A regular check
  * catches the rest, such as a camera deleted in Ring, which sends no webhook.
  */
-import type { Billing } from '../billing/ring.js';
+import { awaitingRenewal, type Billing } from '../billing/ring.js';
 import type { Logger } from '../log.js';
 import type { RingClient } from '../ring/client.js';
 import type { RingConnections } from '../ring/connections.js';
@@ -211,18 +211,24 @@ export function createCoverage(options: CoverageOptions) {
     wasChecked: (accountId: string) => answered.has(accountId),
 
     /**
-     * Asks Ring about accounts not checked since a restart, before a page shows them. Once,
-     * or again a while after it did not answer.
+     * Asks Ring about accounts not checked since a restart, or since their plan ran out,
+     * before a page shows them. Once, or again a while after it did not answer.
      * A silent Ring holds the page for a few seconds only; the check itself goes on.
      */
     async checkFirst(accountIds: string[]): Promise<void> {
-      const isDue = (id: string) => {
+      const isDue = async (id: string) => {
         const last = answered.get(id);
         const plan = billing.answered(id);
         if (!last || plan === undefined) return true;
+        const ranOut = awaitingRenewal(await stores.billing.get(id), now());
+        if (ranOut.some(({ expiresAt }) => expiresAt > last.at)) return true;
         return !(last.ok && plan) && now() - last.at >= ASK_AGAIN_MS;
       };
-      await Promise.all(accountIds.filter(isDue).map(firstCheck));
+      await Promise.all(
+        accountIds.map(async (id) => {
+          if (await isDue(id)) await firstCheck(id);
+        }),
+      );
     },
 
     /** `asOf` is set when Ring did not answer and this is what it said before. */

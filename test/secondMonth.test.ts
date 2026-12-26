@@ -1,0 +1,489 @@
+/**
+ * A paying customer's second month and later, with everything that can end the saving of clips
+ * without anybody noticing. Whatever happens, saving goes on by itself, or the customer gets an
+ * email and Clips says what to do.
+ */
+import type { Response } from 'express';
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { EmailMessage } from '../src/email/ses.js';
+import { createFakeGoogle } from './helpers/fakeGoogle.js';
+import type { FakeEvent } from './helpers/fakeRing.js';
+import { link, ORIGIN, setup } from './helpers/setup.js';
+import { deliver, emulator } from './helpers/webhooks.js';
+
+const mia = { accountId: 'account-mia', email: 'mia@example.com' };
+const START = Date.parse('2026-12-01T15:00:00Z');
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const DOOR = { id: 'd1', name: 'Front Door' };
+const TOKEN = 'POST /oauth/token';
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(START);
+  // Waits between tries are real, so make them all fifty times shorter.
+  const wait = globalThis.setTimeout;
+  vi.stubGlobal('setTimeout', (work: () => void, ms = 0) => wait(work, ms / 50));
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+/** Linked, paid for a month, Google Drive connected and the first clip saved. */
+async function settled({ drive = true } = {}) {
+  const google = createFakeGoogle();
+  const emails: EmailMessage[] = [];
+  const emailTransport = {
+    send: async (email: EmailMessage) => ({ messageId: String(emails.push(email)) }),
+  };
+  let context = setup({ google, emailTransport });
+  let cookie = '';
+  let up = true;
+  let codes = 0;
+  let clips = 0;
+  const due = { new: START, all: START };
+  const events = new Map<string, FakeEvent[]>();
+  const { fake } = context;
+  fake.setDevices(mia.accountId, [DOOR]);
+
+  /** They sign in again when they come back: a sign-in lasts 30 days. */
+  async function signIn(): Promise<void> {
+    const { userId } = (await context.stores.connections.get(mia.accountId))!;
+    const res = {
+      cookie: (name: string, value: string) => void (cookie = `${name}=${encodeURIComponent(value)}`),
+    };
+    context.sessions.start(res as unknown as Response, userId);
+  }
+
+  const customer = {
+    fake,
+    google,
+    emails,
+    get context() {
+      return context;
+    },
+    /** The server is gone, and starts again later with the same database. */
+    stop: () => void (up = false),
+    async start() {
+      const { stores, encryptionKey } = context;
+      context = setup({ google, emailTransport, fake, stores, encryptionKey });
+      up = true;
+      await context.maintain();
+    },
+    /** What the server does by itself meanwhile, as in `server.ts`. */
+    async pass(ms: number, step = ms > 10 * DAY ? 3 * HOUR : ms > 2 * HOUR ? 30 * MINUTE : 30 * SECOND) {
+      for (const until = Date.now() + ms; Date.now() < until; ) {
+        vi.setSystemTime(Date.now() + step);
+        if (!up) continue;
+        await context.queue.resume();
+        await context.queue.idle();
+        await context.backup.runDue();
+        if (Date.now() >= due.all) {
+          due.all = Date.now() + 6 * HOUR;
+          await context.maintain();
+        } else if (Date.now() >= due.new) {
+          due.new = Date.now() + 30 * MINUTE;
+          await context.checkNew();
+        }
+        await context.checkConnected();
+        await context.alerts.runDue();
+      }
+    },
+    async link() {
+      codes += 1;
+      const response = await link(context, mia, `code-${codes}`);
+      cookie = response.headers['set-cookie']![0]!.split(';')[0]!;
+    },
+    pay(days = 30, devices = ['d1']) {
+      fake.setSubscriptions(mia.accountId, [{ devices, expiresAt: Date.now() + days * DAY }]);
+    },
+    async tell(body: string) {
+      await deliver(context.app, body).expect(200);
+      await context.queue.idle();
+    },
+    async connectDrive() {
+      await signIn();
+      const started = await request(context.app)
+        .post('/api/drive/connect')
+        .set('Cookie', cookie)
+        .set('Origin', ORIGIN)
+        .type('form')
+        .send({ accountId: mia.accountId, timeZone: 'America/New_York' })
+        .expect(303);
+      codes += 1;
+      google.addCode(`google-${codes}`);
+      await request(context.app)
+        .get('/api/drive/callback')
+        .set('Cookie', cookie)
+        .query({
+          state: new URL(started.headers.location!).searchParams.get('state')!,
+          code: `google-${codes}`,
+        })
+        .expect(303);
+    },
+    /** Somebody walks past. Ring lists it, and usually tells us. */
+    async motion({ told = true, device = 'd1' } = {}) {
+      const at = Date.now();
+      clips += 1;
+      const event = { id: `e${clips}`, type: 'motion' as const, start: at, end: at + 20 * SECOND, preroll: 0 };
+      events.set(device, [event, ...(events.get(device) ?? [])]);
+      fake.setEvents(device, events.get(device)!);
+      if (told) await customer.tell(emulator.device(mia.accountId, 'motion_detected', device, at));
+    },
+    async read(path: string) {
+      await signIn();
+      const response = await request(context.app).get(path).set('Cookie', cookie).redirects(1);
+      expect(response.status, path).toBe(200);
+      return response.text;
+    },
+    subjects: () => emails.map(({ subject }) => subject),
+    saved: () => google.videos().length,
+  };
+
+  await customer.link();
+  customer.pay();
+  await customer.tell(emulator.subscription(mia.accountId, 'subscription_activated', ['d1']));
+  if (drive) {
+    await customer.connectDrive();
+    await customer.motion();
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(1);
+  }
+  return customer;
+}
+
+type Customer = Awaited<ReturnType<typeof settled>>;
+
+/** A customer who pays may never be sent to pay again. */
+async function expectNoSecondPayment(customer: Customer) {
+  for (const path of ['/clips', '/onboarding', '/ring/linked', '/settings']) {
+    const html = await customer.read(path);
+    if (html.includes('Do not pay again')) continue; // says that the plan is not confirmed
+    expect(html, path).not.toMatch(/Start your plan|Restart plan|No plan|Plan ended|Ended Dec/);
+  }
+}
+
+vi.setConfig({ testTimeout: 30_000 });
+
+describe('when Ring renews the plan', () => {
+  it('goes on although Ring never told us', async () => {
+    const customer = await settled();
+    await customer.pass(29.9 * DAY);
+    customer.pay(31);
+    await customer.pass(3 * HOUR, 10 * MINUTE);
+    await expectNoSecondPayment(customer);
+    await customer.motion();
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(2);
+  });
+
+  it.each([1, 10])('does not send a customer to pay twice right after the renewal (%s minutes)', async (minutes) => {
+    const customer = await settled();
+    await customer.pass(30 * DAY - 4 * MINUTE);
+    customer.pay(31);
+    vi.setSystemTime(START + 30 * DAY + minutes * MINUTE);
+    await expectNoSecondPayment(customer);
+  });
+
+  it('keeps the clips of the hours in which Ring did not list the new month yet', async () => {
+    const customer = await settled();
+    await customer.pass(30 * DAY + HOUR);
+    await customer.motion();
+    await customer.pass(HOUR);
+    await customer.motion({ told: false });
+    await customer.pass(3 * HOUR);
+    await expectNoSecondPayment(customer);
+    await customer.start(); // remembers it
+    await customer.pass(4 * HOUR);
+    await expectNoSecondPayment(customer);
+    expect(customer.saved()).toBe(1); // never before Ring confirms
+    customer.pay(30);
+    await customer.tell(emulator.subscription(mia.accountId, 'subscription_activated', ['d1']));
+    await customer.pass(7 * HOUR);
+    expect(customer.saved()).toBe(3);
+  });
+
+  it('waits for one camera while the plan of another goes on', async () => {
+    const customer = await settled();
+    const yard = { id: 'd2', name: 'Yard' };
+    customer.fake.setDevices(mia.accountId, [DOOR, yard]);
+    const plans = [
+      { devices: ['d1'], expiresAt: START + 30 * DAY },
+      { devices: ['d2'], expiresAt: START + 45 * DAY },
+    ];
+    customer.fake.setSubscriptions(mia.accountId, plans);
+    await customer.tell(emulator.subscription(mia.accountId, 'subscription_activated', ['d2']));
+    await customer.pass(30 * DAY + HOUR);
+    customer.fake.setSubscriptions(mia.accountId, plans.slice(1));
+    await customer.motion();
+    await customer.motion({ device: 'd2' });
+    await customer.pass(7 * HOUR);
+    expect(customer.saved()).toBe(2);
+    customer.fake.setSubscriptions(mia.accountId, [
+      { devices: ['d1'], expiresAt: START + 60 * DAY },
+      ...plans.slice(1),
+    ]);
+    await customer.pass(HOUR);
+    expect(customer.saved()).toBe(3);
+  });
+
+  it('gives up after a day in which Ring never listed it', async () => {
+    const customer = await settled();
+    await customer.pass(30 * DAY + HOUR);
+    customer.fake.setSubscriptions(mia.accountId, []);
+    await customer.motion();
+    await customer.pass(DAY);
+    const [clip] = await customer.context.stores.clips.listByAccount(mia.accountId);
+    expect(clip).toMatchObject({ status: 'not_saved', reason: 'not_subscribed' });
+    expect(await customer.read('/clips')).toContain('Ended Dec 31');
+  });
+
+  it('stops at once when Ring says that the plan ended', async () => {
+    const customer = await settled();
+    await customer.pass(30 * DAY);
+    customer.fake.setSubscriptions(mia.accountId, []);
+    await customer.tell(emulator.subscription(mia.accountId, 'subscription_deactivated', ['d1']));
+    await customer.motion();
+    await customer.pass(3 * MINUTE);
+    const [clip] = await customer.context.stores.clips.listByAccount(mia.accountId);
+    expect(clip).toMatchObject({ status: 'not_saved', reason: 'not_subscribed' });
+    expect(await customer.read('/clips')).toContain('Ended Dec 31');
+  });
+
+  it('saves again once a lapsed plan is restarted, also when Ring does not tell us', async () => {
+    const customer = await settled();
+    await customer.pass(33 * DAY);
+    expect(await customer.read('/clips')).toMatch(/Ended Dec 31/);
+    customer.pay(30);
+    await customer.pass(7 * HOUR);
+    await expectNoSecondPayment(customer);
+    await customer.motion({ told: false });
+    await customer.pass(7 * HOUR);
+    expect(customer.saved()).toBe(2);
+  });
+});
+
+describe('when Google Drive is lost', () => {
+  it.each([HOUR, 2 * DAY])('recovers only paid clips after a lapse with Drive off for %i ms', async (off) => {
+    const customer = await settled({ drive: false });
+    await customer.motion();
+    await customer.pass(off);
+    customer.fake.setSubscriptions(mia.accountId, []);
+    await customer.tell(emulator.subscription(mia.accountId, 'subscription_deactivated', ['d1']));
+    await customer.pass(DAY);
+    await customer.motion({ told: false }); // unknown event while unpaid
+    await customer.pass(HOUR);
+    await customer.motion(); // known event while unpaid
+    await customer.pass(DAY);
+    await customer.start();
+    expect(customer.saved()).toBe(0);
+    customer.pay();
+    await customer.tell(emulator.subscription(mia.accountId, 'subscription_activated', ['d1']));
+    await customer.connectDrive();
+    await customer.pass(3 * MINUTE);
+    await customer.pass(7 * HOUR);
+    const clips = await customer.context.stores.clips.listByAccount(mia.accountId);
+    expect(clips).toHaveLength(2);
+    expect(clips).toContainEqual(expect.objectContaining({ eventId: 'e1', status: 'saved' }));
+    expect(clips).toContainEqual(expect.objectContaining({ reason: 'not_subscribed' }));
+    expect(customer.saved()).toBe(1);
+  });
+
+  it('says so by email, again a week later, and catches up once it is back', async () => {
+    const customer = await settled();
+    customer.google.withdrawAccess();
+    await customer.pass(DAY);
+    await customer.motion();
+    await customer.pass(HOUR);
+    const wanted = 'Everkeep: Reconnect Google Drive to keep saving clips';
+    const told = () => customer.subjects().filter((subject) => subject === wanted).length;
+    expect(told()).toBe(1);
+    expect(await customer.read('/clips')).toContain('Reconnect Drive');
+    await customer.pass(6 * DAY);
+    expect(told()).toBe(1);
+    await customer.pass(2 * DAY);
+    expect(told()).toBe(2);
+    await customer.connectDrive();
+    await customer.pass(7 * HOUR);
+    expect(customer.saved()).toBe(2);
+    await customer.pass(9 * DAY);
+    expect(told()).toBe(2);
+  });
+
+  it('saves clips that Ring is about to delete', async () => {
+    const customer = await settled();
+    customer.google.withdrawAccess();
+    await customer.pass(DAY);
+    await customer.motion();
+    for (let month = 0; month < 6; month += 1) {
+      customer.pay(35);
+      await customer.pass(29 * DAY, 6 * HOUR);
+    }
+    await customer.pass(3 * DAY);
+    await customer.connectDrive();
+    await customer.pass(7 * HOUR);
+    expect(customer.saved()).toBe(2);
+  });
+
+  it('writes to a customer who pays and never connected it', async () => {
+    const customer = await settled({ drive: false });
+    await customer.motion();
+    await customer.pass(30 * MINUTE);
+    expect(customer.emails).toHaveLength(0); // may well be busy with it
+    await customer.pass(HOUR);
+    expect(customer.subjects()).toEqual(['Everkeep: Connect Google Drive to save clips']);
+    await customer.connectDrive();
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(1);
+  });
+});
+
+describe('when the Ring sign-in fails', () => {
+  it('says so by email, again a week later and then monthly, until Ring is linked again', async () => {
+    const customer = await settled();
+    customer.fake.revokeAccessTokens();
+    customer.fake.revokeRefreshTokens();
+    const wanted = 'Everkeep: Ring is signed out, saving has stopped';
+    const told = () => customer.subjects().filter((subject) => subject === wanted).length;
+    await customer.pass(DAY);
+    expect(told()).toBe(1);
+    expect(await customer.read('/clips')).toContain('Ring signed out');
+    await customer.pass(7 * DAY);
+    expect(told()).toBe(2);
+    await customer.pass(28 * DAY);
+    expect(told()).toBe(2);
+    await customer.pass(3 * DAY);
+    expect(told()).toBe(3);
+    await customer.link();
+    customer.pay();
+    await customer.motion();
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(2);
+  });
+
+  it('does not write again after the plan was cancelled', async () => {
+    const customer = await settled();
+    customer.fake.revokeAccessTokens();
+    customer.fake.revokeRefreshTokens();
+    await customer.pass(DAY);
+    const before = customer.emails.length;
+    await customer.tell(emulator.subscription(mia.accountId, 'subscription_deactivated', []));
+    await customer.pass(9 * DAY);
+    expect(customer.emails).toHaveLength(before);
+  });
+
+  it('goes on by itself after a day in which Ring refused our own password', async () => {
+    const customer = await settled();
+    customer.fake.failNext(TOKEN, ...Array<number>(2000).fill(401));
+    await customer.pass(DAY);
+    await customer.motion();
+    await customer.pass(DAY);
+    customer.fake.failNext(TOKEN);
+    await customer.pass(7 * HOUR);
+    expect(customer.subjects()).not.toContain('Everkeep: Ring is signed out, saving has stopped');
+    await expectNoSecondPayment(customer);
+    expect(customer.saved()).toBe(2);
+  });
+
+  it('asks for a new link within hours when Ring refuses only this customer', async () => {
+    const customer = await settled();
+    const other = { accountId: 'account-zoe', email: 'zoe@example.com' };
+    await customer.pass(DAY - HOUR);
+    customer.fake.failNext(TOKEN, 401, 401);
+    await customer.pass(2 * HOUR);
+    expect(customer.subjects()).toHaveLength(1); // the first clip
+    const refused = await customer.context.stores.connections.get(mia.accountId);
+    expect(refused).toMatchObject({ status: 'active', refusedSince: expect.any(Number) });
+    customer.fake.failNext(TOKEN);
+    await link(customer.context, other, 'code-zoe');
+    vi.setSystemTime(Date.now() + 5 * HOUR);
+    customer.fake.failNext(TOKEN, 401);
+    await expect(customer.context.connections.authFor(mia.accountId)).rejects.toThrow('link Ring');
+  });
+
+  it('asks for a new link when Ring goes on refusing', async () => {
+    const customer = await settled();
+    customer.fake.failNext(TOKEN, ...Array<number>(9000).fill(401));
+    await customer.pass(4 * DAY);
+    expect(customer.subjects()).toContain('Everkeep: Ring is signed out, saving has stopped');
+  });
+});
+
+describe('when a camera goes away', () => {
+  it('saves again after it was removed and shared again', async () => {
+    const customer = await settled();
+    customer.fake.setDevices(mia.accountId, []);
+    await customer.tell(emulator.device(mia.accountId, 'device_removed', 'd1'));
+    expect(await customer.read('/clips')).toContain('No camera');
+    await customer.pass(2 * DAY);
+    customer.fake.setDevices(mia.accountId, [DOOR]);
+    await customer.tell(emulator.device(mia.accountId, 'device_added', 'd1'));
+    await customer.motion({ told: false });
+    await customer.pass(7 * HOUR);
+    expect(customer.saved()).toBe(2);
+  });
+
+  it('shows when a replaced camera is not paid for', async () => {
+    const customer = await settled();
+    customer.fake.setDevices(mia.accountId, [{ id: 'd2', name: 'Front Door' }]);
+    await customer.tell(emulator.device(mia.accountId, 'device_added', 'd2'));
+    await customer.pass(HOUR);
+    expect(await customer.read('/clips')).toContain('No camera');
+    customer.pay(30, ['d2']);
+    await customer.motion({ device: 'd2' });
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(2);
+  });
+
+  it('says which replaced camera is not in the plan, next to one that is', async () => {
+    const customer = await settled();
+    const yard = { id: 'd2', name: 'Yard' };
+    customer.fake.setDevices(mia.accountId, [DOOR, yard]);
+    customer.pay(30, ['d1', 'd2']);
+    await customer.tell(emulator.device(mia.accountId, 'device_added', 'd2'));
+    await customer.pass(7 * HOUR);
+    customer.fake.setDevices(mia.accountId, [DOOR, { id: 'd3', name: 'Yard' }]);
+    await customer.tell(emulator.device(mia.accountId, 'device_added', 'd3'));
+    await customer.motion({ device: 'd3' });
+    await customer.pass(HOUR);
+    expect(await customer.read('/clips')).toMatch(/Yard[^\n]{0,40}not in plan/);
+  });
+
+  it('writes when it is offline for days, and when it is back', async () => {
+    const customer = await settled();
+    await customer.pass(2 * DAY);
+    await customer.tell(emulator.device(mia.accountId, 'device_offline', 'd1'));
+    customer.fake.setDevices(mia.accountId, [{ ...DOOR, offline: true }]);
+    await customer.pass(3 * DAY);
+    expect(await customer.read('/clips')).toContain('<span>Offline</span>');
+    const during = customer.subjects().filter((subject) => /offline/i.test(subject));
+    expect(during).toHaveLength(1);
+    customer.fake.setDevices(mia.accountId, [DOOR]); // Ring does not tell us
+    await customer.pass(7 * HOUR);
+    expect(customer.subjects().at(-1)).toMatch(/back online/i);
+    await customer.motion();
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(2);
+  });
+});
+
+describe('when our server is away', () => {
+  it('finds everything after five days, also a renewal', async () => {
+    const customer = await settled();
+    await customer.pass(27 * DAY);
+    customer.stop();
+    for (let day = 0; day < 5; day += 1) {
+      await customer.motion({ told: false });
+      await customer.pass(DAY);
+    }
+    customer.pay(30);
+    await customer.start();
+    await expectNoSecondPayment(customer);
+    await customer.pass(10 * MINUTE);
+    expect(customer.saved()).toBe(6);
+  });
+});

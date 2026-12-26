@@ -40,7 +40,7 @@ const RECHECK_AFTER = 5 * MINUTE;
 const NOT_READY_LIMIT = 2 * MINUTE;
 const NOT_READY_DELAYS = [5, 10, 20, 30].map((seconds) => seconds * SECOND);
 /** Problems the customer or a service can fix are retried this long. */
-const GIVE_UP_AFTER = 24 * HOUR;
+export const GIVE_UP_AFTER = 24 * HOUR;
 /** How many customers are served at once. */
 const MAX_PARALLEL = 8;
 /** On the safe side: a megabyte per second is far more than Ring's cameras record. */
@@ -366,9 +366,12 @@ export function createBackup(options: BackupOptions) {
       // A missed renewal webhook must not leave a paid camera unsaved.
       await billing.reconcile(accountId);
       if (!(await inPlan(device))) {
-        // Ring announced a plan that it does not list yet.
-        if (billing.answered(accountId) === false) return wait(record, MINUTE);
-        return giveUp(record, 'not_subscribed');
+        // Ring announced or renewed a plan that it does not list yet.
+        const waitingForDrive = record.reason === 'no_destination' ? record.reason : undefined;
+        if (billing.answered(accountId) === false) {
+          return wait(record, now() - record.createdAt < HOUR ? MINUTE : 15 * MINUTE, waitingForDrive);
+        }
+        return giveUp(record, waitingForDrive ?? 'not_subscribed');
       }
     }
     if (!drive && !paired) return retryForADay(record, MINUTE, 'no_destination');
