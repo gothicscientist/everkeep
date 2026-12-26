@@ -447,6 +447,7 @@ describe('when Ring asks for fewer requests', () => {
     const waits: number[] = [];
     const http = createRingHttp({
       userAgent: 'Everkeep/0.1',
+      random: () => 0,
       now: () => clock,
       sleep: (ms) => {
         waits.push(ms);

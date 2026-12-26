@@ -175,6 +175,7 @@ describe('Ring HTTP global 429 rate-limit coordination', () => {
 
     const http = createRingHttp({
       userAgent: 'Everkeep/0.1.0',
+      random: () => 0,
       now: () => clock,
       sleep: async (ms) => {
         waits.push(ms);

@@ -32,7 +32,7 @@ We collect only the information needed to save new recordings to your own Google
 
 **From other places:**
 
-- **Google Drive (after you connect it):** the encrypted keys that let Everkeep save to your Drive (never your Google password) and the identifier of the `Everkeep` folder.
+- **Google Drive (after you connect it):** the encrypted keys that let Everkeep save to your Drive (never your Google password).
 - **Files in your Drive:** the names, identifiers, sizes and fingerprints (SHA-256) of files Everkeep creates. We only request `https://www.googleapis.com/auth/drive.file`, so we cannot see or read your other Drive files.
 - **Incidents you create:** folder names, notes you write on incidents, and external MP4 files you manually add (`Added by you`, stored in your Google Drive) with the camera name, date and time you enter.
 - **Your settings and messages:** your time zone, your email alert choices and the alerts we sent, and messages you send to support or abuse channels.
@@ -64,6 +64,7 @@ We share data only with the infrastructure providers required to deliver Everkee
 
 - **Amazon Web Services (AWS, US):** server hosting, encrypted database storage and backups, the key that locks our access to your Ring and Google accounts, and email delivery.
 - **Google LLC (Google Drive API):** uploads clips and incident files directly into your own Drive at your direction.
+- **Cloudflare, Inc. and Google LLC (Gmail):** when you email us, Cloudflare forwards your message and Gmail holds it.
 - **Ring / Amazon:** handles account linking, sends us camera and event information, and bills you. Everkeep never receives or stores your payment card.
 
 We do not embed third-party ad trackers inside the Everkeep app. We may disclose information if required by valid legal process or to protect against fraud or harm.
@@ -73,6 +74,7 @@ We do not embed third-party ad trackers inside the Everkeep app. We may disclose
 - **No video library on our servers:** clips pass through memory straight to your own Google Drive and are not stored on our disk.
 - **Encryption:** connections are encrypted (HTTPS). The keys to your Ring and Google accounts are stored encrypted, and the database and its backups are encrypted too.
 - **How long we keep it:** we keep your account information while your account is active. When you delete it, it is gone from our database at once. Encrypted database backups are deleted within 14 days, and server logs after about 14 days. For up to 14 days we also keep a coded mark of the deletion, so that if we restore a backup, we can delete the account again.
+- **Messages you send us:** we delete support messages within 12 months after your case is closed.
 
 ## 7. Your choices, consent withdrawal, and deletion
 

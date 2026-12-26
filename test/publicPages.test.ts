@@ -86,6 +86,11 @@ describe('public pages', () => {
     expect(privacy).toContain('deleted within 14 days');
     expect(privacy).toContain('once when your first clip is saved');
     expect(privacy).toContain('in business since 2026');
+    // Who handles mail to support, and for how long it is kept.
+    expect(privacy).toContain('Cloudflare forwards your message and Gmail holds it.');
+    expect(privacy).toContain('delete support messages within 12 months after your case is closed');
+    // Folders are found by a label in the customer's Drive, never by an identifier we keep.
+    expect(privacy).not.toContain('identifier of the <code>Everkeep</code> folder');
     // Everything the app reads from Ring about a camera and an event.
     const ring = privacy.slice(privacy.indexOf('From your Ring account'), privacy.indexOf('From other places'));
     for (const kept of [

@@ -61,18 +61,20 @@ function world(options: Parameters<typeof setup>[0] = {}) {
 async function held(options?: Parameters<typeof setup>[0], account: FakeAccount = alice) {
   const w = world(options);
   w.profileFails(outage);
-  await w.receive(account).expect(200);
+  // Never a 200: the token is only in memory, and a restart would lose it.
+  await w.receive(account).expect(502);
   expect(await w.pending()).toEqual([]);
   return w;
 }
 
 describe('when Ring cannot say whose token it gave', () => {
-  it('finishes the link once Ring answers again, retries included', async () => {
+  it('rides out a short outage, and answers 200 only with the token stored', async () => {
     const context = setup();
     context.fake.failNext('GET /v1/users/me', 503, 503, 503);
     context.fake.addCode('code', alice);
     await request(context.app).post('/ring/token').type('form').send({ code: 'code' }).expect(200);
-    expect(context.fake.calls('GET', '/v1/users/me')).toHaveLength(3);
+    expect(context.fake.calls('GET', '/v1/users/me')).toHaveLength(4);
+    expect(await context.stores.pendingLinks.list()).toMatchObject([{ accountId: alice.accountId }]);
 
     const res = await request(context.app)
       .post('/api/link')
@@ -90,13 +92,33 @@ describe('when Ring cannot say whose token it gave', () => {
     expect(await context.stores.pendingLinks.list()).toEqual([]);
   });
 
+  it('tells Ring that the link failed when a restart could still lose the token', async () => {
+    const w = await held();
+    // Two rounds of tries, then an answer: Ring is waiting.
+    expect(w.reads.count).toBe(2);
+    const { fake, stores, encryptionKey } = w;
+    const restarted = setup({ fake, stores, encryptionKey });
+    const finish = () =>
+      request(restarted.app)
+        .post('/api/link')
+        .set('Origin', ORIGIN)
+        .type('form')
+        .send(linkParams(alice));
+    await finish().expect(404);
+
+    // Ring said so too, so the customer starts again in the Ring app, and that works.
+    fake.addCode('again', alice);
+    await request(restarted.app).post('/ring/token').type('form').send({ code: 'again' }).expect(200);
+    await finish().expect(303);
+  });
+
   it.each([
-    ['too many requests', () => new RingApiError('get profile', 429)],
-    ['a network failure', () => new TypeError('fetch failed')],
-  ])('recovers from %s', async (_name, failure) => {
+    ['too many requests', 502, () => new RingApiError('get profile', 429)],
+    ['a network failure', 500, () => new TypeError('fetch failed')],
+  ])('recovers from %s', async (_name, status, failure) => {
     const w = world();
     w.profileFails(failure);
-    await w.receive().expect(200);
+    await w.receive().expect(status);
     w.profileFails(undefined);
     await w.finish().expect(303);
   });
@@ -140,7 +162,7 @@ describe('when Ring cannot say whose token it gave', () => {
 
   it('gives each customer their own Ring account', async () => {
     const w = await held();
-    await w.receive(bob).expect(200);
+    await w.receive(bob).expect(502);
     w.profileFails(undefined);
     await w.finish(bob).expect(303);
     expect(await w.connection(alice)).toBeUndefined();
@@ -288,7 +310,7 @@ describe('a removal while the owner is unknown', () => {
     const { userId } = (await w.connection())!;
     later(MINUTE);
     w.profileFails(outage);
-    await w.receive().expect(200);
+    await w.receive().expect(502);
     await w.stores.eraseCustomer(userId, Date.now());
     w.profileFails(undefined);
     await w.finish().expect(404);

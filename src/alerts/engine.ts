@@ -4,12 +4,14 @@
  *   fills up or was never connected. Again after a week and then monthly, while it lasts.
  * - 15-minute double-check "Camera offline" alert with multi-camera coalescing (Wi-Fi first)
  *   and at most one offline email a day, or a week if the customer prefers that.
- * - Single "Camera back online" recovery email (only if an offline alert went out).
+ * - Single "Camera back online" recovery email (only if an offline alert went out). Routine.
  * - One "first clip saved" email per customer, ever. It is routine, so it shares the daily limit.
  * - One "not being saved" email per camera added after the plan began and still outside it.
  *   Also routine. The cameras the customer had when they paid are their choice, so never those.
  * - Monthly Backup Health Digest per completed calendar month in the customer's time zone,
- *   omitting "past 180 days" in month 1 and stating the exact date the first clip turns 180 days old.
+ *   also routine, omitting "past 180 days" in month 1 and stating the exact date the first clip turns 180 days old.
+ * At most one routine email a day per customer, across all their Ring accounts. Saving stopped
+ * and offline alerts are not held back by it.
  */
 import { awaitingRenewal } from '../billing/ring.js';
 import type { Camera } from '../backup/coverage.js';
@@ -252,6 +254,15 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     return false;
   }
 
+  /**
+   * Whether this customer already had a routine email in the last day, for any of their Ring
+   * accounts. An offline alert does not count: news that the camera is back may follow it.
+   */
+  async function routineToday(user: User, at: number): Promise<boolean> {
+    const accountIds = (await deps.stores.connections.listByUser(user.id)).map((c) => c.accountId);
+    return sentLately(accountIds, ROUTINE.filter((kind) => kind !== 'offline_alert'), at);
+  }
+
   /** Tells a customer once, ever, that saving to Google Drive works. The caller checks the plan. */
   async function processFirstClip(accountId: string, user: User, at: number): Promise<number> {
     if (!deps.email) return 0;
@@ -391,6 +402,73 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     return 1;
   }
 
+  /**
+   * Tells a customer that cameras from an offline email are back. Closed gaps wait here for the
+   * daily limit, so a later email can cover more than one.
+   */
+  async function processBackOnline(accountId: string, user: User, at: number): Promise<number> {
+    if (!deps.email) return 0;
+    if (!(await deps.stores.alerts.getPrefs(user.id)).cameraOffline) return 0;
+    const billing = await deps.stores.billing.get(accountId);
+    const activeCoverage = (billing?.coverage ?? []).filter((c) => c.expiresAt > at);
+    const byId = new Map(
+      (await deps.stores.cameras.list([accountId]))
+        .filter((c) => !c.removedAt && isCameraInPlan(c, activeCoverage, at))
+        .map((c) => [c.deviceId, c]),
+    );
+    const gaps = await deps.stores.archive.gaps(accountId, at - 30 * DAY_MS, at + 1);
+    // After a wait the camera may be offline again, and then this is not true.
+    const offlineNow = new Set(gaps.filter((g) => g.endedAt === undefined).map((g) => g.deviceId));
+    const recovered: OfflineGap[] = [];
+    for (const gap of gaps) {
+      if (gap.endedAt === undefined) continue;
+      if (!byId.has(gap.deviceId) || offlineNow.has(gap.deviceId)) continue;
+      const gapKey = `${gap.deviceId}:${gap.startedAt}`;
+      if (!(await deps.stores.alerts.hasDelivered(accountId, 'offline_gap', gapKey))) continue;
+      if (await deps.stores.alerts.hasDelivered(accountId, 'back_online', gapKey)) continue;
+      recovered.push(gap);
+    }
+    if (recovered.length === 0) return 0;
+    if (await routineToday(user, at)) return 0;
+
+    // One line for each camera: the last time it was offline.
+    const latest = new Map<string, OfflineGap>();
+    for (const gap of recovered) {
+      const other = latest.get(gap.deviceId);
+      if (!other || gap.startedAt > other.startedAt) latest.set(gap.deviceId, gap);
+    }
+    const timeZone = user.timeZone ?? DEFAULT_TIME_ZONE;
+    const rendered = renderBackOnlineEmail({
+      cameras: [...latest.values()].map((g) => ({
+        camera: byId.get(g.deviceId)!.name,
+        times: formatGapWindow(g, timeZone),
+        duration: formatDuration((g.endedAt ?? at) - g.startedAt),
+      })),
+      openUrl: `${deps.publicBaseUrl}/clips`,
+      emailsUrl: `${deps.publicBaseUrl}/settings/emails`,
+      stopUrl: stopUrlFor(user.id, 'camera_offline'),
+      companyName: deps.companyName,
+      postalAddress: deps.postalAddress,
+    });
+    await deps.email.send({
+      to: user.email,
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      headers: rendered.headers,
+    });
+    for (const g of recovered) {
+      await deps.stores.alerts.recordDelivery({
+        accountId,
+        kind: 'back_online',
+        dedupeKey: `${g.deviceId}:${g.startedAt}`,
+        sentAt: at,
+        data: { endedAt: g.endedAt },
+      });
+    }
+    return 1;
+  }
+
   /** No Google Drive and no computer, and a clip has waited for one for a while. */
   async function hasNowhereToSave(accountId: string, at: number): Promise<boolean> {
     if ((await deps.stores.companions.listByAccount(accountId)).length > 0) return false;
@@ -484,14 +562,14 @@ export function createAlertEngine(deps: AlertEngineDeps) {
       }
     }
 
-    // 2. Camera offline (15-min double-check + grouped coalescing) & Back online recovery.
+    // 2. Camera offline (15-min double-check + grouped coalescing).
     if (hasActivePlan && prefs.cameraOffline) {
       const allCameras = (await deps.stores.cameras.list([accountId])).filter((c) => !c.removedAt);
       const inPlanCameras = allCameras.filter((c) => isCameraInPlan(c, activeCoverage, at));
       const byId = new Map(inPlanCameras.map((c) => [c.deviceId, c]));
       const gaps = await deps.stores.archive.gaps(accountId, at - 30 * DAY_MS, at + 1);
 
-      // 2a. Open gaps confirmed offline for >= 15 minutes.
+      // Open gaps confirmed offline for >= 15 minutes.
       const openEligible: OfflineGap[] = [];
       /** Named in an earlier email, and offline ever since. */
       const stillOffline: OfflineGap[] = [];
@@ -575,55 +653,6 @@ export function createAlertEngine(deps: AlertEngineDeps) {
           sent += 1;
         }
       }
-
-      // 2b. Closed gaps that previously triggered an offline alert -> send ONE recovery email.
-      const recovered: OfflineGap[] = [];
-      for (const gap of gaps) {
-        if (gap.endedAt === undefined) continue;
-        if (!byId.has(gap.deviceId)) continue;
-        const gapKey = `${gap.deviceId}:${gap.startedAt}`;
-        const wasAlerted = await deps.stores.alerts.hasDelivered(accountId, 'offline_gap', gapKey);
-        if (!wasAlerted) continue;
-        const alreadyRecovered = await deps.stores.alerts.hasDelivered(
-          accountId,
-          'back_online',
-          gapKey,
-        );
-        if (alreadyRecovered) continue;
-        recovered.push(gap);
-      }
-
-      if (recovered.length > 0) {
-        const rendered = renderBackOnlineEmail({
-          cameras: recovered.map((g) => ({
-            camera: byId.get(g.deviceId)!.name,
-            times: formatGapWindow(g, timeZone),
-            duration: formatDuration((g.endedAt ?? at) - g.startedAt),
-          })),
-          openUrl,
-          emailsUrl,
-          stopUrl: stopUrlFor(user.id, 'camera_offline'),
-          companyName: deps.companyName,
-          postalAddress: deps.postalAddress,
-        });
-        await deps.email.send({
-          to: user.email,
-          subject: rendered.subject,
-          html: rendered.html,
-          text: rendered.text,
-          headers: rendered.headers,
-        });
-        for (const g of recovered) {
-          await deps.stores.alerts.recordDelivery({
-            accountId,
-            kind: 'back_online',
-            dedupeKey: `${g.deviceId}:${g.startedAt}`,
-            sentAt: at,
-            data: { endedAt: g.endedAt },
-          });
-        }
-        sent += 1;
-      }
     }
 
     // 3. First clip saved. No setting of its own: any email still on allows it.
@@ -640,7 +669,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     // 5. Monthly Backup Health Digest (once per completed calendar month in customer's time zone).
     //    It can wait a day for the daily limit, and for a plan that Ring is probably renewing.
     const renewing = !hasActivePlan && renewalDue;
-    if (prefs.monthlyDigest && !renewing && !(await sentLately([accountId], ['first_clip_saved', 'camera_not_saved'], at))) {
+    if (prefs.monthlyDigest && !renewing && !(await routineToday(user, at))) {
       const ym = localYearMonth(at, timeZone);
       const prev = previousMonth(ym.year, ym.month);
       const ranges = timeRanges({ from: prev.fromDate, to: prev.toDate }, timeZone);
@@ -749,20 +778,33 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     let totalSent = 0;
     const at = now();
     const connections = await deps.stores.connections.list();
-    for (const connection of connections) {
+    const process = async (
+      connection: RingConnection,
+      work: (user: User) => Promise<number>,
+    ): Promise<void> => {
       const user = await deps.stores.users.findById(connection.userId);
-      if (!user) continue;
+      if (!user) return;
       try {
-        totalSent +=
-          connection.status === 'active'
-            ? await processAccount(connection, user, at)
-            : await processEndedLink(connection, user, at);
+        totalSent += await work(user);
       } catch (error) {
         deps.logger.error('alert processing failed', {
           accountId: connection.accountId,
           error: error instanceof Error ? error.name : 'unknown',
         });
       }
+    };
+    for (const connection of connections) {
+      await process(connection, (user) =>
+        connection.status === 'active'
+          ? processAccount(connection, user, at)
+          : processEndedLink(connection, user, at),
+      );
+    }
+    // Last, for every account: a camera that drops each day would otherwise take the one routine
+    // email a day, and the monthly summary would never go out.
+    for (const connection of connections) {
+      if (connection.status !== 'active') continue;
+      await process(connection, (user) => processBackOnline(connection.accountId, user, at));
     }
     return { sent: totalSent };
   }

@@ -18,6 +18,11 @@ import { isFreshTimestamp, maskEmail, nonceMatches } from './nonce.js';
 
 const PENDING_TTL_MS = 15 * 60_000;
 const LOCK_TTL_MS = 60_000;
+/**
+ * Ring fails the link for good when we answer with an error, so a short outage gets a second
+ * round of tries (each round is three tries over about 3 seconds).
+ */
+const OWNER_RETRY_MS = 3_000;
 /** Only Ring's own codes get this far, so more than this means something is wrong. */
 const MAX_HELD = 500;
 
@@ -64,11 +69,14 @@ export interface LinkingOptions {
   };
   logger: Logger;
   now?: () => number;
+  /** The pause before we ask Ring once more whose token it gave. */
+  ownerRetryMs?: number;
 }
 
 export function createRingLinking(options: LinkingOptions) {
   const { stores, cipher, client, hmacKey, logger } = options;
   const now = options.now ?? Date.now;
+  const ownerRetryMs = options.ownerRetryMs ?? OWNER_RETRY_MS;
   const emailProof = createEmailProof({
     ...options.email,
     pendingLinks: stores.pendingLinks,
@@ -80,8 +88,9 @@ export function createRingLinking(options: LinkingOptions) {
   const allowCodeTry = createRateLimit(MAX_VERIFY_IP_PER_WINDOW, IP_WINDOW_MS);
   const emailContext = (accountId: string) => `ring-email:${accountId}`;
   /**
-   * Ring's code works once, so losing the token would end the link. In memory
-   * only: a stored token without an owner would be missed by an account deletion.
+   * Ring's code works once, so the token is kept for a customer who still reaches the link
+   * page, although Ring was told that this try failed. In memory only: a stored token without
+   * an owner would be missed by an account deletion.
    */
   const held = new Set<HeldToken>();
 
@@ -139,6 +148,17 @@ export function createRingLinking(options: LinkingOptions) {
       ...(email && { sealedEmail: cipher.seal(email, emailContext(accountId)) }),
     });
     logger.info('ring token received', { accountId });
+  }
+
+  /** Whose token this is, with one more round of tries when Ring fails for a moment. */
+  async function askOwner(auth: RingAuth): Promise<{ accountId: string; email?: string }> {
+    try {
+      return await client.getProfile(auth);
+    } catch (error) {
+      if (!isTemporary(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, ownerRetryMs));
+      return client.getProfile(auth);
+    }
   }
 
   /** Asks Ring again whose token this is. Throws while Ring still cannot say. */
@@ -208,7 +228,10 @@ export function createRingLinking(options: LinkingOptions) {
   }
 
   return {
-    /** Token Exchange URL: Ring's code is valid for 60 seconds, and only once. */
+    /**
+     * Token Exchange URL: Ring's code is valid for 60 seconds, and only once. Returns only once
+     * the token is stored. Ring must not hear that all is well while a restart could lose it.
+     */
     async receiveCode(code: string): Promise<void> {
       const { watch, end } = await openWatch();
       let holding = false;
@@ -218,7 +241,7 @@ export function createRingLinking(options: LinkingOptions) {
         const token = { tokens, hardwareId, receivedAt: now(), watch };
         let profile: { accountId: string; email?: string };
         try {
-          profile = await client.getProfile({ accessToken: tokens.accessToken, hardwareId });
+          profile = await askOwner({ accessToken: tokens.accessToken, hardwareId });
         } catch (error) {
           if (!isTemporary(error) || held.size >= MAX_HELD) throw error;
           hold(token, end);
@@ -226,7 +249,7 @@ export function createRingLinking(options: LinkingOptions) {
           logger.info('ring token held, owner not known yet', {
             status: error instanceof RingApiError ? error.httpStatus : 0,
           });
-          return;
+          throw error;
         }
         await keep(token, profile);
       } finally {

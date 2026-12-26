@@ -325,6 +325,7 @@ describe('Ring HTTP resilience, SSRF redirect guard, and picture deduplication',
     let getAttempts = 0;
     const http = createRingHttp({
       userAgent: 'Everkeep/0.1',
+      random: () => 0,
       sleep: async (ms) => void waits.push(ms),
       fetch: (async (_url, init) => {
         if (init?.method === 'POST') {
