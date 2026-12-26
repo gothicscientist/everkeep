@@ -53,6 +53,8 @@ export function createFakeRing() {
   const requests: Recorded[] = [];
   /** Operations that should fail next, by "METHOD path". */
   const failures = new Map<string, number[]>();
+  /** Set while our client ID or secret is wrong: what a renewal with a real token gets. */
+  let wrongKeys: 'invalid_grant' | 'unauthorized_client' | undefined;
   const subscriptions = new Map<string, object[]>();
   const devices = new Map<string, FakeDevice[]>();
   const events = new Map<string, FakeEvent[]>();
@@ -90,7 +92,11 @@ export function createFakeRing() {
       const source = isCode ? codes : refreshTokens;
       const key = form.get(isCode ? 'code' : 'refresh_token') ?? '';
       const account = source.get(key);
-      if (!account) return json(400, {});
+      // As seen on the live server on 2026-12-26: 401 to all of these, and a refresh token that
+      // does not exist is refused before the keys are looked at.
+      if (wrongKeys && isCode) return json(401, { error: 'unauthorized_client' });
+      if (!account) return json(401, { error: 'invalid_grant' });
+      if (wrongKeys) return json(401, { error: wrongKeys });
       source.delete(key); // codes are single use and refresh tokens rotate
       return json(200, issue(account));
     }
@@ -275,6 +281,13 @@ export function createFakeRing() {
     },
     failNext(operation: string, ...statuses: number[]) {
       failures.set(operation, statuses);
+    },
+    /** What a real refresh token gets then is not known, so tests try both answers. */
+    breakKeys(renewalAnswer: 'invalid_grant' | 'unauthorized_client') {
+      wrongKeys = renewalAnswer;
+    },
+    repairKeys() {
+      wrongKeys = undefined;
     },
     revokeAccessTokens() {
       accessTokens.clear();

@@ -2,7 +2,7 @@ import express, { type Request, type Response, Router } from 'express';
 import { escapeHtml, page } from '../html.js';
 import type { Logger } from '../log.js';
 import { createRateLimit } from '../rateLimit.js';
-import { RingApiError } from '../ring/http.js';
+import { refusedInExchange, RingApiError } from '../ring/http.js';
 import { minutesLeft } from '../email/templates.js';
 import { WHAT_YOU_GET } from '../ui/plan.js';
 import type { LinkResult, RingLinking } from '../ring/linking.js';
@@ -119,12 +119,15 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
       await deps.linking.receiveCode(code);
     } catch (error) {
       if (error instanceof RingApiError) {
-        if (error.httpStatus === 400) {
+        if (refusedInExchange(error) === 'code') {
           countFailure(ip, at);
           res.status(400).json({ error: 'invalid_code' });
           return;
         }
-        deps.logger?.error('ring token exchange failed', { status: error.httpStatus });
+        deps.logger?.error('ring token exchange failed', {
+          status: error.httpStatus,
+          reason: error.oauthError ?? 'none',
+        });
         res.status(502).json({ error: 'ring_unavailable' });
         return;
       }

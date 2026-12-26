@@ -469,6 +469,16 @@ describe('when the Ring sign-in fails', () => {
     expect(customer.emails).toHaveLength(before);
   });
 
+  it('writes within minutes when the link has ended', async () => {
+    const customer = await settled();
+    await customer.pass(DAY);
+    customer.fake.revokeAccessTokens();
+    customer.fake.revokeRefreshTokens();
+    await customer.motion();
+    await customer.pass(10 * MINUTE);
+    expect(customer.subjects()).toContain('Everkeep: Ring is signed out, saving has stopped');
+  });
+
   it('goes on by itself after a day in which Ring refused our own password', async () => {
     const customer = await settled();
     customer.fake.failNext(TOKEN, ...Array<number>(2000).fill(401));

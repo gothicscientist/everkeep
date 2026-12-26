@@ -6,7 +6,7 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import type { Config, RingConfig } from '../config.js';
 import { createRingClient, type RingAuth } from '../ring/client.js';
-import { createRingHttp, RingApiError } from '../ring/http.js';
+import { createRingHttp, refusedInExchange, RingApiError } from '../ring/http.js';
 
 export interface SmokeResult {
   check: string;
@@ -94,14 +94,15 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeResult[]> {
     ask('/webhooks/ring', 200, webhook(ring.hmacKey)),
   );
 
-  // Ring checks the app's credentials before the code, and only then says 400.
+  // Ring checks the app's credentials before the code.
   await check('Ring accepts the client ID and secret', async () => {
     try {
       await client.exchangeCode('everkeep-smoke-test', randomUUID());
     } catch (error) {
       if (!(error instanceof RingApiError)) throw new Error('Ring did not answer', { cause: error });
-      if (error.httpStatus === 400) return 'Ring refused only the made-up code';
-      if (error.httpStatus === 401) {
+      const refused = refusedInExchange(error);
+      if (refused === 'code') return 'Ring refused only the made-up code';
+      if (refused === 'keys') {
         throw new Error('Ring does not know this client ID and secret', { cause: error });
       }
       throw new Error(`Ring answered ${error.httpStatus}`, { cause: error });
