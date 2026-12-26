@@ -1,14 +1,6 @@
 {
-  "incident": {
-    "appCommits": [
-      "0ebf219b0703f8c3f1a2d0d07525686f9ba30fe1"
-    ],
-    "pictures": "sample"
-  },
-  "clips": {
-    "appCommits": [
-      "0ebf219b0703f8c3f1a2d0d07525686f9ba30fe1"
-    ],
-    "pictures": "sample"
-  }
+  "appCommits": [
+    "184c44c8a34d6890340d0a177a115f7d642dee05"
+  ],
+  "pictures": "sample"
 }

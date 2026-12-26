@@ -2,7 +2,7 @@
 // - the five Appstore listing frames in store order, and the two PC/NAS swap frames
 // - the store grid illustration (54 px icon, 160 px and 320 px frames)
 // - the motion-app.css showcase and its test page
-// Frames 2 and 4 use captures of the real app: run capture-app.mjs first when the app's pages change.
+// Every frame is a headline over a capture of the real app (DEC-011): run capture-app.mjs first when the app's pages change.
 // Run: node build.mjs && node render.mjs
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -45,13 +45,7 @@ const btn = (label, cls = '') => `<span class="btn ${cls}"><span>${label}</span>
 const F = (i, options) => land({ w: 1024, h: 1024, from: i * 1024, horizon: 850, grovesize: 110, ...options });
 
 // ---- Real app captures, made by capture-app.mjs. Each one is a region of a page, enlarged so it can be read small. ----
-const cut = (name, cls) => `<div class="cutout ${cls}"><img src="../captures/${name}.png" alt=""></div>`;
-
-// ---- Real file names from the same run: Everkeep/<camera>/<date>/<time> Motion.mp4 ----
-const files = JSON.parse(readFileSync(new URL('./captures/drive-files.json', import.meta.url), 'utf8'))
-  .map((path) => path.split('/')).map(([, camera, date, name]) => ({ camera, date, name })).slice(-2).reverse();
-const fileTile = (cls = '') => `<span class="file-tile ${cls}"><svg viewBox="0 0 80 96" aria-hidden="true"><path class="sheet-of" d="M10 0h42l28 28v58a10 10 0 0 1-10 10H10A10 10 0 0 1 0 86V10A10 10 0 0 1 10 0z"/><path class="fold" d="M52 0l28 28H60a8 8 0 0 1-8-8z"/><path class="tri" d="M30 34v28l24-14z"/></svg><b>MP4</b></span>`;
-const fileRows = (where) => `<div class="mp4-stack">${files.map((file, i) => `<div class="mp4-row${i === 0 ? ' lit' : ''}">${fileTile()}<div class="mp4-info"><p class="mp4-name">${file.name}</p><p class="mp4-meta">${where(file)}</p></div></div>`).join('')}</div>`;
+const cut = (name) => `<div class="cutout ${name}"><img src="../captures/${name}.png" alt=""></div>`;
 
 const sky = { sky: 'day', horizon: 900, trees: [{ x: 112, y: 1000, scale: 1.3 }, { x: 912, y: 1000, scale: 1.3 }] };
 
@@ -60,53 +54,29 @@ const sky = { sky: 'day', horizon: 900, trees: [{ x: 112, y: 1000, scale: 1.3 },
 //    Frame 2 shows clip pictures. Sample ones are marked SAMPLE and must not be submitted: a real clip
 //    carries Ring's watermark. Capture again with --pictures and our own test-camera stills to replace them.
 // =========================================================================
-const { pictures } = JSON.parse(readFileSync(new URL('./captures/source.json', import.meta.url), 'utf8')).clips;
+const { pictures } = JSON.parse(readFileSync(new URL('./captures/source.json', import.meta.url), 'utf8'));
+const night = { moon: [922, 112, 66], horizon: 900, tree: { x: 800, y: 994, scale: 0.94 } };
+/** For a tall card: the pines stand in the margins. */
+const edge = { ...sky, trees: [{ x: 22, y: 1012, scale: 1.3 }, { x: 1002, y: 1012, scale: 1.3 }] };
+/** The app's status card has its own moon and pine, so the sky around it stays empty. */
+const dark = { horizon: 900 };
+/** The second line carries the payoff, in the accent color. */
+const head = (first, second) => `<h1 class="h-lg">${first}<br><span class="payoff">${second}</span></h1>`;
 const listing = {
-  '1-plain-mp4': `<div class="fr">${F(0, { moon: [922, 112, 66], horizon: 900 })}
-    <h1 class="h-lg">Plain MP4s.<br>Yours to keep.</h1>
-    ${fileRows(({ camera, date }) => `${camera} / ${date}`)}
-    <div class="where">${tick()}In your Google Drive</div>
-  </div>`,
-
-  '2-saves-itself': `<div class="fr ink">${F(1, sky)}
-    <h1 class="h-lg">New clips save<br>themselves.</h1>
-    ${cut('clips-hero', 'clips-hero')}${cut('clips-row', 'clips-row')}
-  </div>`,
-
-  '3-past-180-days': `<div class="fr">${F(2, { moon: [922, 112, 66], horizon: 880, tree: { x: 868, y: 772, scale: 1.7 }, glow: [720, 640] })}
-    <h1 class="h-lg">Keep clips<br>past 180 days.</h1>
-    <div class="rail"><i class="rail-before"></i><i class="rail-after"></i><i class="rail-line"></i></div>
-    <div class="rail-files">${fileTile('at-1')}${fileTile('at-2')}${fileTile('at-3')}</div>
-    <p class="rail-day">180 days</p>
-    <p class="rail-sub">In your Google Drive.</p>
-  </div>`,
-
-  '4-whole-case': `<div class="fr ink">${F(3, sky)}
-    <h1 class="h-lg">One incident.<br>One download.</h1>
-    ${cut('incident-download', 'case-download')}${cut('incident-lanes', 'case-lanes')}
-  </div>`,
-
-  '5-price': `<div class="fr">${F(4, { moon: [872, 508, 136], tree: { x: 740, y: 980, scale: 2.6 }, trees: [{ x: 390, y: 950, scale: 0.95 }, { x: 160, y: 972, scale: 1.25 }] })}
-    <h1 class="h-price">$2.99</h1>
-    <p class="price-sub">per camera,<br>per month</p>
-    <p class="price-keep">Cancel any time.<br>Keep your files.</p>
-  </div>`,
+  '1-plain-mp4': `<div class="fr">${F(0, night)}${head('Plain MP4s.', 'Yours to keep.')}${cut('drive')}</div>`,
+  '2-saves-itself': `<div class="fr ink">${F(1, edge)}${head('New clips save', 'themselves.')}${cut('clips')}</div>`,
+  '3-past-180-days': `<div class="fr">${F(2, dark)}${head('Keep clips', 'past 180 days.')}${cut('vault')}</div>`,
+  '4-whole-case': `<div class="fr ink">${F(3, sky)}${head('One incident.', 'One download.')}${cut('incident')}</div>`,
+  '5-price': `<div class="fr">${F(4, { ...night, moon: [890, 150, 84] })}
+    <h1 class="h-price">$2.99</h1><p class="price-sub payoff">per camera, per month</p>${cut('plan')}</div>`,
 };
 
 // =========================================================================
-// 2. PC / NAS SWAP FRAMES (do not submit before Ring's written approval, Question #1, DEC-005)
+// 2. PC / NAS SWAP FRAMES. Not part of the set: the listing we submit is Google Drive only (DEC-005).
 // =========================================================================
 const swapPcNas = {
-  'swap-1-pc-nas-plain-mp4': `<div class="fr">${F(0, { moon: [922, 112, 66], horizon: 900 })}
-    <h1 class="h-lg">On your own<br>PC or NAS.</h1>
-    ${fileRows(({ camera, date }) => `${camera} \\ ${date}`)}
-    <div class="where">${tick()}D:\\Everkeep</div>
-  </div>`,
-
-  'swap-2-pc-nas-saves': `<div class="fr ink">${F(1, sky)}
-    <h1 class="h-center">PC, NAS &amp; Drive.</h1>
-    ${cut('clips-pc-hero', 'clips-hero pc')}${cut('clips-pc-row', 'clips-row pc')}
-  </div>`,
+  'swap-1-pc-nas-plain-mp4': `<div class="fr">${F(0, dark)}${head('Plain MP4s.', 'On your PC.')}${cut('pc-vault')}</div>`,
+  'swap-2-pc-nas-saves': `<div class="fr ink">${F(1, sky)}${head('Google Drive,', 'PC or NAS.')}${cut('pc-storage')}</div>`,
 };
 
 for (const [name, body] of Object.entries({ ...listing, ...swapPcNas })) page(name, name, body);
@@ -118,10 +88,10 @@ const contactSheet = (title, sub, badge, badgeCls, entries) => `<div class="shee
 
 page('listing-sheet', 'Listing set', contactSheet(
   'Appstore listing set, in store order',
-  'Frame 1 is also the main image. Frames 2 and 4 are captures of the real app with sample data.',
+  'Frame 1 is also the main image. Every frame shows the real app with sample data.',
   'Google Drive only', '',
   [
-    ['1', 'Ready for review. To check: real Drive file names', listing['1-plain-mp4']],
+    ['1', 'Ready for review', listing['1-plain-mp4']],
     ['2', pictures === 'sample' ? 'Do not submit yet. Needs our own camera pictures' : 'Ready for review', listing['2-saves-itself']],
     ['3', 'Ready for review', listing['3-past-180-days']],
     ['4', 'Ready for review', listing['4-whole-case']],
@@ -131,7 +101,7 @@ page('listing-sheet', 'Listing set', contactSheet(
 
 page('swap-sheet', 'PC and NAS swap frames', contactSheet(
   'PC and NAS swap frames',
-  'For frames 1 and 2, only if Ring approves the PC and NAS program in writing.',
+  'For frames 1 and 2, if we add PC and NAS to the listing. Not part of this set.',
   'Do not submit', 'gated',
   [
     ['Swap for 1', 'Do not submit', swapPcNas['swap-1-pc-nas-plain-mp4']],
@@ -179,9 +149,9 @@ const storeGridBody = `<div class="board-wrap">
     <p>Each headline has to work alone at this size. The pictures use few, large parts so they can still be read. The three on the right are common layouts we drew ourselves, not real apps.</p>
     <div class="grid-160-row">
       ${thumb160(listing['1-plain-mp4'], 'Everkeep 1', 'Also the main image')}
-      ${thumb160(listing['2-saves-itself'], 'Everkeep 2', 'Real Clips page. Do not submit yet, needs our own camera pictures')}
+      ${thumb160(listing['2-saves-itself'], 'Everkeep 2', 'Do not submit yet. Needs our own camera pictures')}
       ${thumb160(listing['3-past-180-days'], 'Everkeep 3', 'Past 180 days')}
-      ${thumb160(listing['4-whole-case'], 'Everkeep 4', 'Real incident page')}
+      ${thumb160(listing['4-whole-case'], 'Everkeep 4', 'Incident download')}
       ${thumb160(listing['5-price'], 'Everkeep 5', 'Price')}
       <div class="thumb-160-wrap"><div class="thumb-160-box"><div class="comp-frame laptop"><p class="comp-tiny-h">Access All Your Video Clips From Any Web Browser Anytime</p>${laptopSilhouette}<p class="comp-tiny-p">Unlimited cloud retention · Searchable timeline · Fast exports</p></div></div><p class="thumb-lbl">Drawn example A</p><p class="thumb-sub">Laptop picture, small headline</p></div>
       <div class="thumb-160-wrap"><div class="thumb-160-box"><div class="comp-frame bullets"><p class="comp-tiny-h">Automatic Multi-Cloud Video Backup Solution</p><p class="comp-tiny-p">• Connects in minutes with secure OAuth<br>• Supports multiple cameras per location<br>• Export clips directly from your dashboard<br>• Compatible with major storage providers<br>• Cancel your monthly plan whenever you want</p><p class="comp-tiny-p">Terms and storage limits apply.</p></div></div><p class="thumb-lbl">Drawn example B</p><p class="thumb-sub">List of points</p></div>

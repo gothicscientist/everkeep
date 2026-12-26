@@ -1,10 +1,9 @@
-// Captures the REAL Everkeep pages for the listing frames. Nothing on these pages is drawn by hand.
+// Captures the REAL Everkeep pages for every listing frame (DEC-011). Nothing on these pages is drawn by hand.
 // It runs the app from a checkout, sends it Ring-shaped events through the same webhook, backup and
-// incident code customers use, and photographs the pages with headless Chrome.
+// incident code customers use, and photographs parts of the pages with headless Chrome.
 // Ring and Google are the in-process fakes from test/helpers, so the household and its clips are sample data.
-// Run: node capture-app.mjs <clips | incident> <path to an app checkout with node_modules> [--pictures <folder>]
-// "clips" makes the captures for frame 2 and its PC/NAS swap. "incident" makes the captures for frame 4 and
-// the file names for frame 1. They are separate so each page can come from the branch that has its latest design.
+// Run: node capture-app.mjs <path to an app checkout with node_modules> [--pictures <folder>] [--out <folder>]
+// --out writes somewhere else than captures/, for example to compare another branch before it merges.
 //
 // The app fetches clip pictures from Ring. Without --pictures the fake Ring answers with licensed sample
 // photos, each marked SAMPLE, so a frame made from them cannot be submitted by mistake.
@@ -24,11 +23,17 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL, URL } from 'node:url';
 import { scene } from '../pine-v4/parts.mjs';
 
-const [, , part, checkout, flag, folderArg] = argv;
-if (!['clips', 'incident'].includes(part) || !checkout || (flag && (flag !== '--pictures' || !folderArg))) throw new Error('Usage: node capture-app.mjs <clips | incident> <app checkout> [--pictures <folder>]');
-const pictureFolder = folderArg && resolve(folderArg);
+const usage = 'Usage: node capture-app.mjs <app checkout> [--pictures <folder>] [--out <folder>]';
+const [, , checkout, ...rest] = argv;
+const options = {};
+for (let i = 0; i < rest.length; i += 2) {
+  if (!['--pictures', '--out'].includes(rest[i]) || !rest[i + 1]) throw new Error(usage);
+  options[rest[i].slice(2)] = resolve(rest[i + 1]);
+}
+if (!checkout || checkout.startsWith('--')) throw new Error(usage);
+const pictureFolder = options.pictures;
 const app = resolve(checkout);
-const out = join(import.meta.dirname, 'captures');
+const out = options.out ?? join(import.meta.dirname, 'captures');
 mkdirSync(out, { recursive: true });
 
 // ---- The app's clock, so dates and "Paid through" are the same on every run ----
@@ -240,14 +245,21 @@ async function photograph({ ctx, cookie }, shots) {
     await sleep(900);
     // The region is the box around `parts`, so a page that moves things keeps the same picture, and one that drops them stops here.
     const { result } = await call('Runtime.evaluate', { returnByValue: true, expression: `(() => {
-      const boxes = ${JSON.stringify(parts)}.map((selector) => document.querySelector(selector)?.getBoundingClientRect());
+      // "h2:Plan" is the card or section with that heading. "h2:Plan > p" is the first paragraph in it,
+      const find = (part) => {
+        const [, title, rest] = part.match(/^h2:([^>]+?)(?: > (.+))?$/) ?? [];
+        if (!title) return document.querySelector(part);
+        const box = [...document.querySelectorAll('main .panel, main section')].find((box) => box.querySelector('h2')?.textContent.trim() === title);
+        return rest ? box?.querySelector(rest) : box;
+      };
+      const boxes = ${JSON.stringify(parts)}.map((part) => find(part)?.getBoundingClientRect());
       if (!boxes.every((box) => box?.width)) return null;
       const x = Math.min(...boxes.map((box) => box.left)), y = Math.min(...boxes.map((box) => box.top));
       return { x, y, width: Math.max(...boxes.map((box) => box.right)) - x, height: Math.max(...boxes.map((box) => box.bottom)) - y };
     })()` });
     const box = result.value;
     if (!box) throw new Error(`${name}: ${path} does not show all of ${parts.join(', ')}`);
-    const clip = { x: box.x - side, y: box.y - top, width: box.width + 2 * side, height: box.height + top + bottom, scale: 1.5 };
+    const clip = { x: box.x - side, y: box.y - top, width: box.width + 2 * side, height: box.height + top + bottom, scale: 2 };
     const { data } = await call('Page.captureScreenshot', { format: 'png', clip });
     writeFileSync(join(out, `${name}.png`), data, 'base64');
     log(`captured ${name}, ${Math.round(clip.width)} x ${Math.round(clip.height)} on the page`);
@@ -258,41 +270,32 @@ async function photograph({ ctx, cookie }, shots) {
 try {
   // A merge made only for this capture is not on GitHub, so the merged commits are recorded instead.
   const commits = execFileSync('git', ['-C', app, 'log', '-1', '--format=%H %P'], { encoding: 'utf8' }).trim().split(' ');
-  const sourceFile = join(out, 'source.json');
-  const source = existsSync(sourceFile) ? JSON.parse(readFileSync(sourceFile, 'utf8')) : {};
-  source[part] = { appCommits: commits.length > 2 ? commits.slice(1) : commits.slice(0, 1), pictures: pictureFolder ? 'test cameras' : 'sample' };
+  const appCommits = commits.length > 2 ? commits.slice(1) : commits.slice(0, 1);
 
-  const phone = { width: 390, height: 1200 };
-  const row = '.clip-row[data-status="saved"]';
-  const clipShots = (prefix) => [
-    { name: `${prefix}-hero`, path: '/clips', ...phone, parts: ['.vault'], pad: [0, 0, 0] },
-    { name: `${prefix}-row`, path: '/clips', ...phone, parts: [`${row} .thumb`, `${row} .clip-top`, `${row} .clip-where`, `${row} .clip-body > :nth-child(3)`], pad: [14, 14, 14] },
-  ];
-
+  // The narrowest phone the app supports: fewer pixels across, so the same words are larger in a frame.
+  const phone = { width: 320, height: 2400 };
+  const flush = [0, 0, 0];
   const house = await household(false);
   await ordinaryDays(house);
   await theDay(house);
-  if (part === 'clips') {
-    await photograph(house, clipShots('clips'));
-    // The PC and NAS program is off (DEC-005). These two are only for the swap frame.
-    const pcHouse = await household(true);
-    await ordinaryDays(pcHouse);
-    await theDay(pcHouse);
-    await photograph(pcHouse, clipShots('clips-pc'));
-  } else {
-    const { id } = await missingPackage(house);
-    const path = `/incidents/${id}`;
-    await photograph(house, [
-      { name: 'incident-download', path, width: 390, height: 1200, parts: ['.inc-page a.btn, .inc-page button.btn'], pad: [14, 6, 7] },
-      // Two cameras, not three, so their names stay readable in a 160 px store picture.
-      { name: 'incident-lanes', path, width: 860, height: 1200, parts: ['.lane-grid .lane-row:nth-last-child(2)', '.lane-grid .lane-row:last-child'], pad: [16, -2, 0] },
-    ]);
-    const files = house.ctx.google.videos().map(({ path: file }) => file).slice(-4);
-    if (files.length !== 4) throw new Error('The app saved no clips, so these captures are not usable');
-    writeFileSync(join(out, 'drive-files.json'), `${JSON.stringify(files, null, 2)}\n`);
-    log(files.join('\n'));
-  }
-  writeFileSync(sourceFile, `${JSON.stringify(source, null, 2)}\n`);
+  const { id } = await missingPackage(house);
+  const incident = `/incidents/${id}`;
+  await photograph(house, [
+    { name: 'drive', path: '/settings', ...phone, parts: ['h2:Storage > li:first-child .tick', 'h2:Storage > li:first-child strong'], pad: [11, 8, 17] },
+    { name: 'clips', path: '/clips', ...phone, parts: ['.clip-row:nth-child(3) .thumb', '.clip-row:nth-child(4) .clip-body'], pad: [10, 9, 8] },
+    { name: 'vault', path: '/clips', ...phone, parts: ['.vault'], pad: flush },
+    { name: 'incident', path: incident, ...phone, parts: ['.m-case .inc-facts .chip:last-child', '.m-case .btn.gold'], pad: [18, 18, 7] },
+    { name: 'plan', path: '/settings', ...phone, parts: ['h2:Plan > .sub:last-of-type'], pad: [20, 10, 18] },
+  ]);
+  // The PC and NAS swaps need the companion program switched on.
+  const pcHouse = await household(true);
+  await ordinaryDays(pcHouse);
+  await theDay(pcHouse);
+  await photograph(pcHouse, [
+    { name: 'pc-vault', path: '/clips', ...phone, parts: ['.vault'], pad: flush },
+    { name: 'pc-storage', path: '/settings', ...phone, parts: ['h2:Storage > .rows'], pad: flush },
+  ]);
+  writeFileSync(join(out, 'source.json'), `${JSON.stringify({ appCommits, pictures: pictureFolder ? 'test cameras' : 'sample' }, null, 2)}\n`);
 } finally {
   chrome.kill();
   for (const server of servers) server.closeAllConnections();
