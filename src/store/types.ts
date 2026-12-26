@@ -116,7 +116,10 @@ export type AlertKind =
   | 'offline_gap'
   | 'back_online'
   | 'monthly_digest'
-  | 'first_clip_saved';
+  | 'first_clip_saved'
+  /** Not an email: when an account with a plan first had this camera. */
+  | 'camera_seen'
+  | 'camera_not_saved';
 
 export interface AlertDelivery {
   accountId: string;
@@ -315,6 +318,8 @@ export interface ClipStore {
    * not saved for this reason. False if there was nothing left to do.
    */
   cancel(id: string, reason: NotSavedReason): Promise<boolean>;
+  /** Retry only unmatched motion or presses declined while a payment was being confirmed. */
+  retryAfterPayment(accountId: string, deviceIds: string[], since: number, now: number): Promise<void>;
   /**
    * Records whose nextAttemptAt has arrived. Accounts take turns, so one with a long
    * backlog does not hold up the others. Each begins with its clips of the past hour, so

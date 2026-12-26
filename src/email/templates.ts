@@ -393,6 +393,58 @@ export function renderFirstClipSavedEmail(input: {
   return { subject, html, text, headers: unsubscribeHeaders(input.stopUrl) };
 }
 
+/** Sent once per camera added after the plan began. No price: the page it opens shows that. */
+export function renderCameraNotSavedEmail(input: {
+  cameras: string[];
+  addUrl: string;
+  emailsUrl: string;
+  stopUrl: string;
+  companyName: string;
+  postalAddress: string;
+}): RenderedEmail {
+  const several = input.cameras.length > 1;
+  const subject = several
+    ? `${input.cameras.length} cameras are not being saved`
+    : `${input.cameras[0] ?? 'Camera'} is not being saved`;
+  const why = several
+    ? `${joinList(input.cameras)} are not in your plan.`
+    : 'It is not in your plan.';
+  const cta = { label: several ? 'How to add them' : 'How to add it', url: input.addUrl };
+
+  const html = wrapHtml({
+    title: subject,
+    preview: why,
+    bannerTone: 'quiet',
+    headline: subject,
+    subline: '',
+    bodyHtml: oneLine(why),
+    cta,
+    footer: {
+      emailsUrl: input.emailsUrl,
+      stopUrl: input.stopUrl,
+      stopLabel: 'Stop saving alerts',
+      companyName: input.companyName,
+      postalAddress: input.postalAddress,
+    },
+  });
+
+  const legal = [input.companyName, input.postalAddress].filter(Boolean).join(', ');
+  const text = [
+    'EVERKEEP',
+    '',
+    subject,
+    why,
+    '',
+    `${cta.label}: ${cta.url}`,
+    '',
+    `Change emails: ${input.emailsUrl}`,
+    `Stop saving alerts: ${input.stopUrl}`,
+    ...(legal ? [legal] : []),
+  ].join('\n');
+
+  return { subject, html, text, headers: unsubscribeHeaders(input.stopUrl) };
+}
+
 function joinList(items: string[]): string {
   if (items.length <= 1) return items[0] ?? '';
   if (items.length === 2) return `${items[0]} and ${items[1]}`;

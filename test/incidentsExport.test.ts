@@ -283,7 +283,7 @@ describe('what an incident download can hold', () => {
     expect(index).not.toContain('>Ready<');
     expect(index).toContain('Drive off');
     const page = (await context.get(context.incident)).text;
-    expect(page).toContain('1 fingerprint<');
+    expect(page).toContain('1 file<');
     expect(page).not.toContain('verified');
   });
 
@@ -609,6 +609,19 @@ describe('the download button and file field in the browser', () => {
       expect(URL.createObjectURL).not.toHaveBeenCalled();
       vi.restoreAllMocks();
     }
+  });
+
+  it('takes the green ring of the ZIP away when a PDF starts, so a failed PDF never sits inside it', async () => {
+    let answer = bundle([10], { 'everkeep-videos-included': '2', 'everkeep-videos-left-out': '0' });
+    const page = await open(() => answer());
+    await page.download();
+    expect(page.box.getAttribute('data-state')).toBe('done');
+    answer = () => new Response('', { status: 500 });
+    const pdf = page.document.querySelector('[data-pdf]')!;
+    page.press(pdf);
+    expect(page.box.getAttribute('data-state')).toBe('idle');
+    await vi.waitFor(() => expect(page.status.getAttribute('data-tone')).toBe('bad'));
+    expect(page.box.getAttribute('data-state')).toBe('idle');
   });
 
   it('asks for a new sign-in when the session ended', async () => {

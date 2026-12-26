@@ -24,7 +24,7 @@ import { dateAndTime, intersect, timeRanges } from '../time.js';
 import { isPaid, motionOff, nextStep, WAITING_FOR_RING } from '../ui/nextStep.js';
 import { auroraBannerSvg } from '../ui/pine.js';
 import { motionOffNotice } from '../ui/ringSettings.js';
-import { PRICE } from '../ui/plan.js';
+import { addCamerasAnchor, PRICE } from '../ui/plan.js';
 import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
 import { type AccountState, type PlanState, readAccounts } from './accountState.js';
 
@@ -91,6 +91,12 @@ export function clipType({ kind, subType }: Pick<ClipRecord, 'kind' | 'subType'>
   return subType && Object.hasOwn(TYPES, subType)
     ? TYPES[subType as keyof typeof TYPES]
     : TYPES.motion;
+}
+
+/** Words for one line of the list. The card above already says what is wrong and how to fix it. */
+function waitingFor(reason: NotSavedReason | undefined): string {
+  if (!reason || !WAITING[reason]) return 'Copying';
+  return reason === 'waiting_for_pc' ? 'Waiting for PC/NAS' : 'Waiting';
 }
 
 export function clipStatus(clip: ClipRecord, onPc: boolean): string {
@@ -307,17 +313,17 @@ ${active}
     const gaps = (
       await Promise.all(accountIds.map((id) => stores.archive.gaps(id, now(), now() + 1)))
     ).flat();
-    const today = dateAndTime(now(), timeZone).date;
     const first = offline[0]!;
     const gap = gaps.find(
       ({ accountId, deviceId, endedAt }) =>
         accountId === first.accountId && deviceId === first.deviceId && endedAt === undefined,
     );
+    const since = gap && dateAndTime(gap.startedAt, timeZone).date;
     const label =
       offline.length > 1
         ? `${offline.length} cameras offline`
         : gap
-          ? `${first.name} offline · ${gapTimes(gap, timeZone)}${dateAndTime(gap.startedAt, timeZone).date === today ? '' : `, ${dateAndTime(gap.startedAt, timeZone).date}`}`
+          ? `${first.name} offline · ${since === dateAndTime(now(), timeZone).date ? gapTimes(gap, timeZone) : `since ${since}${gap.startExact ? '' : ' or earlier'}`}`
           : `${first.name} offline`;
     return `<aside class="slim-bar warn"><span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>${escapeHtml(label)}</span></span><span class="slim-bar-actions"><a class="slim-bar-link" href="/ring/linked">Cameras</a></span></aside>`;
   }
@@ -389,7 +395,10 @@ ${active}
           : !clip.saved && item.onPc
             ? part('On PC', 'saved')
             : ''
-        : [escapeHtml(clipStatus(clip, item.onPc)), ...(clip.partial ? ['Partial'] : [])]
+        : [
+            clip.status === 'waiting' ? waitingFor(clip.reason) : escapeHtml(clipStatus(clip, item.onPc)),
+            ...(clip.partial ? ['Partial'] : []),
+          ]
             .map((words) => part(words, clip.status === 'waiting' ? 'waiting' : 'bad'))
             .join('');
     const inner = `${thumb(clip, camera)}<div class="clip-body"><p class="clip-title">${clipType(clip)} <span class="clip-cam"><span class="dot">·</span> ${where}</span></p><p class="clip-meta"><span>${time}</span>${length ? part(length) : ''}${statusBadge}</p></div>`;
@@ -573,7 +582,7 @@ ${active}
     const lastSeen = lastClip && dateAndTime(lastClip.eventTime, timeZone);
     const last = lastClip &&
       lastSeen && {
-        label: `${cameras.find(({ deviceId }) => deviceId === lastClip.deviceId)?.name ?? lastClip.deviceName ?? 'Camera'}, ${lastSeen.date}, ${lastSeen.time.replace(/ (?=[AP]M$)/, '\u00a0')}`,
+        label: `${cameras.find(({ deviceId }) => deviceId === lastClip.deviceId)?.name ?? lastClip.deviceName ?? 'Camera'}, ${`${lastSeen.date}, ${lastSeen.time}`.replaceAll(' ', '\u00a0')}`,
         url: lastFile && driveUrl(lastFile),
         recent: lastClip.eventTime > now() - DAY_MS,
         newest: latest?.clip?.id === lastClip.id,
@@ -700,28 +709,31 @@ ${active}
 
     // Never stack an upsell bar beneath an offline/status bar: at most one slim bar on screen.
     const known = accounts.filter(
-      ({ accountId, plan }) => plan !== 'signed_out' && deps.coverage.isPlanCurrent(accountId),
+      ({ accountId }) => current(accountId) && deps.coverage.isPlanCurrent(accountId),
     );
     const uncovered =
       step.live && !filtered && !offlineHtml
         ? known.flatMap((account) =>
-            account.cameras
-              .filter((camera) => camera.isCamera && camera.encrypted === false && !paid(camera))
-              .map((camera) => ({ name: camera.name, plan: account.plan })),
+            account.cameras.filter((camera) => camera.isCamera && camera.encrypted === false && !paid(camera)),
           )
         : [];
-    const uncoveredCameras = uncovered.map(({ name }) => name);
-    const nudgeLabel =
-      uncoveredCameras.length === 1
-        ? `${uncoveredCameras[0]} not in plan · $2.99/mo`
-        : `${uncoveredCameras.length} cameras not in plan · $2.99/mo`;
-    const nudgeHtml =
-      uncoveredCameras.length > 0
-        ? `<aside class="slim-bar" data-coverage-nudge data-coverage-key="${escapeHtml(uncoveredCameras.join(','))}">
-  <span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>${escapeHtml(nudgeLabel)}</span></span>
-  <span class="slim-bar-actions"><a class="slim-bar-link" href="/ring/linked">Add</a><button class="icon-btn" type="button" data-dismiss-nudge aria-label="Dismiss">×</button></span>
-</aside>`
-        : '';
+    // A rename or reorder keeps a dismissal. A replacement with the same name does not.
+    let nudgeHtml = '';
+    const first = uncovered[0];
+    if (first) {
+      const keys = uncovered.map(({ accountId, deviceId }) =>
+        createHash('sha256').update(JSON.stringify([accountId, deviceId])).digest('base64url'),
+      );
+      const active = known.some(({ accountId, plan }) => accountId === first.accountId && plan === 'active');
+      const anchor = active ? '#' + addCamerasAnchor(first.accountId) : '';
+      const nudgeLabel = uncovered.length === 1
+        ? `${first.name} not in plan · $2.99/mo`
+        : `${uncovered.length} cameras not in plan · ${PRICE}`;
+      nudgeHtml = `<aside class="slim-bar" data-coverage-nudge data-coverage-key="${keys.join(' ')}">
+  <span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>${escapeHtml(nudgeLabel).replace(/ · (?=\$)/, '&nbsp;· ')}</span></span>
+  <span class="slim-bar-actions"><a class="slim-bar-link" href="/ring/linked${anchor}">Add</a><button class="icon-btn" type="button" data-dismiss-nudge aria-label="Dismiss">×</button></span>
+</aside>`;
+    }
 
     const older = counts.older
       ? `<a class="pill" href="/clips?view=older">${number(counts.older)} past 180d</a>`

@@ -17,6 +17,7 @@ export interface RingAuth {
 }
 
 export interface RingSubscription {
+  id?: string;
   status: string;
   /** Epoch milliseconds. */
   expiresAt: number;
@@ -425,6 +426,7 @@ export function createRingClient(options: RingClientOptions) {
         ...auth,
       })) as {
         data?: {
+          id?: unknown;
           attributes?: { status?: unknown; expires_at?: unknown };
           relationships?: { devices?: unknown; locations?: unknown };
         }[];
@@ -434,6 +436,7 @@ export function createRingClient(options: RingClientOptions) {
         throw new Error('Ring subscription read returned an unexpected body');
       }
       return body.data.map((item) => ({
+        id: typeof item.id === 'string' ? item.id : undefined,
         status: String(item.attributes?.status),
         expiresAt: Date.parse(String(item.attributes?.expires_at)) || 0,
         deviceIds: relatedIds(item.relationships?.devices),

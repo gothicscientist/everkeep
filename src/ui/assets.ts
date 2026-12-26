@@ -23,6 +23,22 @@ const ALLOWLIST: Record<string, { file: string; type: string }> = {
     file: resolve(ROOT, 'assets', 'ui', 'public.css'),
     type: 'text/css; charset=utf-8',
   },
+  '/assets/front.css': {
+    file: resolve(ROOT, 'assets', 'ui', 'front.css'),
+    type: 'text/css; charset=utf-8',
+  },
+  '/assets/front/clips.webp': {
+    file: resolve(ROOT, 'assets', 'ui', 'front', 'clips.webp'),
+    type: 'image/webp',
+  },
+  '/assets/front/plan.webp': {
+    file: resolve(ROOT, 'assets', 'ui', 'front', 'plan.webp'),
+    type: 'image/webp',
+  },
+  '/assets/front/drive.webp': {
+    file: resolve(ROOT, 'assets', 'ui', 'front', 'drive.webp'),
+    type: 'image/webp',
+  },
   '/assets/app.js': {
     file: resolve(ROOT, 'assets', 'ui', 'app.js'),
     type: 'text/javascript; charset=utf-8',

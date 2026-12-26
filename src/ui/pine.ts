@@ -185,3 +185,38 @@ ${ridge(w, h, horizon + 6, 8, 5.2, '#042117')}
 </svg>
 </div>`;
 }
+
+/**
+ * The same night, full screen, in layers for the public start page. CSS places the moon and the pine,
+ * so both stay whole at any width, and a phone can stand between the hills and the ground.
+ * It has no aurora: a public page does not know whether anyone's saving works.
+ */
+export function nightLayers(id = 'nt'): { sky: string; ground: string } {
+  const [w, h] = [1280, 800];
+  const stars = `viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMax slice"`;
+  // Drawn wider than most windows, and CSS never cuts their height: the hills must keep their tops.
+  const wide = 2560;
+  const land = (height: number) => `viewBox="0 0 ${wide} ${height}" preserveAspectRatio="none"`;
+  let high = '';
+  let side = '';
+  for (let i = 0; i < 60; i++) {
+    const x = n((Math.abs(Math.sin(i * 91.7)) * 9999) % w);
+    const y = n((Math.abs(Math.sin(i * 47.3)) * 7777) % (h * 0.66));
+    // None behind the name or the words: on the left of a wide screen, in the middle of a phone.
+    if (x < 860 && y > 24 && y < 560) continue;
+    const star = `<circle cx="${x}" cy="${y}" r="${n(0.7 + (i % 3) * 0.45)}" fill="#fff" opacity="${n(0.3 + (i % 4) * 0.16)}"/>`;
+    if (y > 60) side += star;
+    else high += star;
+  }
+  return {
+    sky: `<div class="land" aria-hidden="true">
+<svg class="night-stars" ${stars}>${high}<g class="night-side">${side}</g></svg>
+<svg class="night-moon" viewBox="0 0 120 120"><defs><radialGradient id="${id}h"><stop offset=".5" stop-color="#f2fff9" stop-opacity=".55"/><stop offset="1" stop-color="#d5ffec" stop-opacity="0"/></radialGradient></defs><circle cx="60" cy="60" r="60" fill="url(#${id}h)"/>${moonDisc(60, 60, 35, id)}</svg>
+<svg class="night-hills" ${land(240)}>${ridge(wide, 240, 70, 34, 1.4, '#137050')}${ridge(wide, 240, 128, 26, 3.1, '#0a4631')}</svg>
+</div>`,
+    ground: `<div class="night-ground" aria-hidden="true">
+<svg class="night-floor" ${land(120)}>${ridge(wide, 120, 26, 14, 5.2, '#042117')}</svg>
+<svg class="night-pine" viewBox="0 0 200 242">${pineParts(`${id}p`)}</svg>
+</div>`,
+  };
+}

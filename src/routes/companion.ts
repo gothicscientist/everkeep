@@ -28,7 +28,7 @@ import { NeedsRelinkError, type RingConnections } from '../ring/connections.js';
 import { RingApiError } from '../ring/http.js';
 import type { Sessions } from '../session.js';
 import type { ClipRecord, Companion, NotSavedReason, RingConnection, Stores } from '../store/types.js';
-import { isTimeZone, send, SIGN_IN, timeZoneSelect } from './account.js';
+import { isTimeZone, send, SIGN_IN, timeZoneHidden } from './account.js';
 
 const PAIRING_LIFETIME_MS = 10 * 60_000;
 const POLL_WINDOW_MS = 60_000;
@@ -95,7 +95,7 @@ export function companionRouter(deps: CompanionDeps) {
   const router = Router();
   const form = express.urlencoded({ extended: false, limit: '4kb' });
   const json = express.json({ limit: '16kb' });
-  const back = '<p><a href="/ring/linked">Back to your cameras</a></p>';
+  const back = '<div class="act"><a class="btn" href="/ring/linked"><span>Back to cameras</span></a></div>';
   const wrongCodes = new Map<string, { count: number; since: number }>();
   const allowPairStart = createRateLimit(MAX_PAIR_STARTS_PER_IP, PAIRING_LIFETIME_MS);
   const allowPairPoll = createRateLimit(MAX_PAIR_POLLS_PER_IP, POLL_WINDOW_MS);
@@ -229,11 +229,11 @@ export function companionRouter(deps: CompanionDeps) {
         res,
         400,
         'That code did not work',
-        `<p>Codes last ten minutes. Start pairing again on your computer.</p>${back}`,
+        `<p>Codes last ten minutes. Get a new one.</p>${back}`,
       );
     }
     await stores.users.setTimeZone(userId, timeZone);
-    send(res, 200, 'Computer connected', `<p>It will start copying new clips.</p>${back}`);
+    send(res, 200, 'Computer connected', `<p>New clips will copy to it.</p>${back}`);
   });
 
   router.post('/api/companion/remove', form, async (req, res) => {
@@ -247,25 +247,35 @@ export function companionRouter(deps: CompanionDeps) {
     res.redirect(303, '/ring/linked');
   });
 
-  async function section(connection: RingConnection, timeZone: string): Promise<string> {
+  /** `savedZone` is undefined until the customer has one: then the browser fills it in. */
+  async function section(connection: RingConnection, savedZone: string | undefined): Promise<string> {
     const computers = await stores.companions.listByAccount(connection.accountId);
-    const list = computers
+    const rows = computers
       .map(
-        (computer) => `<li>${escapeHtml(computer.name)}
-<form method="post" action="/api/companion/remove">
-<input type="hidden" name="companionId" value="${escapeHtml(computer.id)}">
-<button class="btn soft sm" type="submit"><span>Remove</span></button>
+        ({ id, name }) => `<li><span class="tick" aria-hidden="true">✓</span><div class="grow"><strong>${escapeHtml(name)}</strong></div>
+<form class="inline" method="post" action="/api/companion/remove">
+<input type="hidden" name="companionId" value="${escapeHtml(id)}">
+<button class="cam-recheck" type="submit">Remove<span class="sr-only"> ${escapeHtml(name)}</span></button>
 </form></li>`,
       )
       .join('');
-    return `<h2>PC or NAS</h2>${list ? `<ul>${list}</ul>` : ''}
-<p>Run the Everkeep program on your computer, then type the code it shows. Only type a code from your own computer: whoever shows it will receive your clips.</p>
-<form method="post" action="/api/companion/approve">
+    const pair = (look: string) => `<form class="pair" method="post" action="/api/companion/approve">
 <input type="hidden" name="accountId" value="${escapeHtml(connection.accountId)}">
-<label>Code <input name="code" autocomplete="off" required></label>
-${timeZoneSelect(timeZone)}
-<button class="btn sm" type="submit"><span>Connect this computer</span></button>
+${timeZoneHidden(savedZone)}
+<label>Code <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" required></label>
+<button class="btn ${look}" type="submit"><span>Connect</span></button>
+<p class="sub even">Only use a code from your own computer. It will receive your clips.</p>
 </form>`;
+    return rows
+      ? `<h2>PC or NAS</h2>
+<ul class="rows bare">${rows}</ul>
+<details class="quiet-disclosure">
+<summary>Connect another computer</summary>
+<div class="quiet-disclosure-body">${pair('soft')}</div>
+</details>`
+      : `<h2>PC or NAS</h2>
+<p class="sub">Type the code from the Everkeep program.</p>
+${pair('soft')}`;
   }
 
   // ---- copying

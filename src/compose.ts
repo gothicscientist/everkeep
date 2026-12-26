@@ -148,6 +148,8 @@ export function compose(deps: ComposeDeps) {
     client,
     connections,
     testAccountIds: deps.billing.testAccountIds,
+    onActivated: (accountId, deviceIds, since) =>
+      stores.clips.retryAfterPayment(accountId, deviceIds, since, (deps.now ?? Date.now)()),
     onRevoked: async (accountId, deviceIds) => {
       const cameras = new Map(
         (await stores.cameras.list([accountId])).map((camera) => [camera.deviceId, camera]),
@@ -308,6 +310,10 @@ export function compose(deps: ComposeDeps) {
   const alerts = createAlertEngine({
     stores,
     drive: drive?.destination,
+    async askCameras(accountId) {
+      const { cameras, asOf } = await coverage.list(accountId);
+      return asOf === undefined && coverage.isPlanCurrent(accountId) ? cameras : undefined;
+    },
     email: emailTransport,
     unsubscribe,
     publicBaseUrl: config.publicBaseUrl,

@@ -20,6 +20,8 @@ export interface RingEvent {
   /** When it happened, or else when Ring told us. Ring's clock, epoch milliseconds. */
   timestamp?: number;
   componentIds?: string[];
+  /** Directed subscription ID, for matching an activation to the current list. */
+  subscriptionId?: string;
   /** Devices named by a subscription event. */
   deviceIds: string[];
 }
@@ -46,6 +48,7 @@ export function parseRingEvent(rawBody: Buffer): RingEvent | undefined {
       type?: unknown;
       attributes?: {
         source?: unknown;
+        source_id?: unknown;
         sub_type?: unknown;
         timestamp?: unknown;
         component_ids?: unknown;
@@ -72,6 +75,10 @@ export function parseRingEvent(rawBody: Buffer): RingEvent | undefined {
     type,
     eventId: id,
     source: text(attributes?.source) ? attributes.source : '',
+    subscriptionId:
+      type === 'subscription_activated' && text(attributes?.source_id)
+        ? attributes.source_id
+        : undefined,
     subType: text(attributes?.sub_type) ? attributes.sub_type : undefined,
     timestamp:
       typeof attributes?.timestamp === 'number'

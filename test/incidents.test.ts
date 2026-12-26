@@ -793,7 +793,7 @@ describe('incidents, timeline, manual MP4 drop-in and case export', () => {
     expect(emptyDetail.text).not.toContain('btn gold" data-export-trigger');
     expect(emptyDetail.text).toContain('(Not saved)');
     expect(emptyDetail.text).toContain('(Copying)');
-    expect(emptyDetail.text).toContain('(Saved)');
+    expect(emptyDetail.text).toMatch(/ · Dec \d+, \d+:\d\d [AP]M · \w+<\/option>/); // saved: no status to read
     expect(emptyDetail.text).not.toContain('(not_saved)');
     expect(emptyDetail.text).not.toContain('(waiting)');
     expect(emptyDetail.text.toLowerCase()).not.toContain('neighbour');
