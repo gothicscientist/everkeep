@@ -15,6 +15,9 @@ export const cameraOnline = (online: boolean | undefined) =>
 export const offlineLine = (anyOffline: boolean) =>
   anyOffline ? `<p class="sub">${OFFLINE_MEANS}</p>` : '';
 
+/** Without one, Ring reports motion but keeps no video of it. */
+export const RING_RECORDS = 'Cameras need a Ring Protect plan to record.';
+
 export const WORKS_WITH = 'Works with unencrypted Ring cameras and doorbells.';
 
 export const ALL_ENCRYPTED = 'Video encryption is on for all cameras.';

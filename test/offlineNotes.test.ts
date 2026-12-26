@@ -129,7 +129,7 @@ describe('offline lines in the monthly summary', () => {
     const { html, text } = renderMonthlyDigestEmail({
       monthLabel: 'November 2026', monthCount: 1, totalSaved: 1, past180Days: 0, activeCameras: 2, failedCount: 0,
       cameraCounts: [], notes: lines, openUrl: url, failedUrl: url, emailsUrl: url, stopUrl: url,
-      companyName: 'Company', postalAddress: 'Address', pc: false,
+      companyName: 'Company', postalAddress: 'Address', savedIn: 'drive',
     });
     for (const line of lines.slice(3)) for (const body of [html, text]) expect(body).toContain(line);
   });

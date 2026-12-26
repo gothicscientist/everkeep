@@ -576,7 +576,10 @@ ${active}
 
     // The newest saved clip, and whether Ring has told us about anything after it.
     const [lastKept] = await stores.archive.search({ accountIds, show: 'kept', limit: 1 });
-    const [latest] = await stores.archive.search({ accountIds, limit: 1 });
+    // Until one is saved, look behind offline times for the newest event.
+    const newest = await stores.archive.search({ accountIds, limit: lastKept ? 1 : 10 });
+    const [latest] = newest;
+    const newestClip = newest.find(({ clip }) => clip)?.clip;
     const lastClip = lastKept?.clip;
     const lastFile = lastClip?.saved?.fileIds[0];
     const lastSeen = lastClip && dateAndTime(lastClip.eventTime, timeZone);
@@ -619,6 +622,7 @@ ${active}
         camerasUnsure: !!account && !deps.coverage.isCurrent(account.accountId),
         kept: counts.kept,
         copying,
+        noRecording: newestClip?.status === 'not_saved' && newestClip.reason === 'no_recording',
         firstClip,
         last,
       });
@@ -749,6 +753,15 @@ ${active}
     const words = step.headline
       ? `<p class="headline">${escapeHtml(step.headline)}</p>`
       : `<div class="vault-stat"><div class="num">${number(counts.kept)}</div><p class="what">${counts.kept === 1 ? 'clip saved' : 'clips saved'}${step.live && copying ? ` · ${number(copying)} copying` : ''}</p></div>`;
+    // The total alone does not say what the last bill paid for. In the first month it is the same number.
+    const recent =
+      step.live && !step.headline
+        ? (await stores.archive.tally(accountIds, [{ from: now() - 30 * DAY_MS, before: now() }])).saved
+        : 0;
+    const recently =
+      recent > 0 && recent < counts.kept
+        ? `<p class="sub">${number(recent)} in the last 30 days</p>`
+        : '';
     const action = step.action
       ? `<a class="btn gold" href="${escapeHtml(step.action.href)}"><span>${escapeHtml(step.action.label)}</span></a>`
       : '';
@@ -757,6 +770,7 @@ ${active}
   <div class="pills">${statusPill}${destPills}${older}</div>
   <div>
     ${words}
+    ${recently}
     ${step.detail ? `<p class="sub">${escapeHtml(step.detail).replace(` · ${PRICE}`, `<span class="dot"> · </span><strong>${PRICE}</strong>`)}</p>` : ''}
     ${action}
   </div>

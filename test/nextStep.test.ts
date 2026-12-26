@@ -107,6 +107,19 @@ describe('the one next step on Clips', () => {
     expect(everyday).toEqual({ live: true, status: 'Saving' });
   });
 
+  it('says what a home without recordings needs, only until something is saved', () => {
+    const none = nextStep({ ...fine, noRecording: true });
+    expect(none).toEqual({
+      live: false,
+      status: 'Waiting for Ring',
+      headline: 'No recording from Ring',
+      detail: 'Cameras need a Ring Protect plan to record.',
+    });
+    expect(nextStep({ ...fine, noRecording: true, kept: 1 })).toEqual({ live: true, status: 'Saving' });
+    // What stops saving on our side comes first.
+    expect(nextStep({ ...fine, ...stopped, driveStatus: 'none', noRecording: true }).status).toBe('Setup');
+  });
+
   it('keeps the everyday hero uncluttered without repeating last-clip prose', () => {
     const quiet = { ...fine, kept: 9, last: { ...last, recent: false } };
     expect(nextStep(quiet)).toEqual({ live: true, status: 'Saving' });

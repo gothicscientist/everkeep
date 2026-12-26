@@ -147,7 +147,7 @@ The code to copy is [`motion.css`](design-boards/pine-v4/motion.css). See it in 
 4. **Never hide a gap.** Show it once, clearly, on the clip.
 5. **Stay neutral about encryption.** Offer both choices. Never push anyone to turn it off.
 6. **Make leaving easy.** Say "Paid through" and the date, link to Ring My Apps, and keep their files theirs.
-7. **Send good news.** A short monthly note: clips kept, clips past 180 days, anything missed (designed in [Board 004](design-boards/004-design-kit-emails-search-and-public-pages.md)). In month 1, omit "past 180 days" and tell the owner the exact date their first clip crosses 180 days.
+7. **Send good news.** A short monthly note: clips kept, clips past 180 days, anything missed (designed in [Board 004](design-boards/004-design-kit-emails-search-and-public-pages.md)). In month 1, omit "past 180 days" and tell the owner the exact date their first clip crosses 180 days. A month in which Ring reported nothing says "No new clips", in green, because nothing failed. When clips were missed, name the main reason ("Garage wasn't in your plan."). Say Drive, PC or NAS only where the clips of that month really are.
 
 ### The first week: one clear next step
 
@@ -160,8 +160,10 @@ There is no free trial, so a new customer has already paid when they first open 
 | Every camera encrypted, with or without a plan | No camera to save. Without a plan: no price and no steps to pay | **Review cameras** |
 | Drive not connected | One step left | **Connect Google Drive** |
 | Connected, nothing yet | Ready for your first clip | Press the doorbell or walk past a camera |
+| Nothing saved yet, and Ring had no recording of the newest event | Waiting for Ring. No recording from Ring | One line: cameras need a Ring Protect plan to record. The only place the app says it |
 | First clip copying | Your first clip is on its way | None. Nothing to do |
 | First clip saved | Your first clip is saved | **Watch it** |
+| Any day after the first month | The count, then "277 in the last 30 days": what the last bill paid for. Hidden when it is zero or the same number | None |
 | Quiet day | The count, the last clip, "Nothing new from Ring since." | None |
 | One camera offline | The count, then a note that names the camera | Check its power and Wi-Fi |
 | No camera from Ring, or none it can save (also before Drive) | The count stays. No camera to save | **Review cameras** |

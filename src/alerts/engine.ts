@@ -143,7 +143,11 @@ function isCameraInPlan(
   );
 }
 
-function explainFailure(clips: ClipRecord[], timeZone: string): string | undefined {
+function explainFailure(
+  clips: ClipRecord[],
+  timeZone: string,
+  cameraName: (clip: ClipRecord) => string,
+): string | undefined {
   const failed = clips.filter((c) => c.status === 'not_saved');
   if (failed.length === 0) return undefined;
   const counts = new Map<string, { count: number; latestAt: number }>();
@@ -168,6 +172,16 @@ function explainFailure(clips: ClipRecord[], timeZone: string): string | undefin
       return 'Video encryption was turned on for a camera.';
     case 'no_destination':
       return 'Google Drive was not connected yet.';
+    case 'not_subscribed': {
+      const names = new Map(
+        failed.filter((c) => c.reason === reason).map((c) => [c.deviceId, cameraName(c)]),
+      );
+      return names.size === 1
+        ? `${[...names.values()][0]} wasn't in your plan.`
+        : `${names.size} cameras weren't in your plan.`;
+    }
+    case 'no_recording':
+      return 'Ring had no recording.';
     default:
       return undefined;
   }
@@ -694,8 +708,10 @@ export function createAlertEngine(deps: AlertEngineDeps) {
 
         // Per-camera counts for the month.
         const perCam = new Map<string, number>();
+        const nameOf = (clip: ClipRecord) =>
+          byId.get(clip.deviceId)?.name ?? clip.deviceName ?? 'Camera';
         for (const clip of savedMonth) {
-          const name = byId.get(clip.deviceId)?.name ?? clip.deviceName ?? 'Camera';
+          const name = nameOf(clip);
           perCam.set(name, (perCam.get(name) ?? 0) + 1);
         }
         const cameraCounts = [...perCam.entries()]
@@ -732,6 +748,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
                   restartUrl: `${deps.publicBaseUrl}/ring/linked`,
                 }
               : undefined;
+          const inDrive = savedMonth.filter((c) => c.saved).length;
           const rendered = renderMonthlyDigestEmail({
             monthLabel: prev.label,
             monthCount: savedMonth.length,
@@ -741,7 +758,8 @@ export function createAlertEngine(deps: AlertEngineDeps) {
             activeCameras,
             planEnded,
             failedCount: failedMonth.length,
-            failedNote: explainFailure(failedMonth, timeZone),
+            // After the end of a plan, the email says that first.
+            failedNote: planEnded ? undefined : explainFailure(failedMonth, timeZone, nameOf),
             cameraCounts,
             notes: gapNotes,
             openUrl,
@@ -750,7 +768,8 @@ export function createAlertEngine(deps: AlertEngineDeps) {
             stopUrl: stopUrlFor(user.id, 'monthly_digest'),
             companyName: deps.companyName,
             postalAddress: deps.postalAddress,
-            pc: deps.pc,
+            savedIn: !deps.pc || inDrive === savedMonth.length ? 'drive' : inDrive === 0 ? 'pc' : 'either',
+            quiet: hasActivePlan && monthClips.length === 0,
           });
           await deps.email.send({
             to: user.email,

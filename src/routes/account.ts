@@ -19,6 +19,7 @@ import {
   checkedNotice,
   clipsNotSaved,
   clipsStay,
+  type SavedPlaces,
   NEW_HERE,
   offerFor,
   planLater,
@@ -37,7 +38,7 @@ import {
   noCameras,
   THESE_ENCRYPTED,
 } from '../ui/ringSettings.js';
-import { accountLabels, planState } from './accountState.js';
+import { accountLabels, planState, savedPlaces } from './accountState.js';
 
 export interface AccountRouterDeps {
   sessions: Sessions;
@@ -213,6 +214,8 @@ export function accountRouter(deps: AccountRouterDeps): Router {
     next: boolean,
     afterPlan: boolean,
     label: string,
+    /** Clips can go to a computer already, so Google Drive is a choice and not a step. */
+    pcOk: boolean,
   ): Promise<{ html: string; todo: boolean; isNew: boolean }> {
     if (!deps.drive) return { html: '', todo: false, isNew: false };
     const status = await deps.drive.destination.status(accountId);
@@ -231,7 +234,7 @@ export function accountRouter(deps: AccountRouterDeps): Router {
       const html = `<form class="next-row" method="post" action="/api/drive/connect">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
 ${timeZoneHidden(savedZone)}
-<div class="grow"><h2>Then connect Google Drive</h2>${label}</div>
+<div class="grow"><h2>${pcOk ? 'Google Drive' : 'Then connect Google Drive'}</h2>${label}</div>
 <button class="btn soft sm" type="submit"><span>Connect<span class="sr-only"> Google Drive</span></span></button>
 </form>`;
       return { html, todo: true, isNew: true };
@@ -389,6 +392,7 @@ ${timeZoneHidden(savedZone)}
     several: boolean,
     /** The first panel has the page's one gold button. */
     first: boolean,
+    places: SavedPlaces,
   ): string {
     const endOf = (until?: number) =>
       until === undefined ? undefined : dateAndTime(until, timeZone).date;
@@ -412,7 +416,7 @@ ${whose}${planUnknown({ page: '/ring/linked', ended, offer: offerFor(accounts), 
     const kept = accounts.reduce((sum, account) => sum + account.kept, 0);
     const why =
       kind === 'ended'
-        ? `${alone ? `Ended ${ended}.` : 'Plans ended.'} ${clipsStay(kept)}`.trim()
+        ? `${alone ? `Ended ${ended}.` : 'Plans ended.'} ${clipsStay(kept, places)}`.trim()
         : WHAT_YOU_GET;
     const plans = alone ? 'your plan' : 'your plans';
     return `${open}<h2>${kind === 'ended' ? 'Restart' : 'Start'} ${plans}</h2>
@@ -463,6 +467,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
         (await deps.stores.companions.listByAccount(connection.accountId)).length > 0;
       read.push({
         connection,
+        pcOk,
         cameras: await cameraSection(connection.accountId, timeZone, driveOk || pcOk),
       });
     }
@@ -474,7 +479,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
       })),
       timeZone,
     );
-    for (const { connection, cameras } of read) {
+    for (const { connection, cameras, pcOk } of read) {
       const label = labels.get(connection.accountId)!;
       const plan = planState({
         ...cameras,
@@ -494,16 +499,20 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
             : { kept: 0 };
         unpaid[kind].push({ until, label, encrypted, kept });
       }
-      sections.push({ connection, cameras, label, unknown, blocked, needsPlan });
+      sections.push({ connection, cameras, pcOk, label, unknown, blocked, needsPlan });
     }
     // What needs the customer comes first and stands alone. One thing at a time is marked.
+    const places = await savedPlaces(
+      deps.stores,
+      unpaid.ended.length > 0 ? connections.map(({ accountId }) => accountId) : [],
+    );
     for (const kind of ['unknown', 'ended', 'new'] as const) {
       if (unpaid[kind].length > 0) {
-        panels.push(planPanel(kind, unpaid[kind], timeZone, checked, several, panels.length === 0));
+        panels.push(planPanel(kind, unpaid[kind], timeZone, checked, several, panels.length === 0, places));
       }
     }
     const showedPlanPanel = panels.length > 0;
-    for (const { connection, cameras, label, unknown, blocked, needsPlan } of sections) {
+    for (const { connection, cameras, pcOk, label, unknown, blocked, needsPlan } of sections) {
       signedOut ||= cameras.signedOut;
       const noSavableCamera =
         blocked || (!cameras.signedOut && cameras.planActive && !cameras.savable);
@@ -514,6 +523,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
         next && !noSavableCamera,
         needsPlan && !unknown,
         several ? `<p class="sub">For the ${escapeHtml(label)}.</p>` : '',
+        pcOk,
       );
       const todo: string = next && (noSavableCamera || drive.todo) ? ' todo' : '';
       marked ||= todo !== '';

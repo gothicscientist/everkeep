@@ -93,11 +93,20 @@ export function planLater(ended?: string): string {
   return `<p class="sub">${ended ? `Ended ${ended}. ` : ''}Turn off video encryption in Ring to start saving.</p>`;
 }
 
-export function clipsStay(saved: number): string {
+export interface SavedPlaces {
+  drive: boolean;
+  pc: boolean;
+}
+
+/** Where saved clips are. Someone who saves only to a computer has nothing in Drive. */
+export const placeWords = ({ drive, pc }: SavedPlaces): string =>
+  !pc ? 'in Drive' : drive ? 'in your Drive, PC or NAS' : 'on your PC or NAS';
+
+export function clipsStay(saved: number, places: SavedPlaces): string {
   if (saved === 0) return '';
   return saved === 1
-    ? 'Your saved clip stays in Drive.'
-    : `Your ${saved.toLocaleString('en-US')} saved clips stay in Drive.`;
+    ? `Your saved clip stays ${placeWords(places)}.`
+    : `Your ${saved.toLocaleString('en-US')} saved clips stay ${placeWords(places)}.`;
 }
 
 export function checkedNotice(
