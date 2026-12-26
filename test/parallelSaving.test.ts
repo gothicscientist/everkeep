@@ -170,6 +170,23 @@ describe('saving for many customers', () => {
     expect(context.saved).toEqual(['new', 'long', 'next']);
   });
 
+  it('saves a new clip next, however many old ones of that customer still wait', async () => {
+    const context = await saving(['alice']);
+    const release = context.hold('old-0');
+    for (let i = 0; i < 120; i++) {
+      await context.add('alice', `old-${i}`, { eventTime: NOW - 48 * 60 * MINUTE + i * MINUTE });
+    }
+    const first = context.backup.runDue();
+    await vi.waitFor(() => expect(context.started).toEqual(['old-0']));
+
+    await context.add('alice', 'new', { eventTime: NOW - MINUTE });
+    const second = context.backup.runDue();
+    await new Promise((done) => setTimeout(done, 20)); // lets the second look finish
+    release();
+    await Promise.all([first, second]);
+    expect(context.saved.slice(0, 3)).toEqual(['old-0', 'new', 'old-1']);
+  });
+
   it('serves a limited number at once, each with one clip at a time, and saves each once', async () => {
     const accounts = Array.from({ length: 12 }, (_, i) => `account-${i}`);
     const context = await saving(accounts, { maxParallel: 3 });

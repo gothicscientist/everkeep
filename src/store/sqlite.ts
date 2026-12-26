@@ -182,6 +182,9 @@ const MIGRATIONS = [
   `,
 ];
 
+/** Clips this new are saved before any backlog. */
+const RECENT_MS = 60 * 60_000;
+
 /** Condition for writes that must not outlive the Ring account. Takes its id. */
 const STILL_LINKED = 'EXISTS (SELECT 1 FROM connections WHERE account_id = ?)';
 
@@ -1067,10 +1070,12 @@ export function openSqliteStores(
         return many<ClipRecord>(
           `SELECT c.data FROM (
              SELECT id, event_time,
-               row_number() OVER (PARTITION BY account_id ORDER BY event_time) AS turn
+               row_number() OVER (
+                 PARTITION BY account_id ORDER BY event_time < ?, event_time) AS turn
              FROM clips INDEXED BY clips_due WHERE next_attempt_at <= ?
              ORDER BY turn, event_time LIMIT ?) due
            JOIN clips c ON c.id = due.id ORDER BY due.turn, due.event_time`,
+          now - RECENT_MS,
           now,
           limit,
         );
