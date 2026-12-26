@@ -6,6 +6,11 @@ on:
     branches: [main]
 permissions:
   contents: read
+# A newer push to a pull request stops the checks of the commit it replaces.
+# Each push to main has a group of its own, so those always run to the end.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   repo-hygiene:
     runs-on: ubuntu-latest
