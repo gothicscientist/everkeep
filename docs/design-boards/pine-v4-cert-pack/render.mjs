@@ -17,7 +17,7 @@ const JOBS = {
   '5-price': FRAME,
   'listing-sheet': [5352, 1288, 0.5],
 
-  // PC/NAS swap frames: do not submit before Ring's written approval (Question #1, DEC-005)
+  // PC/NAS swap frames: not part of the set, which is Google Drive only (DEC-005)
   'swap-1-pc-nas-plain-mp4': FRAME,
   'swap-2-pc-nas-saves': FRAME,
   'swap-sheet': [2184, 1288, 0.75],

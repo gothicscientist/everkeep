@@ -129,8 +129,9 @@ const STAGE = { size: 240, pineX: 78, moonX: 190, moonY: 67, moonR: 33, scale: 0
  * Aurora night landscape with `.glow`/`.rays` hooks. The sky and ridges fill the
  * box and may crop. The pine and moon scale to fit it, so they stay whole at any
  * width; `.stage` lets CSS make them smaller where text needs the room.
+ * `words` keeps the stars away from words on the left: only along the top edge and on the right.
  */
-export function auroraBannerSvg(w = 960, h = 240, id = 'bn'): string {
+export function auroraBannerSvg(w = 960, h = 240, id = 'bn', words = false): string {
   const { size, pineX, moonX, moonY, moonR, scale } = STAGE;
   const horizon = h * 0.86;
   const stageHorizon = size * 0.86;
@@ -141,6 +142,7 @@ export function auroraBannerSvg(w = 960, h = 240, id = 'bn'): string {
     const sy = n((Math.abs(Math.sin(i * 47.3)) * 7777) % (horizon * 0.72));
     const sr = n(0.7 + (i % 3) * 0.45);
     const op = n(0.3 + (i % 4) * 0.16);
+    if (words && sy > h * 0.1 && sx < w * 0.73) return '';
     return `<circle cx="${sx}" cy="${sy}" r="${sr}" fill="#fff" opacity="${op}"/>`;
   }).join('');
   const fill = `viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMax slice"`;
