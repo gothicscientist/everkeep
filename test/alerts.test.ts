@@ -643,6 +643,8 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     // A stale expiry is not confirmation that the customer stopped paying.
     for (const body of [mail.sent[1]!.html, mail.sent[1]!.text]) {
       expect(body).not.toContain('Plan ended');
+      expect(body).not.toContain('Restart plan');
+      expect(body).toContain('Open Everkeep');
     }
     // The last subscription ended on June 1 in New York, June 2 UTC.
     await ctx.stores.billing.put({
@@ -667,7 +669,10 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     const november = mail.sent.at(-1)!;
     expect(november.subject).toBe('No clips saved in November');
     for (const body of [november.html, november.text]) {
-      expect(body).toContain('Plan ended Jun 1, 2027');
+      expect(body.replaceAll('&#39;', "'")).toContain("Plan ended Jun 1, 2027. New clips aren't saved.");
+      expect(body).toContain('Restart plan');
+      expect(body).toMatch(/https:[^"\s]+\/ring\/linked/);
+      expect(body).not.toContain('Open Everkeep');
       expect(body).not.toContain('in your plan');
     }
     expect(november.text.match(/Front Door was offline for/g)).toHaveLength(3);

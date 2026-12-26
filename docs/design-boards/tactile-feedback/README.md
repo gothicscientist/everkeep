@@ -28,6 +28,10 @@ The price stays whole, "Billed by Ring" lines up with it, the headline clears th
 ![Setup, Start your plan and Connect Google Drive](png/narrow-1.png)
 ![The clip line](png/narrow-2-dot.png)
 
+Setup when cameras have motion off (words from #103):
+
+![Setup with motion off](png/narrow-3-motion-off.png)
+
 ## Desktop, 1280 px
 
 ![First clip saved](png/desktop-1-first-clip.png)

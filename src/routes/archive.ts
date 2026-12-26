@@ -21,8 +21,9 @@ import type {
   Stores,
 } from '../store/types.js';
 import { dateAndTime, intersect, timeRanges } from '../time.js';
-import { isPaid, nextStep } from '../ui/nextStep.js';
+import { isPaid, motionOff, nextStep } from '../ui/nextStep.js';
 import { auroraBannerSvg } from '../ui/pine.js';
+import { motionOffNotice } from '../ui/ringSettings.js';
 import { PRICE } from '../ui/plan.js';
 import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
 import { type AccountState, type PlanState, readAccounts } from './accountState.js';
@@ -587,7 +588,7 @@ ${active}
     );
     const several = accounts.length > 1;
     /** What is true for one Ring account. `copying` can add up those that need the same. */
-    const stepFor = (account: AccountState | undefined, copying: number) => {
+    const stepFor = (account: AccountState | undefined, copying: number, firstClip?: string) => {
       const isOffline = (camera: { deviceId: string }) =>
         offline.some(({ deviceId }) => deviceId === camera.deviceId);
       return nextStep({
@@ -609,6 +610,7 @@ ${active}
         offlineUnsure: !!account && !deps.coverage.isCurrent(account.accountId),
         kept: counts.kept,
         copying,
+        firstClip,
         last,
       });
     };
@@ -638,7 +640,16 @@ ${active}
       )
       .map(({ account }) => account);
     const copying = about.reduce((sum, { accountId }) => sum + waiting.get(accountId)!, 0);
-    const step = stepFor(leader?.account, copying);
+    const motion = motionOff(about.filter(({ accountId }) => current(accountId)).flatMap((account) => account.savable));
+    const step = stepFor(
+      leader?.account,
+      copying,
+      motion.walkPast
+        ? `Walk past ${motion.walkPast}.`
+        : motion.off.length > 0
+          ? `Motion off: ${new Intl.ListFormat('en-US').format(motion.off)}. Turn it on in the Ring app.`
+          : undefined,
+    );
     if (!step.live && about.length < accounts.length) {
       const whose = `For the ${about.map(({ label }) => label).join(' and the ')}.`;
       step.detail = step.detail ? `${whose} ${step.detail}` : whose;
@@ -676,7 +687,12 @@ ${active}
       .join('');
 
     const offlineHtml =
-      othersHtml || (await offlineNotice(offlineNow, accountIds, timeZone)) || unsureNotice(offlineBefore);
+      othersHtml ||
+      (await offlineNotice(offlineNow, accountIds, timeZone)) ||
+      unsureNotice(offlineBefore) ||
+      // Someone can want motion off, so this is only said until the first clip. Without a
+      // camera to walk past instead, the card above says it.
+      (step.live && counts.kept === 0 && motion.walkPast ? motionOffNotice(motion.off) : '');
 
     // Never stack an upsell bar beneath an offline/status bar: at most one slim bar on screen.
     const known = accounts.filter(

@@ -537,9 +537,12 @@ export function createAlertEngine(deps: AlertEngineDeps) {
           // A plan can still be paid with no matching cameras. Only date an end
           // Ring has already confirmed for every subscription on this account.
           const lastEnd = Math.max(...(billing?.coverage ?? []).map((entry) => entry.expiresAt));
-          const planEndedOn =
+          const planEnded =
             billing && !hasActivePlan && Number.isFinite(lastEnd) && lastEnd <= billing.updatedAt
-              ? dateAndTime(lastEnd, timeZone).date
+              ? {
+                  on: dateAndTime(lastEnd, timeZone).date,
+                  restartUrl: `${deps.publicBaseUrl}/ring/linked`,
+                }
               : undefined;
           const rendered = renderMonthlyDigestEmail({
             monthLabel: prev.label,
@@ -548,7 +551,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
             past180Days: counts.older,
             first180Date,
             activeCameras,
-            planEndedOn,
+            planEnded,
             failedCount: failedMonth.length,
             failedNote: explainFailure(failedMonth, timeZone),
             cameraCounts,

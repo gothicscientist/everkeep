@@ -365,7 +365,11 @@ export function createBackup(options: BackupOptions) {
     if (!(await inPlan(device))) {
       // A missed renewal webhook must not leave a paid camera unsaved.
       await billing.reconcile(accountId);
-      if (!(await inPlan(device))) return giveUp(record, 'not_subscribed');
+      if (!(await inPlan(device))) {
+        // Ring announced a plan that it does not list yet.
+        if (billing.answered(accountId) === false) return wait(record, MINUTE);
+        return giveUp(record, 'not_subscribed');
+      }
     }
     if (!drive && !paired) return retryForADay(record, MINUTE, 'no_destination');
     return save(record, device, drive);
@@ -391,8 +395,11 @@ export function createBackup(options: BackupOptions) {
         if (error.httpStatus === 422) return giveUp(record, 'unreadable');
         if (error.httpStatus === 400 || error.httpStatus === 404) return giveUp(record, 'failed');
       }
-      // 403 (forbidden or before consent date) and 404 on device reads never self-heal.
-      if (error.httpStatus === 403) return giveUp(record, 'not_authorized');
+      // 403 (forbidden or before consent date) and 404 on device reads never self-heal. Being
+      // refused the plan or the camera list says nothing about this recording, so that is retried.
+      const aboutAccount =
+        error.operation === 'subscription read' || error.operation === 'device list';
+      if (error.httpStatus === 403 && !aboutAccount) return giveUp(record, 'not_authorized');
       if (
         error.httpStatus === 404 &&
         (error.operation === 'event history read' || error.operation === 'configuration read')

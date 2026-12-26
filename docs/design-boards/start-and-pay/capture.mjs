@@ -76,6 +76,8 @@ const CAMERAS = [
 const at = (day, time) => RealDate.parse(`2026-12-${day}T${time}-05:00`);
 const planEnds = at('31', '09:00:00');
 
+const MOTION_OFF = [{ ...CAMERAS[0], motion: 'off' }, CAMERAS[1]];
+
 async function linked({ plan = true, cameras = CAMERAS.slice(0, 2), ends = planEnds, tour = false } = {}) {
   now = at('01', '09:00:00');
   const ctx = setup();
@@ -200,6 +202,12 @@ const scenes = {
   '21-setup-no-plan': async () => ({ ...(await linked(no)), path: '/onboarding' }),
   '22-setup-connect-drive': async () => ({ ...(await linked()), path: '/onboarding' }),
   '23-setup-first-clip': async () => ({ ...(await connected()), path: '/onboarding' }),
+  '24-setup-one-motion-off': async () => ({ ...(await connected({ cameras: MOTION_OFF })), path: '/onboarding' }),
+  '25-setup-all-motion-off': async () => ({
+    ...(await connected({ cameras: MOTION_OFF.map((camera) => ({ ...camera, motion: 'off' })) })),
+    path: '/onboarding',
+  }),
+  '15-clips-one-motion-off': async () => ({ ...(await connected({ cameras: MOTION_OFF })), path: '/clips' }),
   '31-settings-no-plan': async () => ({ ...(await linked(no)), path: '/settings' }),
   '32-settings-plan-ended': async () => ({ ...(await ended()), path: '/settings' }),
 };

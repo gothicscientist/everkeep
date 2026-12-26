@@ -339,10 +339,11 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
   }
 
   return {
-    /** One pass over all accounts. Safe to repeat and to interrupt. */
-    async run(): Promise<void> {
+    /** One pass over all accounts, or over `only` these. Safe to repeat and to interrupt. */
+    async run(only?: string[]): Promise<void> {
       for (const connection of await stores.connections.list()) {
         if (stopped) return;
+        if (only && !only.includes(connection.accountId)) continue;
         if (connection.status !== 'active') continue;
         try {
           await checkAccount(connection);
