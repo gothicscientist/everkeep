@@ -20,6 +20,7 @@ import { createStop } from './lifecycle.js';
 import { createLogger, secretSettings } from './log.js';
 import { createDatabaseBackup } from './ops/databaseBackup.js';
 import { createDeletionRecords } from './ops/deletionRecords.js';
+import { limitRequestTime } from './requestTime.js';
 import { publicPagesRouter } from './routes/publicPages.js';
 import { openSqliteStores } from './store/sqlite.js';
 
@@ -186,6 +187,7 @@ try {
     if (error) crash(error);
     logger.info('listening', { port: config.port });
   });
+  limitRequestTime(server);
   const stop = createStop({ server, logger, ...steps });
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {

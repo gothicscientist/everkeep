@@ -11,6 +11,7 @@
     "start": "node --env-file-if-exists=.env dist/server.js",
     "companion": "node dist/companion/main.js",
     "db": "node --env-file-if-exists=.env dist/ops/db.js",
+    "counts": "node --env-file-if-exists=.env dist/ops/counts.js",
     "smoke:ring": "node --env-file-if-exists=.env dist/ops/smokeRing.js",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",

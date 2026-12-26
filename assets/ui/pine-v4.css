@@ -200,6 +200,8 @@ summary { padding: 11px 0; min-height: 44px; cursor: pointer; }
 .rows > li { display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; min-height: 54px; padding: 10px 0; }
 .rows > li + li { border-top: 1px solid var(--line); }
 .rows > li > .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* A choice that belongs to the checkbox above it. It lines up with that checkbox's words. */
+.rows > li + li.under { border-top: 0; margin-left: 34px; padding-top: 0; }
 .act { margin-top: 4px; }
 .rows.bare { padding: 0; border-radius: 0; background: none; box-shadow: none; }
 .rows.bare > li { align-items: center; }

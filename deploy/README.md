@@ -1,6 +1,6 @@
 # Running Everkeep on AWS
 
-One small server (EC2 `t4g.small`, us-east-1) with a fixed IP address. Caddy gets the HTTPS certificate, the app keeps its data in one SQLite file, and an encrypted copy goes to a private bucket every 6 hours. The server signs in to AWS with its own role, so no AWS keys are stored. Lightsail is cheaper to start, but we could not confirm that its servers can have such a role.
+One small server (EC2 `t4g.small`, us-east-2) with a fixed IP address. Caddy gets the HTTPS certificate, the app keeps its data in one SQLite file, and an encrypted copy goes to a private bucket every 6 hours. The server signs in to AWS with its own role, so no AWS keys are stored. Lightsail is cheaper to start, but we could not confirm that its servers can have such a role.
 
 `<host>` is the server's address, for example `app.example.com`. Never put a key or password in chat or GitHub.
 
@@ -8,14 +8,14 @@ One small server (EC2 `t4g.small`, us-east-1) with a fixed IP address. Caddy get
 
 | # | Open | Do this | Send back |
 |---|---|---|---|
-| 1 | [New stack](https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/create) | **Upload a template file**: [`cloudformation.yaml`](cloudformation.yaml). Name `everkeep`. Fill in `Host`, `EmailDomain`, `AlarmEmail`, and `HostedZoneId` if the domain is in [Route 53](https://us-east-1.console.aws.amazon.com/route53/v2/hostedzones). Leave `Image`. Under **Stack policy**, upload [`stack-policy.json`](stack-policy.json). Tick the IAM box, then **Submit**. | The **Outputs** tab. It holds no secrets. |
+| 1 | [New stack](https://us-east-2.console.aws.amazon.com/cloudformation/home?region=us-east-2#/stacks/create) | **Upload a template file**: [`cloudformation.yaml`](cloudformation.yaml). Name `everkeep`. Fill in `Host`, `EmailDomain`, `AlarmEmail`, and `HostedZoneId` if the domain is in [Route 53](https://console.aws.amazon.com/route53/v2/hostedzones). Leave `Image`. Under **Stack policy**, upload [`stack-policy.json`](stack-policy.json). Tick the IAM box, then **Submit**. | The **Outputs** tab. It holds no secrets. |
 | 2 | Your email | Confirm the AWS alarm subscription. "Down" and "NoBackup" stay on until step 7 is done. | "Confirmed". |
-| 3 | Your DNS provider, only if the domain is **not** in Route 53 | Add an `A` record: `<host>` to `IpAddress`. Add the three `CNAME` records from `EmailDns1` to `EmailDns3`. | "Added". |
+| 3 | Your DNS provider, only if the domain is **not** in Route 53 | Add an `A` record: `<host>` to `IpAddress`. Add the three `CNAME` records from `EmailDns1` to `EmailDns3`, and a `TXT` record: `_dmarc.<EmailDomain>` to `v=DMARC1; p=none`. | "Added". |
 | 4 | The `Terminal` link in Outputs | Run `sudo cat /root/.ssh/id_ed25519.pub`. Paste the line in [New deploy key](https://github.com/gothicscientist/everkeep/settings/keys/new), title `everkeep-server`, **Allow write access off**. | "Added". |
-| 5 | [CloudShell](https://us-east-1.console.aws.amazon.com/cloudshell/home?region=us-east-1) | Run the `WrappedKeyCommand` from Outputs **once**, then `openssl rand -base64 48`. Save both in your password manager as `TOKEN_ENCRYPTION_KEY_WRAPPED` and `SESSION_SECRET`. | "Saved". |
-| 6 | [New parameter](https://us-east-1.console.aws.amazon.com/systems-manager/parameters/create?region=us-east-1) | Name `/everkeep/settings`, type **SecureString**, value as below. | "Created". |
+| 5 | [CloudShell](https://us-east-2.console.aws.amazon.com/cloudshell/home?region=us-east-2) | Run the `WrappedKeyCommand` from Outputs **once**, then `openssl rand -base64 48`. Save both in your password manager as `TOKEN_ENCRYPTION_KEY_WRAPPED` and `SESSION_SECRET`. | "Saved". |
+| 6 | [New parameter](https://us-east-2.console.aws.amazon.com/systems-manager/parameters/create?region=us-east-2) | Name `/everkeep/settings`, type **SecureString**, value as below. | "Created". |
 | 7 | The `Terminal` link | Run `sudo everkeep-release`. The first run takes a few minutes. | The last line it prints. |
-| 8 | [Email limits](https://us-east-1.console.aws.amazon.com/ses/home?region=us-east-1#/account) | **Request production access**, type **Transactional**, website `https://<host>`. Until then SES only sends to verified addresses. | AWS's answer. |
+| 8 | [Email limits](https://us-east-2.console.aws.amazon.com/ses/home?region=us-east-2#/account) | **Request production access**, type **Transactional**, website `https://<host>`. Until then SES only sends to verified addresses. | AWS's answer. |
 
 Settings for step 6. Leave out what you do not have yet: without the Ring keys the server runs, but serves only its health check and the public pages. Google and Ring want to see those before they approve the app: `/privacy`, `/terms`, `/delete-data` and `/support` appear once all six settings from `COMPANY_LEGAL_NAME` to `PAGES_EFFECTIVE_DATE` are filled in ([what each one means](../.env.example)). `SES_FROM_EMAIL` is the address sign-in codes and alerts come from: any name at your `EmailDomain`, for example `hello@example.com`. Put a value that contains `$` or `#` in single quotes.
 
@@ -50,12 +50,13 @@ All in the `Terminal`.
 |---|---|
 | Release the newest `main` | `sudo everkeep-release` |
 | Release or go back to one commit | `sudo everkeep-release <commit>` |
-| Change a setting | Edit [`/everkeep/settings`](https://us-east-1.console.aws.amazon.com/systems-manager/parameters/everkeep/settings/description?region=us-east-1), then release |
+| Change a setting | Edit [`/everkeep/settings`](https://us-east-2.console.aws.amazon.com/systems-manager/parameters/everkeep/settings/description?region=us-east-2), then release |
 | Check Ring | `cd /opt/everkeep/deploy && sudo docker compose exec app node dist/ops/smokeRing.js` |
 | Run HTTP smoke tests | `node deploy/smoke-test.mjs --base-url https://<host>` (see below) |
+| See where customers drop off (totals only) | `cd /opt/everkeep/deploy && sudo docker compose exec app node dist/ops/counts.js` |
 | Back up now | `cd /opt/everkeep/deploy && sudo docker compose exec app node dist/ops/db.js backup` |
 | Serve companion downloads (optional) | [Prepare a read-only release folder](#saver-downloads-and-smoke-checks) |
-| Read the logs | [CloudWatch, `everkeep`](https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#logsV2:log-groups/log-group/everkeep) (kept 14 days). `app/` is Everkeep, `caddy/` is the web server. The server keeps no copy, so `docker compose logs` shows nothing |
+| Read the logs | [CloudWatch, `everkeep`](https://us-east-2.console.aws.amazon.com/cloudwatch/home?region=us-east-2#logsV2:log-groups/log-group/everkeep) (kept 14 days). `app/` is Everkeep, `caddy/` is the web server. The server keeps no copy, so `docker compose logs` shows nothing |
 
 A release backs up the database, waits for a clip on its way to be saved, and starts the new version. If that does not start, the version and settings from before come back by themselves. Requests wait for a moment meanwhile, and Ring repeats any webhook that was missed.
 
@@ -98,7 +99,7 @@ The replaced database stays beside the new one and is deleted after 13 days.
 
 ### The server itself is lost
 
-1. [Stack](https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks), `everkeep`, **Update**, same template. Set `Image` to the newest Ubuntu 24.04 `arm64` image for us-east-1 from [Ubuntu's list](https://cloud-images.ubuntu.com/locator/ec2/), and override the stack policy for this update with `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"Update:*","Resource":"*"}]}`. The new server takes over the same IP address. The old one is kept until you delete it.
+1. [Stack](https://us-east-2.console.aws.amazon.com/cloudformation/home?region=us-east-2#/stacks), `everkeep`, **Update**, same template. Set `Image` to the newest Ubuntu 24.04 `arm64` image for us-east-2 from [Ubuntu's list](https://cloud-images.ubuntu.com/locator/ec2/), and override the stack policy for this update with `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"Update:*","Resource":"*"}]}`. The new server takes over the same IP address. The old one is kept until you delete it.
 2. Repeat steps 4 and 7 of the first setup with the new `Terminal` link.
 3. Fetch the newest backup **and all deletion records**, then restore as above. Without the records, customers who deleted their account since that backup would be back.
 
@@ -114,7 +115,7 @@ sudo chown -R 1000:1000 /srv/everkeep/backups
 
 | Alarm | Look at |
 |---|---|
-| **Down** | `https://<host>/readyz`. No answer: `sudo docker compose ps`, then the logs. `database`: the disk (`df -h`). `not_configured`: the Ring keys are missing. |
+| **Down** | `https://<host>/readyz`. No answer: `sudo docker compose ps`, then the logs. `database`: the disk (`df -h`). `not_configured`: the Ring keys are missing. If the page opens for you, read what the check saw in [`everkeep-uptime`](https://us-east-2.console.aws.amazon.com/cloudwatch/home?region=us-east-2#logsV2:log-groups/log-group/everkeep-uptime). It runs every minute in the same AWS Region, so it stays silent if the whole Region is down. |
 | **NoBackup** | The logs for `database backup failed`: its `reason` names the step. `deletion record not stored` usually has the same cause, and is tried again every 15 seconds. |
 | **RingRefreshFailed** | The logs for `ring refresh rejected` or `ring refresh failed`. A single rejected account means the customer has to link Ring again; many accounts at once points to Ring credentials or a Ring outage (`node dist/ops/smokeRing.js`). |
 | **RingBlocked** | Ring returned HTTP 406 (firewall or IP block, not retryable). Check the logs for `ring request blocked`, then contact Ring Developer Support with the stack's `IpAddress` output and the time it started. |

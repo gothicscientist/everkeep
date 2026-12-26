@@ -16,12 +16,21 @@ export class DriveError extends Error {
   }
 }
 
-export interface UploadInput {
+export interface NewFile {
   name: string;
   parentId: string;
   mimeType: string;
   appProperties: Record<string, string>;
+}
+
+export interface UploadInput extends NewFile {
   data: Buffer;
+}
+
+/** A piece of a file whose size is not known yet. All but the last: a multiple of 256 KB. */
+export interface FilePart {
+  data: Buffer;
+  last: boolean;
 }
 
 export interface DriveApiOptions {
@@ -45,6 +54,8 @@ const MAX_ATTEMPTS = 3;
 const MAX_RESUMES = 3;
 const MAX_WAIT_MS = 10_000;
 const DEFAULT_STALL_MS = 60_000;
+/** For one part of a file that still arrives: its sender waits meanwhile. */
+const PART_TIMEOUT_MS = 2 * 60_000;
 const UPLOAD_PIECE_BYTES = 256 * 1024;
 const RATE_LIMIT_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded']);
 
@@ -216,6 +227,134 @@ export function createDriveApi(
     return id;
   }
 
+  async function startUpload(accessToken: string, file: NewFile, total?: number): Promise<string> {
+    const start = await request(
+      accessToken,
+      `${apiBaseUrl}/upload/drive/v3/files?uploadType=resumable`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json; charset=UTF-8',
+          'X-Upload-Content-Type': file.mimeType,
+          ...(total !== undefined && { 'X-Upload-Content-Length': String(total) }),
+        },
+        body: JSON.stringify({
+          name: file.name,
+          parents: [file.parentId],
+          appProperties: file.appProperties,
+        }),
+      },
+      { idempotent: false },
+    );
+    const session = validateUploadSession(start.headers.get('location'));
+    await start.body?.cancel();
+    return session;
+  }
+
+  /**
+   * Sends the bytes of a file from `from` on. After a dropped connection only the missing
+   * ones are sent again. Returns the id of the file, or undefined when more has to follow:
+   * without a `total`, Google waits for the rest.
+   */
+  async function sendBytes(
+    withToken: WithToken,
+    session: string,
+    data: Buffer,
+    { from, total, timeoutMs }: { from: number; total: number | undefined; timeoutMs: number },
+  ): Promise<string | undefined> {
+    const end = from + data.length;
+    const size = total ?? '*';
+    const put = (init: () => Parameters<typeof call>[2], timeout?: number) =>
+      withToken(async (token) => {
+        const response = await call(token, session, { method: 'PUT', ...init() }, timeout);
+        if (response.status === 401) throw await failure(response, now());
+        return response;
+      });
+    /** The first byte that Google does not have. */
+    const nextByte = (response: Response): number => {
+      const received = /bytes=0-(\d+)/.exec(response.headers.get('range') ?? '');
+      return received ? Number(received[1]) + 1 : 0;
+    };
+
+    let offset = from;
+    for (let attempt = 0; ; attempt++) {
+      let response: Response | undefined;
+      try {
+        response = await put(
+          () => ({
+            headers: {
+              'Content-Length': String(end - offset),
+              ...((offset > 0 || total === undefined) && {
+                'Content-Range': `bytes ${offset}-${end - 1}/${size}`,
+              }),
+            },
+            body: inPieces(data.subarray(offset - from)),
+            duplex: 'half',
+          }),
+          timeoutMs,
+        );
+      } catch (error) {
+        if (attempt >= MAX_RESUMES || !isPassing(error)) throw error;
+      }
+      if (response?.status === 200 || response?.status === 201) return idFrom(response);
+      if (response && response.status !== 308 && response.status !== 429 && response.status < 500) {
+        throw await failure(response, now());
+      }
+      if (response?.status === 308 && total === undefined && nextByte(response) === end) {
+        await response.body?.cancel();
+        return undefined;
+      }
+      if (attempt >= MAX_RESUMES) {
+        if (response) throw await failure(response, now());
+        throw new DriveError(0, 'upload_incomplete');
+      }
+      if (response?.status !== 308) {
+        const retryAfterMs =
+          response && (response.status === 429 || response.status === 503)
+            ? parseRetryAfterMs(response.headers.get('retry-after'), now())
+            : undefined;
+        const waitMs = retryAfterMs ?? 250 * 2 ** attempt;
+        if (waitMs > MAX_WAIT_MS) {
+          if (response) throw await failure(response, now());
+          throw new DriveError(0, 'upload_incomplete');
+        }
+        await response?.body?.cancel();
+        await sleep(waitMs);
+      } else {
+        await response.body?.cancel();
+      }
+
+      // Ask how far it got.
+      let status: Response;
+      try {
+        status = await put(() => ({ headers: { 'Content-Range': `bytes */${size}` } }));
+      } catch (error) {
+        if (isTimeoutError(error) || attempt >= MAX_RESUMES || !isPassing(error)) throw error;
+        await sleep(250 * 2 ** attempt);
+        continue;
+      }
+      if (status.status === 200 || status.status === 201) return idFrom(status);
+      if (status.status === 429 || status.status >= 500) {
+        if (attempt >= MAX_RESUMES) throw await failure(status, now());
+        const retryAfterMs = parseRetryAfterMs(status.headers.get('retry-after'), now());
+        const waitMs = retryAfterMs ?? 250 * 2 ** attempt;
+        if (waitMs > MAX_WAIT_MS) throw await failure(status, now());
+        await status.body?.cancel();
+        await sleep(waitMs);
+        continue;
+      }
+      if (status.status !== 308) throw await failure(status, now());
+      await status.body?.cancel();
+      const next = nextByte(status);
+      if (total === undefined && next === end) return undefined;
+      // Before `from` are bytes that we no longer have.
+      if (!Number.isSafeInteger(next) || next < from || (end > 0 && next >= end)) {
+        throw new DriveError(status.status, 'upload_incomplete');
+      }
+      offset = next;
+    }
+  }
+
   return {
     /** Finds one of our own files by the marker we put on it. */
     async find(accessToken: string, key: string, value: string): Promise<string | undefined> {
@@ -255,111 +394,37 @@ export function createDriveApi(
       return idFrom(response);
     },
 
-    /** Resumable upload: after a dropped connection only the missing bytes are sent. */
-    async upload(accessToken: string, input: UploadInput): Promise<string> {
-      const total = input.data.length;
-      const start = await request(
-        accessToken,
-        `${apiBaseUrl}/upload/drive/v3/files?uploadType=resumable`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json; charset=UTF-8',
-            'X-Upload-Content-Type': input.mimeType,
-            'X-Upload-Content-Length': String(total),
-          },
-          body: JSON.stringify({
-            name: input.name,
-            parents: [input.parentId],
-            appProperties: input.appProperties,
-          }),
-        },
-        { idempotent: false },
-      );
-      const session = validateUploadSession(start.headers.get('location'));
-      await start.body?.cancel();
+    async upload(accessToken: string, { data, ...file }: UploadInput): Promise<string> {
+      const session = await startUpload(accessToken, file, data.length);
+      const id = await sendBytes((call) => call(accessToken), session, data, {
+        from: 0,
+        total: data.length,
+        timeoutMs: 10 * 60_000,
+      });
+      return id!; // with the total known, it ends with a file or an error
+    },
 
-      let offset = 0;
-      for (let attempt = 0; ; attempt++) {
-        let response: Response | undefined;
-        try {
-          response = await call(
-            accessToken,
-            session,
-            {
-              method: 'PUT',
-              headers: {
-                'Content-Length': String(total - offset),
-                ...(offset && { 'Content-Range': `bytes ${offset}-${total - 1}/${total}` }),
-              },
-              body: inPieces(input.data.subarray(offset)),
-              duplex: 'half',
-            },
-            10 * 60_000,
-          );
-        } catch (error) {
-          if (attempt >= MAX_RESUMES) throw error;
-        }
-        if (response?.status === 200 || response?.status === 201) return idFrom(response);
-        if (
-          response &&
-          response.status !== 308 &&
-          response.status !== 429 &&
-          response.status < 500
-        ) {
-          throw await failure(response, now());
-        }
-        if (attempt >= MAX_RESUMES) {
-          if (response) throw await failure(response, now());
-          throw new DriveError(0, 'upload_incomplete');
-        }
-        if (response?.status !== 308) {
-          const retryAfterMs =
-            response && (response.status === 429 || response.status === 503)
-              ? parseRetryAfterMs(response.headers.get('retry-after'), now())
-              : undefined;
-          const waitMs = retryAfterMs ?? 250 * 2 ** attempt;
-          if (waitMs > MAX_WAIT_MS) {
-            if (response) throw await failure(response, now());
-            throw new DriveError(0, 'upload_incomplete');
-          }
-          await response?.body?.cancel();
-          await sleep(waitMs);
-        } else {
-          await response.body?.cancel();
-        }
-
-        // Ask how far it got.
-        let status: Response;
-        try {
-          status = await call(accessToken, session, {
-            method: 'PUT',
-            headers: { 'Content-Range': `bytes */${total}` },
-          });
-        } catch (error) {
-          if (isTimeoutError(error) || attempt >= MAX_RESUMES) throw error;
-          await sleep(250 * 2 ** attempt);
-          continue;
-        }
-        if (status.status === 200 || status.status === 201) return idFrom(status);
-        if (status.status === 429 || status.status >= 500) {
-          if (attempt >= MAX_RESUMES) throw await failure(status, now());
-          const retryAfterMs = parseRetryAfterMs(status.headers.get('retry-after'), now());
-          const waitMs = retryAfterMs ?? 250 * 2 ** attempt;
-          if (waitMs > MAX_WAIT_MS) throw await failure(status, now());
-          await status.body?.cancel();
-          await sleep(waitMs);
-          continue;
-        }
-        if (status.status !== 308) throw await failure(status, now());
-        const received = /bytes=0-(\d+)/.exec(status.headers.get('range') ?? '');
-        await status.body?.cancel();
-        const nextOffset = received ? Number(received[1]) + 1 : 0;
-        if (!Number.isSafeInteger(nextOffset) || (total > 0 && nextOffset >= total)) {
-          throw new DriveError(status.status, 'upload_incomplete');
-        }
-        offset = nextOffset;
+    /**
+     * Uploads a file while it still arrives. Google makes the file only when it gets the
+     * last part, so when `parts` fails before that, nothing is left in the customer's Drive.
+     */
+    async uploadParts(
+      withToken: WithToken,
+      file: NewFile,
+      parts: AsyncIterable<FilePart>,
+    ): Promise<string> {
+      const session = await withToken((token) => startUpload(token, file));
+      let from = 0;
+      for await (const { data, last } of parts) {
+        const id = await sendBytes(withToken, session, data, {
+          from,
+          total: last ? from + data.length : undefined,
+          timeoutMs: PART_TIMEOUT_MS,
+        });
+        if (last) return id!;
+        from += data.length;
       }
+      throw new DriveError(0, 'upload_incomplete');
     },
 
     /** Google empties the trash after 30 days. Until then the customer can restore it. */

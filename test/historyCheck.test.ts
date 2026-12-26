@@ -337,6 +337,32 @@ describe('check for missed clips', () => {
     expect(await ids(context)).toEqual(['new', 'e5', 'e4', 'e3', 'e2', 'e1']);
   });
 
+  it('does not take a clip on a page it already read for one that Ring no longer lists', async () => {
+    const context = await linked();
+    const list = [5, 4, 3, 2, 1].map((hour) => event(`e${hour}`, LINKED + hour * HOUR));
+    context.fake.setEvents('d1', list);
+    context.fake.setEventsPerPage(1);
+    later(6 * HOUR);
+    await context.maintain();
+    await context.stores.historyPositions.put({ accountId: account.accountId, deviceId: 'd1' });
+    for (const { id } of await records(context)) await context.stores.clips.delete(id);
+
+    const check = limited(context, { maxPages: 2 });
+    await check.run();
+    // Google Drive gets disconnected before the next run.
+    const newest = (await records(context)).find((clip) => clip.eventId === 'e5')!;
+    await context.stores.clips.update({
+      ...newest,
+      status: 'not_saved',
+      reason: 'no_destination',
+      nextAttemptAt: undefined,
+    });
+    await check.run();
+    expect((await context.stores.clips.get(newest.id))!.lookedAgainAt).toBeUndefined();
+    for (let run = 0; run < 4; run++) await check.run();
+    expect((await context.stores.clips.get(newest.id))!.status).toBe('waiting');
+  });
+
   it('queues a backlog in portions, so new recordings do not wait behind all of it', async () => {
     const context = await linked();
     context.fake.setEvents(

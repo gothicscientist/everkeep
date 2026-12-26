@@ -116,7 +116,7 @@
 ```mermaid
 flowchart LR
   R[Ring API and webhooks]
-  subgraph AWS[AWS us-east-1, fixed IP]
+  subgraph AWS[AWS us-east-2, fixed IP]
     S[Caddy + Node/TypeScript server]
     D[(SQLite file: data and webhook queue)]
     K[KMS and SES]
@@ -158,7 +158,7 @@ flowchart LR
 | Store video in our cloud | Storage and transfer cost, larger deletion and breach duties. |
 | Go for the companion | Smaller program, but packet and naming code would be written twice. |
 
-**Known trade-off:** one machine is a single point of failure, and we own the backups. Ring retries webhooks for over an hour and dead-letters for 72 h; automatic instance recovery, database copies in S3 and an uptime alarm are enough for launch. A restore brings back older Ring tokens, so customers whose token has rotated since would have to link again. It repeats the account deletions made since that copy by itself. Copies are gone within 14 days, as the privacy page promises, so there are no disk snapshots.
+**Known trade-off:** one machine is a single point of failure, and we own the backups. Ring retries webhooks for over an hour and dead-letters for 72 h; automatic instance recovery, database copies in S3 and an uptime alarm are enough for launch. The alarm checks from the same AWS Region, so it stays silent if the whole Region is down. A restore brings back older Ring tokens, so customers whose token has rotated since would have to link again. It repeats the account deletions made since that copy by itself. Copies are gone within 14 days, as the privacy page promises, so there are no disk snapshots.
 
 ### 4.1 Cost
 
@@ -206,7 +206,11 @@ The URL handoff keeps local backups off our servers. It is **our design and need
 3. Pass the videos on from Google Drive to the customer in small pieces, never faster than the customer takes them. Memory use does not grow with the case (measured: 1.7 GB and 4.6 GB both peaked at about 140 MB above idle). A lost connection to Google is picked up where it stopped.
 4. Check every video on the way. If one is not what its header promised, the connection is cut, so that the browser reports a failed download instead of keeping a damaged ZIP.
 
-Videos that a customer adds do pass through memory whole (up to 250 MB each), with at most 512 MB of them together. The rest waits its turn.
+**Videos that a customer adds (up to 250 MB)**
+1. The form fields come before the file. Date, camera and Google Drive are checked before any of the video is read.
+2. The video goes on to Google Drive in parts of 8 MB while it still arrives, never faster than Google takes it. At most 32 at once, 4 of them from one customer; the rest wait their turn, and those of a customer who already has 4 do not hold up others. Measured with 249 MB videos against a local stand-in for Google: 76 MB above idle for one, 409 MB for 32 at once.
+3. SHA-256, CRC-32, duration and size are worked out on the way. The last part is held back until the whole file is here and is an MP4 within the limit. Google makes a file only from a finished upload, so a wrong file or a lost connection leaves nothing in the customer's Drive.
+4. Such a request may take up to 60 minutes, but not 60 seconds without a byte. All other requests must arrive within 5 minutes, which was the limit for videos too: too short for 250 MB below about 7 Mbps.
 
 - The program never gets a Ring or Google token. It asks for jobs, downloads from Everkeep and reports size and SHA-256.
 - It writes each MP4 under a temporary name and renames it when complete. It never overwrites a file the customer changed.

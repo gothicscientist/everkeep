@@ -21,8 +21,8 @@ Parameters:
     AllowedPattern: ^[^@\s]+@[^@\s]+$
   Image:
     Type: AWS::EC2::Image::Id
-    Default: ami-050145456d4dd0a15
-    Description: Ubuntu 24.04 for arm64 in us-east-1. Do not change it later - that would replace the server.
+    Default: ami-068ce966b6b27ec3a
+    Description: Ubuntu 24.04 for arm64 in us-east-2. Do not change it later - that would replace the server.
 
 Conditions:
   HasZone: !Not [!Equals [!Ref HostedZoneId, ""]]
@@ -30,8 +30,8 @@ Conditions:
 Rules:
   Region:
     Assertions:
-      - Assert: !Equals [!Ref AWS::Region, us-east-1]
-        AssertDescription: Create this stack in us-east-1 (N. Virginia).
+      - Assert: !Equals [!Ref AWS::Region, us-east-2]
+        AssertDescription: Create this stack in us-east-2 (Ohio).
 
 Resources:
   # --- Keys and backups. Both stay when the stack is deleted. ---
@@ -436,28 +436,98 @@ Resources:
       AlarmActions: [!Ref Alarms]
       OKActions: [!Ref Alarms]
 
+  # Asks for /readyz every minute, the way a customer would. This is not a Route 53 health
+  # check, because its result can only be read in us-east-1, where new AWS projects may not
+  # make alarms. Every failed check counts as an error of this function.
   Uptime:
-    Type: AWS::Route53::HealthCheck
+    Type: AWS::Lambda::Function
     Properties:
-      HealthCheckConfig:
-        Type: HTTPS
-        FullyQualifiedDomainName: !Ref Host
-        ResourcePath: /readyz
-        RequestInterval: 30
-        FailureThreshold: 3
+      Description: Fails when Everkeep does not answer. The alarm "Down" counts the failures.
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      Handler: index.handler
+      Timeout: 15
+      MemorySize: 128
+      Role: !GetAtt UptimeRole.Arn
+      LoggingConfig: { LogGroup: !Ref UptimeLogs }
+      Environment:
+        Variables:
+          URL: !Sub https://${Host}/readyz
+      Code:
+        ZipFile: |
+          exports.handler = async () => {
+            const answer = await fetch(process.env.URL, {
+              redirect: 'manual',
+              headers: { connection: 'close' }, // a new connection each time, like a new visitor
+              signal: AbortSignal.timeout(10_000),
+            });
+            await answer.body?.cancel();
+            if (answer.status !== 200) throw new Error(`/readyz answered ${answer.status}`);
+          };
 
+  UptimeLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: everkeep-uptime
+      RetentionInDays: 14
+
+  UptimeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: logs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt UptimeLogs.Arn
+
+  # A failed check is not repeated: the next one starts a minute later anyway.
+  UptimeOnce:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref Uptime
+      Qualifier: $LATEST
+      MaximumRetryAttempts: 0
+      MaximumEventAgeInSeconds: 60
+
+  EveryMinute:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: Starts the check that Everkeep answers
+      ScheduleExpression: rate(1 minute)
+      Targets: [{ Id: uptime, Arn: !GetAtt Uptime.Arn }]
+
+  EveryMinuteMayCheck:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Uptime
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt EveryMinute.Arn
+
+  # A minute without any check counts as a failed one.
   Down:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmDescription: Everkeep does not answer. See "When an alarm arrives" in deploy/README.md.
-      Namespace: AWS/Route53
-      MetricName: HealthCheckStatus
-      Dimensions: [{ Name: HealthCheckId, Value: !Ref Uptime }]
-      Statistic: Minimum
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref Uptime }]
+      Statistic: Sum
       Period: 60
       EvaluationPeriods: 5
       Threshold: 1
-      ComparisonOperator: LessThanThreshold
+      ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: breaching
       AlarmActions: [!Ref Alarms]
       OKActions: [!Ref Alarms]
