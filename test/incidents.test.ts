@@ -517,6 +517,68 @@ describe('incidents, timeline, manual MP4 drop-in and case export', () => {
     expect(pages).toHaveLength(1);
   });
 
+  it('saves the forms of both incident pages as a browser sends them, and refuses forged ones', async () => {
+    const context = await customer();
+    const { app, cookie, stores } = context;
+    await stores.clips.add({
+      id: 's1',
+      accountId: alice.accountId,
+      deviceId: 'd1',
+      kind: 'motion',
+      eventTime: NOW,
+      createdAt: NOW,
+      status: 'saved',
+      attempts: 0,
+    });
+    const post = (action: string, fields: object, headers: Record<string, string>) =>
+      request(app).post(action).set(headers).type('form').send(fields);
+    const state = async () => {
+      const incidents = await stores.incidents.list([alice.accountId]);
+      const clips = await Promise.all(incidents.map(({ id }) => stores.incidents.listClips(id)));
+      return JSON.stringify([incidents, clips]);
+    };
+
+    /** A form on a page with `no-referrer` sends `Origin: null`, also to its own site. */
+    const submit = async (path: string, action: string, fields: object = {}) => {
+      const page = await request(app).get(path).set('Cookie', cookie).expect(200);
+      expect(page.text).toContain(`method="post" action="${action}"`);
+      const before = await state();
+      for (const headers of [
+        { Cookie: cookie },
+        { Cookie: cookie, Origin: 'null' },
+        { Cookie: cookie, Origin: 'https://evil.test' },
+        { Origin: ORIGIN },
+      ] as Record<string, string>[]) {
+        await post(action, fields, headers).expect(403);
+      }
+      expect(await state()).toBe(before);
+      const origin = page.headers['referrer-policy'] === 'no-referrer' ? 'null' : ORIGIN;
+      const saved = await post(action, fields, { Cookie: cookie, Origin: origin });
+      expect(saved.status, `${action} from ${path}`).toBe(303);
+      return saved.headers.location!;
+    };
+
+    const incident = await submit('/incidents', '/api/incidents', { title: 'Porch', note: 'Box gone' });
+    const id = incident.split('/').pop()!;
+    expect(await stores.incidents.get(id)).toMatchObject({
+      accountId: alice.accountId,
+      title: 'Porch',
+      note: 'Box gone',
+    });
+    // The page with a list has its own copy of the form.
+    await submit('/incidents', '/api/incidents', { title: 'Garage' });
+    expect(await stores.incidents.list([alice.accountId])).toHaveLength(2);
+
+    await submit(incident, `/api${incident}`, { title: 'Porch', note: 'Box found' });
+    expect((await stores.incidents.get(id))?.note).toBe('Box found');
+    await submit(incident, `/api${incident}/clips`, { clipId: 's1' });
+    expect(await stores.incidents.listClips(id)).toHaveLength(1);
+    await submit(incident, `/api${incident}/clips/s1/remove`);
+    expect(await stores.incidents.listClips(id)).toHaveLength(0);
+    await submit(incident, `/api${incident}/delete`);
+    expect(await stores.incidents.get(id)).toBeUndefined();
+  });
+
   it('enforces session auth, CSRF origin, cross-customer isolation and complete deletion/relink scoping', async () => {
     const context = await customer();
     await connectDrive(context);

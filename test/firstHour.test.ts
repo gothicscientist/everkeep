@@ -335,13 +335,35 @@ describe("a new customer's first hour", () => {
   });
 
   it('does not say for hours that there are no cameras after one failed check', async () => {
+    // Ring's last refusal comes 3 seconds in, and the page waits 3.5. Shortened, a busy computer
+    // can swap those two, so here the waits are whole and end only when the test says so.
+    // Set before the app starts, because it keeps the clock that it finds.
+    vi.unstubAllGlobals();
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: START });
     const customer = start();
     await customer.link();
     customer.pay();
     await customer.tellPaid();
     await customer.connectDrive();
+    expect(vi.getTimerCount()).toBe(0);
+    const asked = () => customer.fake.calls('GET', DEVICES.slice(4)).length;
+    const before = asked();
     customer.fake.failNext(DEVICES, ...DOWN);
-    await customer.read('/clips');
+
+    let opened = false;
+    const page = customer.read('/clips').finally(() => (opened = true));
+    for (const [index, wait] of [SECOND, 2 * SECOND].entries()) {
+      // The page waits for the check, and the check waits to ask Ring again.
+      while (!opened && vi.getTimerCount() < 2) await new Promise((done) => setImmediate(done));
+      expect({ opened, asked: asked() - before }).toEqual({ opened: false, asked: index + 1 });
+      await vi.advanceTimersByTimeAsync(wait - 1);
+      expect(vi.getTimerCount()).toBe(2); // neither has given up
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    expect(await page).not.toContain('Ready for your first clip');
+    expect(asked() - before).toBe(DOWN.length);
+    expect(vi.getTimerCount()).toBe(0); // the check has ended, not only the page's wait for it
+
     vi.setSystemTime(Date.now() + MINUTE);
     expect(await customer.read('/clips')).toContain('Ready for your first clip');
   });
