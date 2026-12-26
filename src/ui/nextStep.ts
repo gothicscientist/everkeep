@@ -48,7 +48,8 @@ export interface Situation {
   several?: boolean;
   noCameras: boolean;
   allOffline: boolean;
-  offlineUnsure?: boolean;
+  /** Ring did not answer the latest question about the cameras. */
+  camerasUnsure?: boolean;
   kept: number;
   copying: number;
   /** How to make the first clip, when walking past any camera is not it. */
@@ -71,6 +72,8 @@ export interface NextStep {
 }
 
 export const GOOGLE_STORAGE = 'https://one.google.com/storage';
+/** The status while the cameras of an account are not known yet. */
+export const WAITING_FOR_RING = 'Waiting for Ring';
 
 function problem(now: Situation): NextStep | undefined {
   const waiting =
@@ -117,14 +120,18 @@ function problem(now: Situation): NextStep | undefined {
     };
   }
   if (now.nothingToSave && (now.live || (now.driveStatus === 'none' && !waiting))) {
+    // Only Ring can say that it shares none.
+    if (now.noCameras && now.camerasUnsure) {
+      return { live: false, status: WAITING_FOR_RING, headline: 'Checking cameras' };
+    }
     return noCamera(
       now.noCameras ? 'No cameras shared from Ring.' : now.allEncrypted ? encrypted : 'No cameras ready to save.',
     );
   }
   if (now.live) {
     if (!now.allOffline) return undefined;
-    return now.offlineUnsure
-      ? { live: false, status: 'Offline', headline: 'Waiting for Ring' }
+    return now.camerasUnsure
+      ? { live: false, status: 'Offline', headline: WAITING_FOR_RING }
       : { live: false, status: 'Offline', headline: 'Cameras offline' };
   }
   if (now.driveStatus === 'needs_reconnect') {

@@ -59,6 +59,7 @@ export interface Billing {
     deviceIds: string[],
     /** When Ring sent the event. */
     at?: number,
+    subscriptionId?: string,
   ): Promise<void>;
 }
 
@@ -73,6 +74,8 @@ export interface RingBillingOptions {
    * because those events are all that the Ring Emulator sends.
    */
   testAccountIds?: string[];
+  /** Motion that arrived after payment but before its confirmation can now be retried. */
+  onActivated?: (accountId: string, deviceIds: string[], since: number) => Promise<void>;
   /** Called after deactivation reconciliation so pending jobs for revoked devices can be stopped. */
   onRevoked?: (accountId: string, deviceIds: string[]) => Promise<void>;
   now?: () => number;
@@ -147,15 +150,16 @@ export function createRingBilling(options: RingBillingOptions): Billing {
     if ((answers.get(accountId)?.asked ?? 0) <= asked) answers.set(accountId, { ok, asked });
   }
 
-  async function reconcile(accountId: string): Promise<BillingRecord> {
+  async function reconcile(accountId: string) {
     const asked = ++order;
     const account = asking.get(accountId) ?? { questions: 0, latest: 0 };
     asking.set(accountId, account);
     account.questions += 1;
     try {
-      const record = await read(accountId);
+      const { record, subscriptions } = await read(accountId);
       const newer = account.latest > asked && (await store.get(accountId));
-      if (newer) return newer;
+      // An older answer must never reopen jobs after a newer cancellation.
+      if (newer) return { record: newer, subscriptions: [] };
       account.latest = asked;
       await store.put(record);
       note(accountId, asked, true);
@@ -164,7 +168,7 @@ export function createRingBilling(options: RingBillingOptions): Billing {
       for (const { deviceIds, expiresAt } of awaitingRenewal(record, now())) {
         expect(accountId, deviceIds, expiresAt + RENEWS_WITHIN_MS);
       }
-      return record;
+      return { record, subscriptions };
     } catch (error) {
       note(accountId, asked, false);
       throw error;
@@ -174,7 +178,7 @@ export function createRingBilling(options: RingBillingOptions): Billing {
     }
   }
 
-  async function read(accountId: string): Promise<BillingRecord> {
+  async function read(accountId: string) {
     const subscriptions = await connections.withAuth(accountId, (auth) =>
       client.getSubscriptions(auth),
     );
@@ -221,14 +225,14 @@ export function createRingBilling(options: RingBillingOptions): Billing {
         expiresAt: now() + TEST_PLAN_MS,
       });
     }
-    return record;
+    return { record, subscriptions };
   }
 
   return {
     async isEntitled(accountId, { deviceId, locationId }) {
       const stored = await store.get(accountId);
       if (testAccountIds.includes(accountId) && !stored?.testPlanEnded) return true;
-      const record = stored ?? (await reconcile(accountId));
+      const record = stored ?? (await reconcile(accountId)).record;
       return record.coverage.some(
         (entry) =>
           entry.expiresAt > now() &&
@@ -243,7 +247,7 @@ export function createRingBilling(options: RingBillingOptions): Billing {
 
     answered: (accountId) => (isUnconfirmed(accountId) ? false : answers.get(accountId)?.ok),
 
-    async onSubscriptionEvent(accountId, type, deviceIds, at) {
+    async onSubscriptionEvent(accountId, type, deviceIds, at, subscriptionId) {
       // Revoke first so a failed read cannot leave access open; the read then
       // restores anything another subscription still covers.
       const account = asking.get(accountId);
@@ -282,7 +286,7 @@ export function createRingBilling(options: RingBillingOptions): Billing {
         await onRevoked?.(accountId, deviceIds);
         return;
       }
-      const updated = await reconcile(accountId);
+      const { record: updated, subscriptions } = await reconcile(accountId);
       const sentAt = at ?? 0;
       const until = sentAt + CONFIRM_WITHIN_MS;
       if (isTest || until <= now()) return;
@@ -291,6 +295,17 @@ export function createRingBilling(options: RingBillingOptions): Billing {
         sentAt > Math.max(ended?.get(id) ?? 0, ended?.get('') ?? 0);
       const expected = deviceIds.filter(holds);
       if (deviceIds.length > 0 ? expected.length === 0 : !holds('')) return;
+      // Only the signed event and the current list together identify which cameras
+      // were paid for then. A different subscription covering one now is not enough.
+      const matching =
+        subscriptionId &&
+        subscriptions.find(
+          (item) => item.id === subscriptionId && item.status === 'active' && item.expiresAt > now(),
+        );
+      if (matching) {
+        const confirmed = expected.filter((id) => matching.deviceIds.includes(id));
+        if (confirmed.length) await options.onActivated?.(accountId, confirmed, sentAt);
+      }
       if (lists(updated, expected)) return;
       expect(accountId, expected, until);
       throw new PlanNotListedError();

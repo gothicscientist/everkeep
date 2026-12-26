@@ -36,7 +36,10 @@ const FIND_LIMIT = { motion: 2 * MINUTE, ding: 12 * MINUTE };
 const PREROLL_LIMIT = 2 * MINUTE;
 /** Look again this long after the event ended, in case Ring revised it. */
 const RECHECK_AFTER = 5 * MINUTE;
-/** How long "not ready yet" answers are retried. */
+/**
+ * How long "not ready yet" answers are retried. Every delay is used, also when a long queue
+ * makes this time pass between two tries.
+ */
 const NOT_READY_LIMIT = 2 * MINUTE;
 const NOT_READY_DELAYS = [5, 10, 20, 30].map((seconds) => seconds * SECOND);
 /** Problems the customer or a service can fix are retried this long. */
@@ -391,8 +394,12 @@ export function createBackup(options: BackupOptions) {
         if (error.httpStatus === 416 || error.httpStatus === 425) {
           const deadline =
             Math.max(record.firstDownloadAt ?? now(), record.saved?.end ?? 0) + NOT_READY_LIMIT;
-          if (now() > deadline) return giveUp(record, 'no_recording');
-          const delay = NOT_READY_DELAYS[Math.min(record.attempts, NOT_READY_DELAYS.length - 1)]!;
+          const before = record.notReady ?? 0;
+          record.notReady = before + 1;
+          if (now() > deadline && before >= NOT_READY_DELAYS.length) {
+            return giveUp(record, 'no_recording');
+          }
+          const delay = NOT_READY_DELAYS[Math.min(before, NOT_READY_DELAYS.length - 1)]!;
           return wait(record, delay + Math.floor(Math.random() * SECOND));
         }
         if (error.httpStatus === 422) return giveUp(record, 'unreadable');

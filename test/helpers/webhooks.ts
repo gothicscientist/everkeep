@@ -88,11 +88,15 @@ export const emulator = {
     accountId: string,
     type: 'subscription_activated' | 'subscription_deactivated',
     deviceIds: string[],
-    { trial = false, at = Date.now() } = {},
+    { trial = false, at = Date.now(), subscriptionId = randomUUID() }: {
+      trial?: boolean;
+      at?: number;
+      subscriptionId?: string;
+    } = {},
   ): string {
     const attributes = {
       source: 'subscriptions',
-      source_id: randomUUID(),
+      source_id: subscriptionId,
       sub_type: trial ? 'trial' : 'paid',
       plan_id: trial ? null : 'plan-1',
       ...(type === 'subscription_activated' && {

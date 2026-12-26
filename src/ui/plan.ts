@@ -2,7 +2,13 @@
  * Shared pricing and Ring plan steps.
  * Ring handles billing; Everkeep keeps steps crisp and minimal.
  */
+import { createHash } from 'node:crypto';
+
 export const PRICE = '$2.99/camera/mo';
+
+/** Target the right account's Ring instructions without putting its id in the URL. */
+export const addCamerasAnchor = (accountId: string) =>
+  'add-' + createHash('sha256').update(accountId).digest('base64url').slice(0, 16);
 
 /** The price on a line of its own, where the customer is about to pay it. */
 export const PRICE_LINE = `<p class="price"><strong>${PRICE}</strong> <span class="sub">Billed by Ring</span></p>`;

@@ -78,6 +78,20 @@ describe('Pine v4 Aurora static assets and strict CSP', () => {
       .expect(200);
     expect(font.headers['content-type']).toContain('font/ttf');
 
+    // The public front page: its own style sheet and the app inside its phones.
+    await request(context.app).get('/assets/front.css').expect(200).expect('Content-Type', /text\/css/);
+    for (const path of ['/', '/how-it-works']) {
+      const { text } = await request(context.app).get(path).expect(200);
+      const pictures = [...text.matchAll(/<img [^>]*src="([^"]+)"[^>]* alt="[^"]+"/g)].map(([, src]) => src!);
+      expect(pictures, path).toHaveLength(path === '/' ? 1 : 3);
+      for (const src of pictures) {
+        await request(context.app).get(src).expect(200).expect('Content-Type', 'image/webp');
+      }
+      expect(text, path).not.toMatch(/\sstyle="|<script/);
+      // One next step on each page: a button on the first, words on the second.
+      expect(text.match(/class="btn/g) ?? [], path).toHaveLength(path === '/' ? 1 : 0);
+    }
+
     await request(context.app).get('/assets/../package.json').expect(404);
     await request(context.app).get('/assets/unknown.css').expect(404);
   });
@@ -145,7 +159,7 @@ describe('Pine v4 Aurora live state, billing wording and Drive-only compliance',
     expect(liveClips.text).toContain('class="vault m-live is-live"');
     expect(liveClips.text).toContain('<span>Saving</span>');
     expect(liveClips.text).toContain('data-coverage-nudge');
-    expect(liveClips.text).toContain('Garage not in plan · $2.99/mo');
+    expect(liveClips.text).toContain('Garage not in plan&nbsp;· $2.99/mo');
     expect(liveClips.text).not.toContain('Encrypted Shed not in plan');
   });
 
@@ -191,7 +205,7 @@ describe('Pine v4 Aurora live state, billing wording and Drive-only compliance',
     }
     // Public landing page and /how-it-works work without sign-in.
     const home = await request(context.app).get('/').expect(200);
-    expect(home.text).toContain('Own your Ring footage');
+    expect(home.text).toContain('<title>Own your Ring footage · Everkeep</title>');
     await request(context.app).get('/how-it-works').expect(200);
   });
 });
@@ -1153,6 +1167,29 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     await change('w1', { attempts: 3 });
     await tab.check();
     expect(tab.answers).toEqual([204]);
+  });
+
+  it('remembers each camera when one joins the plan and another is replaced', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    const devices = [{ id: 'd1', name: 'Door' }, { id: 'd2', name: 'Yard' }];
+    const garage = { id: 'd3', name: 'Garage' };
+    context.fake.setDevices(alice.accountId, [...devices, garage]);
+    await context.maintain();
+    const tab = await openClips(context);
+    expect(tab.offer()).toContain('2 cameras');
+    tab.document.querySelector('button[data-dismiss-nudge]')!.dispatchEvent(
+      new tab.window.MouseEvent('click', { bubbles: true }),
+    );
+    expect(tab.offer()).toBe('');
+    context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1', 'd2'], expiresAt: NOW + DAY }]);
+    await context.maintain();
+    await tab.check();
+    expect(tab.offer()).toBe('');
+    context.fake.setDevices(alice.accountId, [...devices, { ...garage, id: 'replacement' }]);
+    await context.maintain();
+    await tab.check();
+    expect(tab.offer()).toContain('Garage not in plan');
   });
 
   it('shows the offer only while a reload would, and never again once dismissed', async () => {

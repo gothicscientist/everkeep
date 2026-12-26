@@ -15,6 +15,7 @@ import type { Coverage } from '../backup/coverage.js';
 import { localDateTime } from '../backup/naming.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml, page } from '../html.js';
+import { frontPage, howItWorksPage, howItWorksSteps } from '../ui/front.js';
 import { tour } from '../ui/tour.js';
 import type { Sessions } from '../session.js';
 import type { CameraRecord, Stores } from '../store/types.js';
@@ -196,17 +197,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
     res
       .status(200)
       .type('html')
-      .send(
-        page(
-          'Own your Ring footage',
-          `<p class="sub">Automatic MP4 backup to ${pc ? 'Google Drive or your PC' : 'Google Drive'}. ${PRICE}.</p>
-<div class="row act">
-  <a class="btn" href="/how-it-works"><span>How it works</span></a>
-  <a class="btn soft" href="/auth/sign-in"><span>Sign in</span></a>
-</div>`,
-          { standalone: true },
-        ),
-      );
+      .send(frontPage({ pc, app: true }));
   });
 
   router.get('/api/status', async (req, res) => {
@@ -609,46 +600,27 @@ ${tour({ pc })}`;
   });
 
   router.get('/how-it-works', async (req, res) => {
-    const user = await signedIn(req);
-    const steps = [
-      [
-        'Choose your cameras',
-        `Open the Ring app, find Everkeep in the Ring Appstore and pick the cameras to save. ${PRICE}, billed by Ring.`,
-      ],
-      [
-        pc ? 'Connect Google Drive or your computer' : 'Connect your Google Drive',
-        'Everkeep only sees the files it creates there.',
-      ],
-      [
-        'New clips save themselves',
-        'Motion and doorbell clips, as plain MP4s without sound. Yours to keep, even if you cancel.',
-      ],
-    ];
-    const body = `<ol class="rows bare">${steps
+    if (!(await signedIn(req))) {
+      res.status(200).type('html').send(howItWorksPage(pc));
+      return;
+    }
+    const steps = howItWorksSteps(pc)
       .map(
-        ([title, words], index) =>
+        ({ title, words }, index) =>
           `<li><span class="tick" aria-hidden="true">${index + 1}</span><div class="grow"><strong>${title}</strong><div class="sub">${words}</div></div></li>`,
       )
-      .join('')}</ol>
-<p class="sub">Need to show someone what happened? Put the clips in an Incident and download them with a PDF summary.</p>`;
-
+      .join('');
     res
       .status(200)
       .type('html')
       .send(
-        user
-          ? page(
-              'How it works',
-              `<div class="panel">${body}
+        page(
+          'How it works',
+          `<div class="panel"><ol class="rows bare">${steps}</ol>
+<p class="sub">Need to show someone what happened? Put the clips in an Incident and download them with a PDF summary.</p>
 <div class="row act"><a class="btn" href="/clips"><span>Go to Clips</span></a><a class="btn soft" href="/help"><span>Back to Help</span></a></div></div>`,
-              { nav: 'help' },
-            )
-          : page(
-              'How it works',
-              `${body}
-<p>Already use Everkeep? <a href="/auth/sign-in">Sign in</a></p>`,
-              { standalone: true },
-            ),
+          { nav: 'help' },
+        ),
       );
   });
 

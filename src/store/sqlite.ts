@@ -1064,6 +1064,22 @@ export function openSqliteStores(
           ) === 1
         );
       },
+      async retryAfterPayment(accountId, deviceIds, since, now) {
+        // A single conditional update leaves duplicates, saved copies and other failures alone.
+        run(
+          `UPDATE clips SET next_attempt_at = ?1, data = json_remove(
+             json_set(data, '$.status', 'waiting', '$.nextAttemptAt', ?1, '$.attempts', 0),
+             '$.reason')
+           WHERE account_id = ?2 AND event_time BETWEEN ?3 AND ?1
+             AND device_id IN (SELECT value FROM json_each(?4))
+             AND status = 'not_saved' AND next_attempt_at IS NULL AND event_id IS NULL
+             AND json_extract(data, '$.reason') = 'not_subscribed'`,
+          now,
+          accountId,
+          since,
+          JSON.stringify(deviceIds),
+        );
+      },
       // Both name the small index of scheduled clips. Left to choose, SQLite can go through
       // the whole archive for the account order, which takes seconds.
       async listDue(now, limit = 100) {
@@ -1131,7 +1147,11 @@ export function openSqliteStores(
           accountId,
         );
       },
-      async firstGap(accountId, deviceId, { from, lookedBefore, fullBefore, discoverFrom = from }) {
+      async firstGap(
+        accountId,
+        deviceId,
+        { from, lookedBefore, fullBefore, discoverFrom = from, notReadyFor = 0 },
+      ) {
         const row = db
           .prepare(
             `SELECT event_time FROM clips
@@ -1146,6 +1166,9 @@ export function openSqliteStores(
                AND (json_extract(data, '$.reason') = 'no_destination'
                  OR (json_extract(data, '$.reason') = 'failed'
                    AND json_extract(data, '$.lookedAgainAt') IS NULL)
+                 OR (json_extract(data, '$.reason') = 'no_recording' AND event_id IS NOT NULL
+                   AND ?9 > 0
+                   AND coalesce(json_extract(data, '$.lookedAgainAt'), 0) < event_time + ?9)
                  OR (json_extract(data, '$.reason') = 'storage_full' AND event_time < ?5))
              ORDER BY event_time LIMIT 1`,
           )
@@ -1158,6 +1181,7 @@ export function openSqliteStores(
             lookedBefore.no_destination,
             lookedBefore.storage_full,
             discoverFrom,
+            notReadyFor,
           );
         return row && Number(row.event_time);
       },

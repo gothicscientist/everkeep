@@ -164,7 +164,7 @@ Configure both **Staging settings** and **Production settings** tabs under `Conf
 | **Ready Check** *(internal/ops)* | `https://staging.[domain]/readyz` | `https://[domain]/readyz` | `GET /readyz`: 200 only when customers can be served, otherwise 503 with the reason (`src/app.ts`) |
 
 **Key in-app web routes (all on `main`):**
-- `GET /`: public start page; a signed-in customer goes to `/clips`. `GET /how-it-works`: public (`src/routes/ui.ts`)
+- `GET /`: public start page; a signed-in customer goes to `/clips`. `GET /how-it-works`: public, three steps with pictures of the app (`src/routes/ui.ts`, `src/ui/front.ts`). Before the Ring keys exist, `/` shows the same start page with "Coming soon" and no sign-in
 - `GET /clips`: saving status, clips by day with a picture, time, camera and length, closed "Search clips" filters, camera offline rows, and a card for cameras that are not backed up. `GET /clips/:id/picture.jpg`: the small picture, fetched from Ring when the page is opened (`src/routes/archive.ts`)
 - `POST /api/cameras/check`, `POST /api/drive/connect`, `POST /api/drive/disconnect`, `POST /api/tour/seen`: camera check, Google Drive connection, and remembering that the first-visit tour opened (`src/routes/account.ts`)
 - `GET /account/delete`, `POST /api/account/delete`, `GET /account/deleted`: two-step in-app deletion with a clear notice that Ring billing is cancelled in Ring `My Apps` (`src/routes/deletion.ts`)
@@ -254,7 +254,7 @@ Every answer below reflects what is **actually built in `src/`** (and explicitly
 
 | Third Party | Data Accessed | Purpose | Contractual & Revocation Safeguards |
 |---|---|---|---|
-| **Amazon Web Services (AWS — US Regions)** | Encrypted SQLite DB and its S3 backups, server logs, app memory while an MP4 passes through, emails via SES: sign-in and linking codes, first clip saved, saving stopped, camera offline and back online, monthly summary (email address, camera names, times and clip counts; no video) | Hosting, KMS encryption, backups, email delivery | AWS Customer Agreement & DPA; encrypted disk and KMS; customer deletion erases DB records immediately and encrypted backups are gone within 14 days |
+| **Amazon Web Services (AWS — US Regions)** | Encrypted SQLite DB and its S3 backups, server logs, app memory while an MP4 passes through, emails via SES: sign-in and linking codes, first clip saved, saving stopped, added camera not in the plan, camera offline and back online, monthly summary (email address, camera names, times and clip counts; no video) | Hosting, KMS encryption, backups, email delivery | AWS Customer Agreement & DPA; encrypted disk and KMS; customer deletion erases DB records immediately and encrypted backups are gone within 14 days |
 | **Google LLC (Google Drive API)** | Customer's own MP4 clips and the MP4s they add to incidents, saved only in the customer's own Google Drive (`Everkeep` folder) | User-directed backup destination | Narrow `drive.file` OAuth scope; compliance with Google API Services User Data Policy (Limited Use); the customer can disconnect in Everkeep or in their Google Account anytime |
 | **Ring / Amazon** | OAuth tokens, device/event APIs, Native Ring Billing | Account linking, device/recording access, subscription billing | Ring Appstore Schedule & Program Requirements; user can disconnect or cancel anytime in Ring `My Apps` |
 

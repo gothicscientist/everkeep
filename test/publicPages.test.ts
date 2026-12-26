@@ -140,11 +140,24 @@ describe('public pages', () => {
     }
   });
 
-  it('opens on support before the Ring keys exist, and on the start page after', async () => {
-    await request(site()).get('/').expect(302).expect('Location', '/support');
+  it('has a still start page before the Ring keys exist, and the real one after', async () => {
+    const early = await request(site()).get('/').expect(200);
+    expect(early.headers['content-security-policy']).toBe(BASE_CSP);
+    expect(early.text).toContain('Automatic MP4 backup to Google Drive.');
+    expect(early.text).toContain('Coming soon');
+    // Nothing on it leads to a screen that does not run yet.
+    const links = [...early.text.matchAll(/<a [^>]*href="([^"]+)"/g)].map(([, href]) => href);
+    expect(links).toEqual(['/', '/privacy', '/terms', '/support']);
+    for (const path of links) await request(site()).get(path!).expect(200);
+    expect(early.text).not.toMatch(/<script|<form|\sstyle=|\bPC\b/);
+    expect(await read('/', site({ company, pc: true }))).toContain('Google Drive or your PC.');
+    // Without the company's details nothing is published, so there is no page with dead links.
+    await request(site({})).get('/').expect(302).expect('Location', '/support');
     await request(site()).get('/readyz').expect(503);
     const { app } = setup({ company });
-    expect(await read('/', app)).toContain('Own your Ring footage');
+    const start = await read('/', app);
+    expect(start).toContain('<title>Own your Ring footage · Everkeep</title>');
+    expect(start).not.toContain('Coming soon');
     expect(await read('/terms', app)).toContain('Terms of Service');
   });
 

@@ -14,6 +14,7 @@ import type { RingConnection, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { allEncrypted, GOOGLE_STORAGE } from '../ui/nextStep.js';
 import {
+  addCamerasAnchor,
   checkButton,
   checkedNotice,
   clipsStay,
@@ -345,7 +346,7 @@ ${timeZoneHidden(savedZone)}
           )
         : '',
       canAdd
-        ? `<p class="sub">Add cameras in Ring My Apps · ${PRICE}.</p>`
+        ? `<p class="sub" id="${addCamerasAnchor(accountId)}">Add cameras in Ring My Apps · ${PRICE}.</p>`
         : '',
       paidButUnsavable
         ? `<p class="sub"><strong class="bad">Encrypted camera in plan.</strong> ${CANCEL_STEPS}</p>`

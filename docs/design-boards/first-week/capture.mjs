@@ -41,7 +41,7 @@ const vite = await createVite({
   server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
 });
 const { setup, link, linkParams, ORIGIN } = await vite.ssrLoadModule('/test/helpers/setup.ts');
-const { renderFirstClipSavedEmail, renderMonthlyDigestEmail } = await vite.ssrLoadModule('/src/email/templates.ts');
+const { renderCameraNotSavedEmail, renderFirstClipSavedEmail, renderMonthlyDigestEmail } = await vite.ssrLoadModule('/src/email/templates.ts');
 const { offlineNotes } = await vite.ssrLoadModule('/src/alerts/offlineNotes.ts');
 const { deliver, ringPayload } = await vite.ssrLoadModule('/test/helpers/webhooks.ts');
 
@@ -159,6 +159,15 @@ async function paidEncrypted(path) {
   const house = await linked();
   house.ctx.fake.setDevices(customer.accountId, CAMERAS.map((camera) => ({ ...camera, encrypted: true })));
   await house.ctx.maintain();
+  return { ...house, path };
+}
+
+/** A paying customer adds cameras in Ring that are not in the plan. */
+async function addedCameras(path, names = ['Garage']) {
+  const house = await firstDays();
+  now = at('03', '10:15:00');
+  house.ctx.fake.setDevices(customer.accountId, [...CAMERAS, ...names.map((name, index) => ({ id: `added-${index}`, name }))]);
+  await house.send('device_added', { source: 'added-0', source_type: 'devices', timestamp: now });
   return { ...house, path };
 }
 
@@ -362,6 +371,14 @@ const scenes = {
   '57-paid-encrypted-setup': () => paidEncrypted('/onboarding'),
   '58-paid-encrypted-cameras': () => paidEncrypted('/ring/linked?checked=1'),
   '59-paid-encrypted-settings': () => paidEncrypted('/settings'),
+  // A camera added after the plan began.
+  '65-added-clips': () => addedCameras('/clips'),
+  '66-added-two-clips': () => addedCameras('/clips', ['Garage', 'Porch']),
+  '67-added-long-name-clips': () => addedCameras('/clips', LONG.slice(0, 1)),
+  '68-added-cameras': () => addedCameras('/ring/linked'),
+  '69-email-added': async () => email(renderCameraNotSavedEmail({ ...letter, cameras: ['Garage'], addUrl: `${ORIGIN}/ring/linked` })),
+  '70-email-added-two': async () => email(renderCameraNotSavedEmail({ ...letter, cameras: ['Garage', 'Porch'], addUrl: `${ORIGIN}/ring/linked` })),
+  '71-email-added-long-name': async () => email(renderCameraNotSavedEmail({ ...letter, cameras: LONG.slice(0, 1), addUrl: `${ORIGIN}/ring/linked` })),
   // The first-clip email. The template is real; the values are samples.
   '41-email-first-clip': async () =>
     email(renderFirstClipSavedEmail({ ...letter, camera: 'Front Door', timeText: 'Dec 1, 2026, 9:12 AM', openUrl: `${ORIGIN}/clips` })),

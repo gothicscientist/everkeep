@@ -116,7 +116,10 @@ export type AlertKind =
   | 'offline_gap'
   | 'back_online'
   | 'monthly_digest'
-  | 'first_clip_saved';
+  | 'first_clip_saved'
+  /** Not an email: when an account with a plan first had this camera. */
+  | 'camera_seen'
+  | 'camera_not_saved';
 
 export interface AlertDelivery {
   accountId: string;
@@ -265,6 +268,8 @@ export interface ClipRecord {
   eventId?: string;
   /** First download try. Ring's "not ready yet" answers are retried from here. */
   firstDownloadAt?: number;
+  /** How many of those answers there were. */
+  notReady?: number;
   /** Needed to check the plan again when a PC or NAS fetches the clip later. */
   locationId?: string;
   /** The finished recording, as Ring last described it. A PC or NAS copies this. */
@@ -313,6 +318,8 @@ export interface ClipStore {
    * not saved for this reason. False if there was nothing left to do.
    */
   cancel(id: string, reason: NotSavedReason): Promise<boolean>;
+  /** Retry only unmatched motion or presses declined while a payment was being confirmed. */
+  retryAfterPayment(accountId: string, deviceIds: string[], since: number, now: number): Promise<void>;
   /**
    * Records whose nextAttemptAt has arrived. Accounts take turns, so one with a long
    * backlog does not hold up the others. Each begins with its clips of the past hour, so
@@ -336,9 +343,10 @@ export interface ClipStore {
   lastInDrive(accountId: string): Promise<ClipRecord | undefined>;
   /**
    * When the oldest clip happened that was not saved because of a problem that can be over:
-   * no destination, a full Drive for events before `fullBefore`, or an error, which gets one
-   * more try. Leaves out what the history check came back to after `lookedBefore`, which for
-   * two of the reasons can be later than for `any`, but not for what Ring did not list.
+   * no destination, a full Drive for events before `fullBefore`, an error, which gets one
+   * more try, or a listed recording that Ring was not ready to hand over. Leaves out what the
+   * history check came back to after `lookedBefore`, which for two of the reasons can be later
+   * than for `any`, but not for what Ring did not list.
    */
   firstGap(
     accountId: string,
@@ -349,6 +357,11 @@ export interface ClipStore {
       discoverFrom?: number;
       lookedBefore: { any: number; no_destination: number; storage_full: number };
       fullBefore: number;
+      /**
+       * A listed recording that Ring was not ready to hand over counts until the history check
+       * came back to it this long after it happened. Unset when Google Drive cannot take it.
+       */
+      notReadyFor?: number;
     },
   ): Promise<number | undefined>;
   /** Records already matched to this Ring event. */

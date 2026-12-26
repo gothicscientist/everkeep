@@ -169,6 +169,99 @@ async function expectNoSecondPayment(customer: Customer) {
 
 vi.setConfig({ testTimeout: 30_000 });
 
+describe('when motion arrives before confirmation of an added camera', () => {
+  const yard = { id: 'd2', name: 'Yard' };
+  const gate = { id: 'd3', name: 'Gate' };
+
+  async function beforeConfirmation() {
+    const customer = await settled();
+    await customer.pass(2 * DAY);
+    customer.fake.setDevices(mia.accountId, [DOOR, yard, gate]);
+    await customer.tell(emulator.device(mia.accountId, 'device_added', yard.id));
+    await customer.motion({ device: yard.id }); // before payment
+    await customer.pass(3 * MINUTE);
+    const at = Date.now();
+    await customer.pass(MINUTE);
+    await customer.motion({ device: yard.id }); // paid, but Ring still lists only the door
+    await customer.motion({ device: gate.id }); // not part of this purchase
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(1);
+    const activation = (subscriptionId = 'subscription-1') =>
+      emulator.subscription(mia.accountId, 'subscription_activated', [yard.id], { at, subscriptionId });
+    const confirm = () => customer.fake.setSubscriptions(mia.accountId, [
+      { devices: [DOOR.id] },
+      { devices: [yard.id] },
+    ]);
+    return { customer, activation, confirm };
+  }
+
+  it('recovers the first paid clip once, without importing earlier motion or the other camera', async () => {
+    const { customer, activation, confirm } = await beforeConfirmation();
+    confirm();
+    await customer.tell(activation());
+    await customer.tell(activation());
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(2);
+    await customer.tell(activation());
+    await customer.pass(7 * HOUR);
+    const clips = await customer.context.stores.clips.listByAccount(mia.accountId);
+    expect(clips).toHaveLength(4);
+    expect(clips).toContainEqual(expect.objectContaining({ eventId: 'e3', status: 'saved' }));
+    expect(clips.filter((clip) => clip.reason === 'not_subscribed')).toHaveLength(2);
+    expect(customer.saved()).toBe(2);
+  });
+
+  it('waits for the same subscription and device to appear in the Ring list', async () => {
+    const { customer, activation, confirm } = await beforeConfirmation();
+    await customer.tell(activation());
+    await customer.pass(MINUTE);
+    expect(customer.saved()).toBe(1);
+    confirm();
+    await customer.pass(8 * MINUTE);
+    expect(customer.saved()).toBe(2);
+  });
+
+  it('ignores an old subscription even if another now covers that camera', async () => {
+    const { customer, activation, confirm } = await beforeConfirmation();
+    confirm();
+    await customer.tell(activation('previous-subscription'));
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(1);
+  });
+
+  it('does not reopen old gaps after the one-hour confirmation window', async () => {
+    const { customer, activation, confirm } = await beforeConfirmation();
+    await customer.pass(HOUR);
+    confirm();
+    await customer.tell(activation());
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(1);
+  });
+
+  it('does not use a different camera on the same plan as proof of payment', async () => {
+    const { customer, activation } = await beforeConfirmation();
+    customer.fake.setSubscriptions(mia.accountId, [
+      { devices: [DOOR.id, yard.id] },
+      { devices: [gate.id] },
+    ]);
+    await customer.tell(activation());
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(1);
+  });
+
+  it('stops again if the payment ends before the worker runs', async () => {
+    const { customer, activation, confirm } = await beforeConfirmation();
+    confirm();
+    await customer.tell(activation());
+    expect(await customer.context.stores.clips.listScheduled(mia.accountId)).toHaveLength(1);
+    customer.pay();
+    await customer.tell(emulator.subscription(mia.accountId, 'subscription_deactivated', [yard.id]));
+    await customer.tell(activation());
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(1);
+  });
+});
+
 describe('when Ring renews the plan', () => {
   it('goes on although Ring never told us', async () => {
     const customer = await settled();
@@ -410,6 +503,191 @@ describe('when the Ring sign-in fails', () => {
     customer.fake.failNext(TOKEN, ...Array<number>(9000).fill(401));
     await customer.pass(4 * DAY);
     expect(customer.subjects()).toContain('Everkeep: Ring is signed out, saving has stopped');
+  });
+});
+
+describe('when a paying customer adds cameras', () => {
+  const yard = { id: 'd2', name: 'Yard' };
+  const porch = { id: 'd3', name: 'Porch' };
+  const key = (html: string) => html.match(/data-coverage-key="([^"]+)"/)?.[1];
+
+  it('checks a newly shared camera against what was just paid, even before the plan webhook', async () => {
+    const customer = await settled();
+    customer.pay(30, ['d1', 'd2']);
+    customer.fake.setDevices(mia.accountId, [DOOR, yard]);
+    await customer.tell(emulator.device(mia.accountId, 'device_added', 'd2'));
+    expect(key(await customer.read('/clips'))).toBeUndefined();
+    await customer.motion({ device: 'd2' });
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(2);
+  });
+
+  it('keeps a dismissal through repeat notices and renames, but not a same-name replacement', async () => {
+    const customer = await settled();
+    const add = async (camera: typeof yard) => {
+      customer.fake.setDevices(mia.accountId, [DOOR, camera]);
+      await customer.tell(emulator.device(mia.accountId, 'device_added', camera.id));
+      return key(await customer.read('/clips'));
+    };
+    const first = await add(yard);
+    expect(first).toBeTruthy();
+    expect(await add(yard)).toBe(first);
+    expect(await add({ ...yard, name: 'Garden' })).toBe(first);
+    const replaced = await add({ ...porch, name: yard.name });
+    expect(replaced).toBeTruthy();
+    expect(replaced).not.toBe(first);
+  });
+
+  it('shows one per-camera price, points to Ring, and saves only the cameras selected there', async () => {
+    const customer = await settled();
+    customer.fake.setDevices(mia.accountId, [DOOR, yard, porch, { id: 'd4', name: 'Gate', encrypted: true }]);
+    for (const id of ['d2', 'd3', 'd2']) {
+      await customer.tell(emulator.device(mia.accountId, 'device_added', id));
+    }
+    const html = await customer.read('/clips');
+    expect(html.match(/data-coverage-nudge/g)).toHaveLength(1);
+    expect(html).toContain('2 cameras not in plan&nbsp;· $2.99/camera/mo');
+    const target = html.match(/href="\/ring\/linked#([^"]+)">Add</)?.[1];
+    expect(target).toBeTruthy();
+    expect(await customer.read('/ring/linked')).toContain(`id="${target}">Add cameras in Ring My Apps`);
+    await customer.motion({ device: 'd2' });
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(1);
+
+    customer.pay(30, ['d1', 'd2']);
+    await customer.tell(emulator.subscription(mia.accountId, 'subscription_activated', ['d2']));
+    expect(await customer.read('/clips')).toContain('Porch not in plan');
+    await customer.motion({ device: 'd2' });
+    await customer.motion({ device: 'd3' });
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(2);
+    customer.pay(30, ['d1', 'd2', 'd3']);
+    await customer.tell(emulator.subscription(mia.accountId, 'subscription_activated', ['d3']));
+    expect(key(await customer.read('/clips'))).toBeUndefined();
+    await customer.motion({ device: 'd3' });
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(3);
+    await customer.pass(7 * HOUR);
+    expect(customer.saved()).toBe(3);
+  });
+});
+
+describe('the email about an added camera', () => {
+  const YARD = { id: 'd2', name: 'Yard' };
+  const PORCH = { id: 'd3', name: 'Porch' };
+  const about = (customer: Customer) => customer.emails.filter(({ subject }) => subject.includes('not being saved'));
+  /** A paying customer whose first-clip email is more than a day old. */
+  async function quiet() {
+    const customer = await settled();
+    await customer.pass(26 * HOUR);
+    return customer;
+  }
+  async function add(customer: Customer, ...cameras: { id: string; name: string; encrypted?: boolean }[]) {
+    customer.fake.setDevices(mia.accountId, [DOOR, ...cameras]);
+    for (const { id } of cameras) await customer.tell(emulator.device(mia.accountId, 'device_added', id));
+  }
+
+  it('comes once, within the hour, and opens the page that says how to add it', async () => {
+    const customer = await quiet();
+    await add(customer, YARD);
+    await customer.pass(20 * MINUTE);
+    expect(about(customer)).toHaveLength(0);
+    await customer.pass(40 * MINUTE);
+    const [email, ...more] = about(customer);
+    expect(more).toHaveLength(0);
+    expect(email!.to).toBe(mia.email);
+    expect(email!.subject).toBe('Yard is not being saved');
+    expect(email!.text).toContain('It is not in your plan.');
+    // It says what happened. The price is on the page, and there is no checkout but Ring's.
+    expect(email!.text + email!.html).not.toMatch(/\$|2\.99|trial|checkout/i);
+    const anchor = email!.text.match(/How to add it: \S+\/ring\/linked#(\S+)/)?.[1];
+    expect(anchor).toBeTruthy();
+    expect(await customer.read('/ring/linked')).toContain(`id="${anchor}">Add cameras in Ring My Apps`);
+    expect(email!.headers?.['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+
+    // Not again: after a rename, a repeated webhook, a restart or a month.
+    await add(customer, { ...YARD, name: 'Garden' });
+    customer.stop();
+    await customer.start();
+    await customer.pass(12 * DAY);
+    expect(about(customer)).toHaveLength(1);
+  });
+
+  it('names cameras added together in one email', async () => {
+    const customer = await quiet();
+    await add(customer, YARD);
+    await customer.pass(10 * MINUTE);
+    await add(customer, YARD, PORCH);
+    await customer.pass(2 * HOUR);
+    expect(about(customer).map(({ subject }) => subject)).toEqual(['2 cameras are not being saved']);
+    expect(about(customer)[0]!.text).toContain('Porch and Yard are not in your plan.');
+  });
+
+  it('is not sent to someone who has just paid, although Ring never told us', async () => {
+    const customer = await quiet();
+    await add(customer, YARD);
+    customer.pay(30, ['d1', 'd2']);
+    await customer.pass(3 * HOUR);
+    expect(about(customer)).toHaveLength(0);
+    await customer.motion({ device: 'd2' });
+    await customer.pass(3 * MINUTE);
+    expect(customer.saved()).toBe(2);
+  });
+
+  it('waits while Ring does not answer about the plan', async () => {
+    const customer = await quiet();
+    await add(customer, YARD);
+    customer.fake.silencePlan(mia.accountId);
+    await customer.pass(3 * HOUR);
+    expect(about(customer)).toHaveLength(0);
+    customer.fake.silencePlan(mia.accountId, false);
+    await customer.pass(HOUR);
+    expect(about(customer)).toHaveLength(1);
+  });
+
+  it('says nothing about cameras they had when they paid, or took out of the plan', async () => {
+    const customer = await settled();
+    customer.pay(30, ['d1', 'd2']);
+    await add(customer, YARD, PORCH);
+    // The account is seen with its plan for the first time only now.
+    await customer.context.connections.removeCustomer(
+      (await customer.context.stores.connections.get(mia.accountId))!.userId,
+    );
+    await customer.link();
+    await customer.connectDrive();
+    await customer.pass(2 * DAY);
+    customer.pay(30, ['d1']);
+    await customer.tell(emulator.subscription(mia.accountId, 'subscription_deactivated', ['d2']));
+    await customer.pass(3 * DAY);
+    expect(about(customer)).toHaveLength(0);
+  });
+
+  it.each(['encrypted', 'switched off', 'removed again', 'Drive signed out'])('is not sent when: %s', async (why) => {
+    const customer = await quiet();
+    if (why === 'switched off') {
+      const { userId } = (await customer.context.stores.connections.get(mia.accountId))!;
+      await customer.context.stores.alerts.setPrefs(userId, { savingStopped: false }, Date.now());
+    }
+    if (why === 'Drive signed out') {
+      const drive = (await customer.context.stores.drive.get(mia.accountId))!;
+      await customer.context.stores.drive.put({ ...drive, status: 'needs_reconnect' });
+    }
+    await add(customer, { ...YARD, encrypted: why === 'encrypted' });
+    if (why === 'removed again') {
+      customer.fake.setDevices(mia.accountId, [DOOR]);
+      await customer.tell(emulator.device(mia.accountId, 'device_removed', 'd2'));
+    }
+    await customer.pass(3 * DAY);
+    expect(about(customer)).toHaveLength(0);
+  });
+
+  it('never comes within a day of another routine email', async () => {
+    const customer = await settled();
+    await add(customer, YARD);
+    await customer.pass(20 * HOUR);
+    expect(customer.subjects()).toEqual(['Your first clip is saved']);
+    await customer.pass(6 * HOUR);
+    expect(customer.subjects()).toEqual(['Your first clip is saved', 'Yard is not being saved']);
   });
 });
 

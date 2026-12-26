@@ -6,14 +6,18 @@
  *   and at most one offline email a day, or a week if the customer prefers that.
  * - Single "Camera back online" recovery email (only if an offline alert went out).
  * - One "first clip saved" email per customer, ever. It is routine, so it shares the daily limit.
+ * - One "not being saved" email per camera added after the plan began and still outside it.
+ *   Also routine. The cameras the customer had when they paid are their choice, so never those.
  * - Monthly Backup Health Digest per completed calendar month in the customer's time zone,
  *   omitting "past 180 days" in month 1 and stating the exact date the first clip turns 180 days old.
  */
 import { awaitingRenewal } from '../billing/ring.js';
+import type { Camera } from '../backup/coverage.js';
 import type { DriveDestination } from '../drive/destination.js';
 import type { EmailTransport } from '../email/ses.js';
 import {
   renderBackOnlineEmail,
+  renderCameraNotSavedEmail,
   renderFirstClipSavedEmail,
   renderMonthlyDigestEmail,
   renderOfflineGapEmail,
@@ -35,6 +39,7 @@ import type {
   User,
 } from '../store/types.js';
 import { dateAndTime, timeRanges } from '../time.js';
+import { addCamerasAnchor } from '../ui/plan.js';
 import { formatDuration, offlineNotes } from './offlineNotes.js';
 import type { UnsubscribeCategory, UnsubscribeTokens } from './unsubscribe.js';
 
@@ -49,10 +54,24 @@ const OFFLINE_GROUP_WINDOW_MS = 15 * MINUTE_MS;
 const FIRST_CLIP_NEWS_MS = 3 * DAY_MS;
 /** A customer who has only just paid may well be busy with connecting Google Drive. */
 const NO_DESTINATION_AFTER_MS = 60 * MINUTE_MS;
+/** Time to add a new camera to the plan before we mention it. Cameras added together share it. */
+const ADDED_CAMERA_AFTER_MS = 30 * MINUTE_MS;
+/** Leaves room for the daily limit. After this it is old news. */
+const ADDED_CAMERA_NEWS_MS = 7 * DAY_MS;
+/** Emails that can wait a day for each other. Only "saving stopped" cannot. */
+const ROUTINE: AlertKind[] = [
+  'offline_alert',
+  'back_online',
+  'monthly_digest',
+  'first_clip_saved',
+  'camera_not_saved',
+];
 
 export interface AlertEngineDeps {
   stores: Stores;
   drive?: DriveDestination;
+  /** Asks Ring now for the cameras and the plan. Undefined when it did not answer about both. */
+  askCameras?: (accountId: string) => Promise<Camera[] | undefined>;
   email?: EmailTransport;
   unsubscribe: UnsubscribeTokens;
   publicBaseUrl: string;
@@ -249,7 +268,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     if (!clip) return 0;
     const savedAt = clip.saved?.files?.[0]?.savedAt ?? clip.eventTime;
     if (at - savedAt > FIRST_CLIP_NEWS_MS) return 0;
-    if (await sentLately(accountIds, ['offline_alert', 'back_online', 'monthly_digest'], at)) return 0;
+    if (await sentLately(accountIds, ROUTINE, at)) return 0;
 
     const camera = (await deps.stores.cameras.list([accountId])).find(
       (c) => c.deviceId === clip.deviceId,
@@ -280,6 +299,98 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     return 1;
   }
 
+  /**
+   * Remembers when each camera of an account with a plan was first there, and returns those
+   * added since. The first look only remembers: those cameras were there when they paid.
+   */
+  async function addedCameras(accountId: string, at: number) {
+    const cameras = (await deps.stores.cameras.list([accountId])).filter((c) => !c.removedAt);
+    const seen = new Map(
+      (await deps.stores.alerts.listDeliveries(accountId, 'camera_seen')).map((d) => [d.dedupeKey, d]),
+    );
+    const atStart = seen.size === 0;
+    const added: { camera: CameraRecord; since: number }[] = [];
+    for (const camera of cameras) {
+      const before = seen.get(camera.deviceId);
+      if (!before) {
+        await deps.stores.alerts.recordDelivery({
+          accountId,
+          kind: 'camera_seen',
+          dedupeKey: camera.deviceId,
+          sentAt: at,
+          data: { atStart },
+        });
+      }
+      if (before ? !before.data?.atStart : !atStart) {
+        added.push({ camera, since: before?.sentAt ?? at });
+      }
+    }
+    return added;
+  }
+
+  /** Tells a customer once that a camera they added is outside the plan, so nothing is saved. */
+  async function processAddedCameras(
+    accountId: string,
+    user: User,
+    added: { camera: CameraRecord; since: number }[],
+    coverage: PlanCoverage[],
+    at: number,
+  ): Promise<number> {
+    if (!deps.email || !deps.askCameras) return 0;
+    const outside: typeof added = [];
+    for (const item of added) {
+      const { camera, since } = item;
+      // An encrypted camera cannot be saved, in the plan or not.
+      if (!camera.isCamera || camera.encrypted !== false) continue;
+      if (at - since > ADDED_CAMERA_NEWS_MS || isCameraInPlan(camera, coverage, at)) continue;
+      if (await deps.stores.alerts.hasDelivered(accountId, 'camera_not_saved', camera.deviceId)) continue;
+      outside.push(item);
+    }
+    if (outside.length === 0) return 0;
+    // Without a place for clips, adding this camera would save nothing yet.
+    if (
+      (await deps.stores.drive.get(accountId))?.status !== 'active' &&
+      (await deps.stores.companions.listByAccount(accountId)).length === 0
+    ) {
+      return 0;
+    }
+    if (at - Math.max(...outside.map(({ since }) => since)) < ADDED_CAMERA_AFTER_MS) return 0;
+    const accountIds = (await deps.stores.connections.listByUser(user.id)).map((c) => c.accountId);
+    if (await sentLately(accountIds, ROUTINE, at)) return 0;
+
+    // They may have paid a moment ago, so only what Ring says now counts.
+    const ids = new Set(outside.map(({ camera }) => camera.deviceId));
+    const cameras = ((await deps.askCameras(accountId)) ?? []).filter(
+      (c) => ids.has(c.id) && c.isCamera && c.encrypted === false && !c.inPlan,
+    );
+    if (cameras.length === 0) return 0;
+
+    const rendered = renderCameraNotSavedEmail({
+      cameras: cameras.map(({ name }) => name),
+      addUrl: `${deps.publicBaseUrl}/ring/linked#${addCamerasAnchor(accountId)}`,
+      emailsUrl: `${deps.publicBaseUrl}/settings/emails`,
+      stopUrl: stopUrlFor(user.id, 'saving_stopped'),
+      companyName: deps.companyName,
+      postalAddress: deps.postalAddress,
+    });
+    await deps.email.send({
+      to: user.email,
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      headers: rendered.headers,
+    });
+    for (const { id } of cameras) {
+      await deps.stores.alerts.recordDelivery({
+        accountId,
+        kind: 'camera_not_saved',
+        dedupeKey: id,
+        sentAt: at,
+      });
+    }
+    return 1;
+  }
+
   /** No Google Drive and no computer, and a clip has waited for one for a while. */
   async function hasNowhereToSave(accountId: string, at: number): Promise<boolean> {
     if ((await deps.stores.companions.listByAccount(accountId)).length > 0) return false;
@@ -305,6 +416,9 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     const openUrl = `${deps.publicBaseUrl}/clips`;
     const emailsUrl = `${deps.publicBaseUrl}/settings/emails`;
     let sent = 0;
+    let savingStopped = false;
+    // Also while emails are off, so that turning them on brings no old news.
+    const added = hasActivePlan ? await addedCameras(accountId, at) : [];
 
     // 1. Immediate "Saving stopped" alert (Google Drive disconnected, missing or full).
     if (hasActivePlan && prefs.savingStopped) {
@@ -339,6 +453,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
         }
       }
 
+      savingStopped = stopped !== undefined;
       if (
         stopped?.dedupeKey &&
         !(await deps.stores.alerts.hasDelivered(accountId, 'saving_stopped', stopped.dedupeKey))
@@ -396,7 +511,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
         const weekly = prefs.offlineEvery === 'week';
         if (
           !(await sentLately([accountId], ['offline_alert'], at, weekly ? 7 * DAY_MS : DAY_MS)) &&
-          !(await sentLately([accountId], ['first_clip_saved'], at))
+          !(await sentLately([accountId], ['first_clip_saved', 'camera_not_saved'], at))
         ) {
           openEligible.sort((a, b) => a.startedAt - b.startedAt);
           stillOffline.sort((a, b) => a.startedAt - b.startedAt);
@@ -516,10 +631,16 @@ export function createAlertEngine(deps: AlertEngineDeps) {
       sent += await processFirstClip(accountId, user, at);
     }
 
-    // 4. Monthly Backup Health Digest (once per completed calendar month in customer's time zone).
+    // 4. A camera added outside the plan. While nothing is saved at all, that comes first.
+    const renewalDue = awaitingRenewal(billing, at).length > 0;
+    if (hasActivePlan && prefs.savingStopped && !savingStopped && !renewalDue) {
+      sent += await processAddedCameras(accountId, user, added, activeCoverage, at);
+    }
+
+    // 5. Monthly Backup Health Digest (once per completed calendar month in customer's time zone).
     //    It can wait a day for the daily limit, and for a plan that Ring is probably renewing.
-    const renewing = !hasActivePlan && awaitingRenewal(billing, at).length > 0;
-    if (prefs.monthlyDigest && !renewing && !(await sentLately([accountId], ['first_clip_saved'], at))) {
+    const renewing = !hasActivePlan && renewalDue;
+    if (prefs.monthlyDigest && !renewing && !(await sentLately([accountId], ['first_clip_saved', 'camera_not_saved'], at))) {
       const ym = localYearMonth(at, timeZone);
       const prev = previousMonth(ym.year, ym.month);
       const ranges = timeRanges({ from: prev.fromDate, to: prev.toDate }, timeZone);
