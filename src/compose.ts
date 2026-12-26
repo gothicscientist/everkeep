@@ -160,7 +160,9 @@ export function compose(deps: ComposeDeps) {
         if (deviceIds.length > 0 && !deviceIds.includes(clip.deviceId)) continue;
         const locationId = clip.locationId ?? cameras.get(clip.deviceId)?.locationId;
         if (await billing.isEntitled(accountId, { deviceId: clip.deviceId, locationId })) continue;
-        if (await stores.clips.cancel(clip.id, 'not_subscribed')) cancelled += 1;
+        // Stop immediately, but remember a clip that already qualified while Drive was off.
+        const reason = clip.reason === 'no_destination' ? clip.reason : 'not_subscribed';
+        if (await stores.clips.cancel(clip.id, reason)) cancelled += 1;
       }
       if (cancelled > 0) {
         logger.info('revoked subscription jobs cancelled', { accountId, cancelled });

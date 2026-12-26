@@ -367,10 +367,11 @@ export function createBackup(options: BackupOptions) {
       await billing.reconcile(accountId);
       if (!(await inPlan(device))) {
         // Ring announced or renewed a plan that it does not list yet.
+        const waitingForDrive = record.reason === 'no_destination' ? record.reason : undefined;
         if (billing.answered(accountId) === false) {
-          return wait(record, now() - record.createdAt < HOUR ? MINUTE : 15 * MINUTE);
+          return wait(record, now() - record.createdAt < HOUR ? MINUTE : 15 * MINUTE, waitingForDrive);
         }
-        return giveUp(record, 'not_subscribed');
+        return giveUp(record, waitingForDrive ?? 'not_subscribed');
       }
     }
     if (!drive && !paired) return retryForADay(record, MINUTE, 'no_destination');

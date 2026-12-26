@@ -1147,12 +1147,13 @@ export function openSqliteStores(
           accountId,
         );
       },
-      async firstGap(accountId, deviceId, { from, lookedBefore, fullBefore }) {
+      async firstGap(accountId, deviceId, { from, lookedBefore, fullBefore, discoverFrom = from }) {
         const row = db
           .prepare(
             `SELECT event_time FROM clips
              WHERE account_id = ?1 AND status = 'not_saved' AND event_time >= ?3
                AND device_id = ?2 AND next_attempt_at IS NULL
+               AND (event_time >= ?8 OR json_extract(data, '$.reason') = 'no_destination')
                AND coalesce(json_extract(data, '$.lookedAgainAt'), 0) < CASE
                  WHEN json_extract(data, '$.unlisted') THEN ?4
                  WHEN json_extract(data, '$.reason') = 'no_destination' THEN ?6
@@ -1172,6 +1173,7 @@ export function openSqliteStores(
             fullBefore,
             lookedBefore.no_destination,
             lookedBefore.storage_full,
+            discoverFrom,
           );
         return row && Number(row.event_time);
       },

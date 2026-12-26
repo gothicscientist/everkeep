@@ -347,6 +347,8 @@ export interface ClipStore {
     deviceId: string,
     which: {
       from: number;
+      /** Before this time only paid clips waiting for a destination can be retried. */
+      discoverFrom?: number;
       lookedBefore: { any: number; no_destination: number; storage_full: number };
       fullBefore: number;
     },
@@ -380,8 +382,10 @@ export interface CameraRecord {
 export interface HistoryPosition {
   accountId: string;
   deviceId: string;
-  /** Never look before this: the camera was not being saved then. */
+  /** Never discover new clips before this time. */
   since?: number;
+  /** A lapse can leave older paid clips waiting for Drive. Removal or encryption resets both. */
+  retrySince?: number;
   /** Everything before this was checked. */
   checkedTo?: number;
   /** A check that is not finished: the next page to read, and what it will have covered. */
