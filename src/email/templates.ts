@@ -41,6 +41,7 @@ function wrapHtml(options: {
       : options.bannerTone === 'warn'
         ? '#3B1E12'
         : '#12211B';
+  const glow = options.bannerTone === 'warn' ? '#7A3A1C' : '#215A47';
   const accentBar =
     options.bannerTone === 'live'
       ? '#34A877'
@@ -49,7 +50,7 @@ function wrapHtml(options: {
         : '#748E82';
   // 44 px tall, so a finger hits the right one.
   const footerLink = (url: string, label: string) =>
-    `<a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 4px;margin-right:8px;font-size:13px;line-height:20px;color:#1B6B4F;text-decoration:underline;">${escapeHtml(label)}</a>`;
+    `<a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 12px 12px 0;font-size:13px;line-height:20px;color:#1B6B4F;text-decoration:underline;">${escapeHtml(label)}</a>`;
   const footerLinks = [
     options.footer.emailsUrl ? footerLink(options.footer.emailsUrl, 'Change emails') : '',
     options.footer.stopUrl
@@ -76,7 +77,7 @@ function wrapHtml(options: {
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F4F1E8;padding:16px 8px;">
 <tr><td align="center">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;table-layout:fixed;background:#FFFFFF;border-radius:16px;overflow:hidden;">
-<tr><td style="background:${bannerBg};background-image:radial-gradient(ellipse at top right,#215A47,transparent 75%);padding:24px 20px;border-bottom:4px solid ${accentBar};overflow-wrap:anywhere;word-break:break-word;">
+<tr><td style="background:${bannerBg};background-image:radial-gradient(ellipse at top right,${glow},transparent 75%);padding:24px 20px;border-bottom:4px solid ${accentBar};overflow-wrap:anywhere;word-break:break-word;">
 <p style="margin:0 0 20px;font-size:16px;color:#BFEED3;font-weight:700;">Everkeep</p>
 <h1 style="margin:0;font-size:24px;line-height:1.2;letter-spacing:-0.5px;text-wrap:balance;color:#F7F5EE;font-weight:700;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(options.headline)}</h1>
 ${options.subline ? `<p style="margin:8px 0 0 0;font-size:15px;line-height:1.45;color:#D6E5DC;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(options.subline)}</p>` : ''}
@@ -90,7 +91,7 @@ ${
 }
 ${options.afterCtaHtml ?? ''}
 </td></tr>
-<tr><td style="padding:8px 16px 16px;background:#FAF9F4;font-size:12px;line-height:1.5;color:#506059;overflow-wrap:anywhere;word-break:break-word;">
+<tr><td style="padding:8px 20px 16px;background:#FAF9F4;font-size:12px;line-height:1.5;color:#506059;overflow-wrap:anywhere;word-break:break-word;">
 ${options.footer.note ? `<p style="margin:0 0 6px 0;">${escapeHtml(options.footer.note)}</p>` : ''}
 ${footerLinks ? `<p style="margin:0;">${footerLinks}</p>` : ''}
 ${legal ? `<p style="margin:0;">${legal}</p>` : ''}
