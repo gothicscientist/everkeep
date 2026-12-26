@@ -159,15 +159,21 @@
       }
     });
   };
+  const caseBox = document.querySelector('.m-case');
+  /** The green ring is about the ZIP. It must not stay around a PDF that fails. */
+  const clearRing = () => {
+    if (caseBox?.dataset.state === 'done') caseBox.dataset.state = 'idle';
+  };
   for (const button of document.querySelectorAll('[data-pdf]')) {
     downloads(button, {
       type: 'application/pdf',
       name: 'everkeep-case-summary.pdf',
       what: 'PDF',
+      start: clearRing,
+      fail: clearRing, // the ZIP may have finished meanwhile
       finish: (_, size) => ({ full: true, words: `Summary PDF downloaded (${size}).` }),
     });
   }
-  const caseBox = document.querySelector('.m-case');
   const exportBtn = caseBox?.querySelector('[data-export-trigger]');
   if (exportBtn) {
     downloads(exportBtn, {

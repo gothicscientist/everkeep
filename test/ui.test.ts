@@ -78,6 +78,20 @@ describe('Pine v4 Aurora static assets and strict CSP', () => {
       .expect(200);
     expect(font.headers['content-type']).toContain('font/ttf');
 
+    // The public front page: its own style sheet and the app inside its phones.
+    await request(context.app).get('/assets/front.css').expect(200).expect('Content-Type', /text\/css/);
+    for (const path of ['/', '/how-it-works']) {
+      const { text } = await request(context.app).get(path).expect(200);
+      const pictures = [...text.matchAll(/<img [^>]*src="([^"]+)"[^>]* alt="[^"]+"/g)].map(([, src]) => src!);
+      expect(pictures, path).toHaveLength(path === '/' ? 1 : 3);
+      for (const src of pictures) {
+        await request(context.app).get(src).expect(200).expect('Content-Type', 'image/webp');
+      }
+      expect(text, path).not.toMatch(/\sstyle="|<script/);
+      // One next step on each page: a button on the first, words on the second.
+      expect(text.match(/class="btn/g) ?? [], path).toHaveLength(path === '/' ? 1 : 0);
+    }
+
     await request(context.app).get('/assets/../package.json').expect(404);
     await request(context.app).get('/assets/unknown.css').expect(404);
   });
@@ -191,7 +205,7 @@ describe('Pine v4 Aurora live state, billing wording and Drive-only compliance',
     }
     // Public landing page and /how-it-works work without sign-in.
     const home = await request(context.app).get('/').expect(200);
-    expect(home.text).toContain('Own your Ring footage');
+    expect(home.text).toContain('<title>Own your Ring footage · Everkeep</title>');
     await request(context.app).get('/how-it-works').expect(200);
   });
 });
