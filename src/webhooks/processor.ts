@@ -36,7 +36,7 @@ export function createRingEventProcessor(deps: ProcessorDeps) {
     switch (type) {
       case 'subscription_activated':
       case 'subscription_deactivated':
-        await deps.billing.onSubscriptionEvent(accountId, type, event.deviceIds);
+        await deps.billing.onSubscriptionEvent(accountId, type, event.deviceIds, timestamp);
         return;
       case 'motion_detected':
       case 'button_press':

@@ -247,6 +247,12 @@ The URL handoff keeps local backups off our servers. It is **our design and need
 
 **Missed clips (after each reconcile, `src/backup/historyCheck.ts`):** reads Ring's event history per camera, one request at a time, and queues motion and doorbell events without a saved or queued clip (lost webhook, server downtime, Google Drive disconnected). It never looks before the current link, further back than 179 days (Ring hands out media of the last 180), or at times when a check found the camera outside the plan, encrypted or removed. `history_positions` keeps how far each camera was checked, so a pass normally costs one request per camera. A 429 ends the pass and the next one goes on from there. Relinking Ring starts from the new link.
 
+**The first hour** (rehearsed in `test/firstHour.test.ts`, with a failure at every step)
+- Customers who linked in the past 24 hours and have no saved clip get the reconcile and the missed-clip check every 30 minutes, so one lost webhook costs minutes and not hours.
+- Ring's list can leave out a plan that `subscription_activated` just announced. For an hour the event is tried again, pages say "Unconfirmed" and "Do not pay again" instead of "Start your plan", and clips wait. Nothing is saved until Ring lists the plan.
+- When a check failed, the next page view asks Ring again after a minute.
+- A 403 on the subscriptions or the device list is retried for a day. A 403 on one camera's events or video ends that clip.
+
 **Cameras, offline gaps and the archive** (built)
 - `cameras` holds each camera's name, modules and encryption setting. A camera that Ring no longer lists is marked as removed, so its clips keep a name. Sensors are left out: a camera is a device with video codecs or camera modules.
 - `camera_status` is a history of what we learned: Ring's `device_online` and `device_offline` events at the time they happened, and the daily check when it says something new. The view `offline_gaps` works the gaps out from it, so late, repeated and swapped events need no repair. A time that comes from a check is shown as "or earlier". A gap without an end reads "since" only while Ring answers; otherwise it reads "end not known", also on incident pages and in the Case Summary PDF. The first page after a restart asks Ring and waits at most 3.5 seconds; without an answer by then it opens the same way, while the check goes on in the background.

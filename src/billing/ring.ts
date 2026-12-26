@@ -8,6 +8,13 @@ import type { BillingRecord, BillingStore } from '../store/types.js';
 
 /** Long enough to outlive the regular check, which renews it. */
 const TEST_PLAN_MS = 30 * 24 * 60 * 60_000;
+/** How long after Ring announced a plan its list may still leave it out. */
+const CONFIRM_WITHIN_MS = 60 * 60_000;
+
+/** Ring announced a plan that it does not list yet. The event is worth another try. */
+class PlanNotListedError extends Error {
+  override name = 'PlanNotListedError';
+}
 
 export interface DeviceRef {
   deviceId: string;
@@ -19,12 +26,17 @@ export interface Billing {
   isEntitled(accountId: string, device: DeviceRef): Promise<boolean>;
   /** Re-reads Ring, in case a webhook was missed. */
   reconcile(accountId: string): Promise<void>;
-  /** Whether Ring answered the latest question about this plan. Undefined after a restart. */
+  /**
+   * Whether Ring answered the latest question about this plan. Undefined after a restart.
+   * False too while Ring's list leaves out a plan that it just announced.
+   */
   answered(accountId: string): boolean | undefined;
   onSubscriptionEvent(
     accountId: string,
     type: 'subscription_activated' | 'subscription_deactivated',
     deviceIds: string[],
+    /** When Ring sent the event. */
+    at?: number,
   ): Promise<void>;
 }
 
@@ -58,9 +70,48 @@ export function createRingBilling(options: RingBillingOptions): Billing {
 
   /** How the latest question about each plan ended, so a silent Ring is not taken for "no plan". */
   const answers = new Map<string, { ok: boolean; asked: number }>();
+  /** When Ring said that a plan ended, by device or '' for all: older start events do not count. */
+  const endedAt = new Map<string, Map<string, number>>();
+  /** Announced plans that Ring does not list yet, so a customer who paid is not told to pay. */
+  const announced = new Map<string, { deviceIds: string[]; until: number }>();
   connections.onRemoval(async (accountId) => {
     answers.delete(accountId);
+    announced.delete(accountId);
+    endedAt.delete(accountId);
   });
+
+  /** Whether the record has the plan that was announced. */
+  function lists(record: BillingRecord, deviceIds: string[]): boolean {
+    const active = record.coverage.filter((entry) => entry.expiresAt > now());
+    // Which cameras a location has is not known here.
+    if (deviceIds.length === 0 || active.some((entry) => entry.locationIds.length > 0)) {
+      return active.length > 0;
+    }
+    return deviceIds.every((id) => active.some((entry) => entry.deviceIds.includes(id)));
+  }
+
+  /** Takes the devices of a plan that ended out of what was announced. */
+  function forget(accountId: string, deviceIds: string[], at: number | undefined): void {
+    if (at !== undefined) {
+      const ended = endedAt.get(accountId) ?? new Map<string, number>();
+      endedAt.set(accountId, ended);
+      for (const id of deviceIds.length > 0 ? deviceIds : ['']) ended.set(id, at);
+    }
+    const plan = announced.get(accountId);
+    const left = plan?.deviceIds.filter((id) => !deviceIds.includes(id)) ?? [];
+    if (plan && deviceIds.length > 0 && left.length > 0) {
+      announced.set(accountId, { ...plan, deviceIds: left });
+    } else {
+      announced.delete(accountId);
+    }
+  }
+
+  function isUnconfirmed(accountId: string): boolean {
+    const plan = announced.get(accountId);
+    if (plan && plan.until <= now()) announced.delete(accountId);
+    return announced.has(accountId);
+  }
+
   function note(accountId: string, asked: number, ok: boolean): void {
     if ((answers.get(accountId)?.asked ?? 0) <= asked) answers.set(accountId, { ok, asked });
   }
@@ -77,6 +128,8 @@ export function createRingBilling(options: RingBillingOptions): Billing {
       account.latest = asked;
       await store.put(record);
       note(accountId, asked, true);
+      const plan = announced.get(accountId);
+      if (plan && lists(record, plan.deviceIds)) announced.delete(accountId);
       return record;
     } catch (error) {
       note(accountId, asked, false);
@@ -140,9 +193,9 @@ export function createRingBilling(options: RingBillingOptions): Billing {
       await reconcile(accountId);
     },
 
-    answered: (accountId) => answers.get(accountId)?.ok,
+    answered: (accountId) => (isUnconfirmed(accountId) ? false : answers.get(accountId)?.ok),
 
-    async onSubscriptionEvent(accountId, type, deviceIds) {
+    async onSubscriptionEvent(accountId, type, deviceIds, at) {
       // Revoke first so a failed read cannot leave access open; the read then
       // restores anything another subscription still covers.
       const account = asking.get(accountId);
@@ -170,10 +223,28 @@ export function createRingBilling(options: RingBillingOptions): Billing {
         }
         await store.put(record);
       }
-      await reconcile(accountId);
       if (type === 'subscription_deactivated') {
+        forget(accountId, deviceIds, at);
+        await reconcile(accountId);
         await onRevoked?.(accountId, deviceIds);
+        return;
       }
+      const updated = await reconcile(accountId);
+      const sentAt = at ?? 0;
+      const until = sentAt + CONFIRM_WITHIN_MS;
+      if (isTest || until <= now()) return;
+      const ended = endedAt.get(accountId);
+      const holds = (id: string) =>
+        sentAt > Math.max(ended?.get(id) ?? 0, ended?.get('') ?? 0);
+      const expected = deviceIds.filter(holds);
+      if (deviceIds.length > 0 ? expected.length === 0 : !holds('')) return;
+      if (lists(updated, expected)) return;
+      const before = announced.get(accountId);
+      announced.set(accountId, {
+        deviceIds: [...new Set([...(before?.deviceIds ?? []), ...expected])],
+        until: Math.max(before?.until ?? 0, until),
+      });
+      throw new PlanNotListedError();
     },
   };
 }

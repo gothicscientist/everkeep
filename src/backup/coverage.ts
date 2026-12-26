@@ -13,6 +13,8 @@ import type { RingEvent } from '../webhooks/ringEvent.js';
 const WEEK_MS = 7 * 24 * 60 * 60_000;
 /** Ring normally answers well within this. Without an answer, the page opens and says so. */
 const FIRST_CHECK_WAIT_MS = 3_500;
+/** A page asks again this long after a check that failed. The regular check is hours away. */
+const ASK_AGAIN_MS = 60_000;
 
 export interface Camera {
   id: string;
@@ -54,7 +56,7 @@ export function createCoverage(options: CoverageOptions) {
   }
 
   /** Whether Ring answered the latest camera check of an account. Empty after a restart. */
-  const answered = new Map<string, { ok: boolean; check: number }>();
+  const answered = new Map<string, { ok: boolean; check: number; at: number }>();
   let checks = 0;
   connections.onRemoval(async (accountId) => {
     answered.delete(accountId);
@@ -69,7 +71,9 @@ export function createCoverage(options: CoverageOptions) {
 
   /** Notes how a check ended, unless one that started later has already ended. */
   function note(accountId: string, check: number, ok: boolean): void {
-    if ((answered.get(accountId)?.check ?? 0) <= check) answered.set(accountId, { ok, check });
+    if ((answered.get(accountId)?.check ?? 0) <= check) {
+      answered.set(accountId, { ok, check, at: now() });
+    }
   }
 
   function firstCheck(accountId: string): Promise<void> {
@@ -207,14 +211,18 @@ export function createCoverage(options: CoverageOptions) {
     wasChecked: (accountId: string) => answered.has(accountId),
 
     /**
-     * Asks Ring once about accounts not checked since a restart, before a page shows them.
+     * Asks Ring about accounts not checked since a restart, before a page shows them. Once,
+     * or again a while after it did not answer.
      * A silent Ring holds the page for a few seconds only; the check itself goes on.
      */
     async checkFirst(accountIds: string[]): Promise<void> {
-      await Promise.all(accountIds
-          .filter((id) => !answered.has(id) || billing.answered(id) === undefined)
-          .map(firstCheck),
-      );
+      const isDue = (id: string) => {
+        const last = answered.get(id);
+        const plan = billing.answered(id);
+        if (!last || plan === undefined) return true;
+        return !(last.ok && plan) && now() - last.at >= ASK_AGAIN_MS;
+      };
+      await Promise.all(accountIds.filter(isDue).map(firstCheck));
     },
 
     /** `asOf` is set when Ring did not answer and this is what it said before. */

@@ -138,6 +138,7 @@ async function start() {
   void backUpDatabase();
   const timers = [
     every(6 * 60 * 60_000, maintain, 'scheduled work failed'),
+    every(30 * 60_000, services.checkNew, 'check of new customers failed'),
     every(60 * 60_000, backUpDatabase, 'database backup failed'),
     every(15_000, storeDeletions, 'deletion record not stored'),
     every(5 * 60_000, services.alerts.runDue, 'alert pass failed'),

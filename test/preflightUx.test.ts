@@ -369,6 +369,77 @@ describe('Ring settings that stop clips', () => {
     expect(await context.read('/ring/linked')).not.toContain(OFF);
   });
 
+  describe('before the first clip', () => {
+    const WALK = 'Walk past a camera';
+    async function connectDrive(context: Awaited<ReturnType<typeof customer>>, accountId: string) {
+      const post = await request(context.app).post('/api/drive/connect').set('Cookie', context.cookie)
+        .set('Origin', ORIGIN).type('form').send({ accountId, timeZone: 'America/New_York' }).expect(303);
+      context.google.addCode(`google-${accountId}`);
+      await request(context.app).get('/api/drive/callback').set('Cookie', context.cookie).query({
+        state: new URL(post.headers.location!).searchParams.get('state')!,
+        code: `google-${accountId}`,
+      }).expect(303);
+    }
+    async function ready(devices: FakeDevice[]) {
+      const context = await customer(devices);
+      await connectDrive(context, alice.accountId);
+      return context;
+    }
+
+    it('does not send the customer past a camera that has motion off', async () => {
+      const context = await ready([{ ...DOOR, name: 'Door <b>', motion: 'off' }]);
+      const clips = await context.read('/clips');
+      expect(clips).toContain('Motion off: Door &#60;b&#62;. Turn it on in the Ring app.');
+      expect(clips).not.toContain(WALK);
+      expect(clips.split(OFF)).toHaveLength(2); // said once
+      expect(await context.read('/onboarding')).toContain('Turn motion on in the Ring app');
+
+      context.fake.setDevices(alice.accountId, [DOOR]);
+      await context.coverage.sync(alice.accountId);
+      expect(await context.read('/clips')).toContain(WALK);
+      expect(await context.read('/onboarding')).toContain(WALK);
+    });
+
+    it('says so when the only other camera is offline', async () => {
+      const context = await ready([{ ...DOOR, motion: 'off' }, { ...GARAGE, offline: true }]);
+      const clips = await context.read('/clips');
+      expect(clips).toContain('Motion off: Front Door. Turn it on in the Ring app.');
+      expect(clips).toContain('Garage offline');
+      expect(clips).not.toContain(WALK);
+    });
+
+    it('names a camera that works, and the ones that do not', async () => {
+      const context = await ready([{ ...DOOR, motion: 'off' }, GARAGE]);
+      const clips = await context.read('/clips');
+      expect(clips).toContain('Walk past Garage.');
+      expect(clips).toContain(`${OFF}: Front Door</span>`);
+      expect(await context.read('/onboarding')).toContain('Walk past Garage');
+    });
+
+    it('looks at every Ring account that saves', async () => {
+      const context = await ready([{ ...DOOR, motion: 'off' }]);
+      const second = { accountId: 'account-alice-2', email: alice.email };
+      await link(context, second, 'code-2');
+      context.fake.setDevices(second.accountId, [{ id: 'd9', name: 'Barn' }]);
+      context.fake.setSubscriptions(second.accountId, [{ devices: ['d9'], expiresAt: NOW + 30 * DAY }]);
+      await context.maintain();
+      await connectDrive(context, second.accountId);
+      const clips = await context.read('/clips');
+      expect(clips).toContain('Walk past Barn.');
+      expect(clips).toContain(`${OFF}: Front Door</span>`);
+    });
+
+    it('stays quiet once a clip is saved: motion can be off on purpose', async () => {
+      const context = await ready([{ ...DOOR, motion: 'off' }, GARAGE]);
+      await context.stores.clips.add({
+        id: 'c1', accountId: alice.accountId, deviceId: 'd2', kind: 'motion', eventTime: NOW,
+        createdAt: NOW, status: 'saved', attempts: 0,
+        saved: { start: NOW, end: NOW + MINUTE, prerollOffset: 0, fileIds: ['f1'] },
+      });
+      expect(await context.read('/clips')).not.toContain(OFF);
+    });
+  });
+
   it('prioritizes Offline chip in Settings when a camera is both offline and motion-off', async () => {
     const context = await customer([{ ...DOOR, motion: 'off', offline: true }]);
     expect(await context.row('/settings', 'Front Door')).toContain('Offline');
