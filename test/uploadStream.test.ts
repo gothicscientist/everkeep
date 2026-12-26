@@ -376,14 +376,19 @@ describe('time for a request', () => {
     limitRequestTime(server, 80, 10_000);
     expect(server.requestTimeout).toBe(10_000);
     const port = await listen(server);
-    /** Sends the second half of the body late. */
+    /** Sends the second half of the body late, counted from when the server got the first half. */
     const slow = async (path: string) => {
       const socket = connect(port, '127.0.0.1');
       let answer = '';
-      socket.on('data', (data) => (answer += data.toString())).on('error', () => {});
+      let error: NodeJS.ErrnoException | undefined;
+      socket.on('data', (data) => (answer += data.toString())).on('error', (err) => (error = err));
+      server.on('request', (req) => {
+        if (req.url === path) setTimeout(() => socket.write('b'), 200);
+      });
       socket.write(`POST ${path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 2\r\n\r\na`);
-      setTimeout(() => socket.write('b'), 200);
-      await once(socket, 'close');
+      // Not once(): it rejects on an error, and a cut connection may end with a reset.
+      await new Promise((done) => socket.on('close', done));
+      if (error && error.code !== 'ECONNRESET') throw error;
       return answer;
     };
     const [usual, video, answer] = await Promise.all([
