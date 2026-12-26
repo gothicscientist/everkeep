@@ -56,14 +56,9 @@
   top: 52px;
 }
 
-.fr h1.h-center {
-  left: 56px;
-  right: 56px;
-  text-align: center;
-  font-size: 136px;
-  line-height: 128px;
-  top: 50px;
-}
+/* The second line is the payoff */
+.fr .payoff { color: #7dffc4; }
+.fr.ink .payoff { color: #0f6b41; }
 
 .fr h1.h-price {
   font-size: 276px;
@@ -75,255 +70,40 @@
 .fr .price-sub {
   position: absolute;
   left: 62px;
-  top: 322px;
-  font: 700 80px/84px var(--display);
+  top: 316px;
+  font: 700 84px/92px var(--display);
   letter-spacing: -.03em;
+  white-space: nowrap;
 }
 
-.fr .price-keep {
-  position: absolute;
-  left: 62px;
-  top: 530px;
-  font: 700 64px/72px var(--display);
-  color: #c9ffe6;
-  letter-spacing: -.02em;
-}
-
-/* A region of a real page of the app, enlarged */
+/* A region of a real page of the app, enlarged. The picture sets the height. */
 .fr .cutout {
   position: absolute;
+  left: 56px;
+  top: 356px;
+  width: 912px;
   overflow: hidden;
-  border-radius: 40px;
-  background: var(--card);
+  border-radius: 62px;
+  background: #fff;
   box-shadow: 0 0 0 6px #062c1e, 0 30px 54px -12px rgb(3 27 18 / .6);
 }
 
 .fr .cutout img {
   display: block;
-  position: absolute;
-  left: 0;
-  top: 0;
   width: 100%;
 }
 
-.fr .clips-hero {
-  left: 56px;
-  top: 330px;
-  width: 800px;
-  height: 458px;
-  border-radius: 56px;
-}
+.fr .cutout.incident { padding-bottom: 36px; }
 
-.fr .clips-row {
-  left: 128px;
-  top: 756px;
-  width: 840px;
-  height: 236px;
-}
+/* The next button starts right below this one, so the capture ends inside the button's shadow. Fade that edge. */
+.fr .cutout.incident img { mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
 
-/* A hair wider than its frame, so the page behind the rounded card does not show at the edge. */
-.fr .clips-hero img {
-  left: -4px;
-  top: -4px;
-  width: calc(100% + 8px);
-}
+.fr .cutout.pc-storage { border-radius: 72px; }
 
-/* The page leaves the right of a row empty, so this shows less of it, larger. */
-.fr .clips-row img { width: 878px; }
-
-.fr .clips-hero.pc {
-  top: 206px;
-  height: 552px;
-}
-
-.fr .clips-row.pc {
-  left: 108px;
-  top: 728px;
-  width: 860px;
-  height: 270px;
-}
-
-.fr .clips-row.pc img { width: 100%; }
-
-.fr .case-download {
-  left: 56px;
-  top: 320px;
-  width: 912px;
-  height: 193px;
-}
-
-.fr .case-lanes {
-  left: 56px;
-  top: 540px;
-  width: 912px;
-  height: 450px;
-  background: #0b3d2a;
-}
-
-/* The start of the timeline, large enough to read the camera names at 160 px. */
-.fr .case-lanes img { width: 1953px; }
-
-/* An MP4 file */
-.fr .file-tile {
-  position: relative;
-  display: block;
-  width: 92px;
-  height: 110px;
-  flex: none;
-}
-
-.fr .file-tile svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.fr .file-tile .sheet-of { fill: var(--pine-800); }
-.fr .file-tile .fold { fill: #46cf8b; }
-.fr .file-tile .tri { fill: #fff; }
-
-.fr .file-tile b {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 7px;
-  text-align: center;
-  color: #c9ffe6;
-  font: 800 24px/26px var(--display);
-}
-
-.fr .mp4-stack {
-  position: absolute;
-  left: 56px;
-  right: 56px;
-  top: 346px;
-  display: grid;
-  gap: 20px;
-}
-
-.fr .mp4-row {
-  display: flex;
-  align-items: center;
-  gap: 30px;
-  padding: 30px 32px;
-  border-radius: 28px;
-  background: var(--card);
-  color: var(--ink);
-  box-shadow: 0 22px 42px -12px rgb(3 27 18 / .5);
-}
-
-.fr .mp4-row.lit {
-  box-shadow: 0 0 0 7px #a9ffd8, 0 0 74px 8px rgb(95 239 174 / .5);
-}
-
-.fr .mp4-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.fr .mp4-name {
-  font: 800 74px/80px var(--display);
-  letter-spacing: -.03em;
-  color: var(--pine-950);
-  white-space: nowrap;
-}
-
-.fr .mp4-meta {
-  margin-top: 2px;
-  font: 600 50px/58px "Hanken Grotesk", system-ui, sans-serif;
-  color: #3f5548;
-}
-
-.fr .where {
-  position: absolute;
-  left: 56px;
-  top: 828px;
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  height: 132px;
-  padding: 0 52px 0 32px;
-  border-radius: 66px;
-  background: var(--card);
-  color: var(--pine-950);
-  font: 800 68px/76px var(--display);
-  letter-spacing: -.02em;
-}
-
-.fr .where .tick {
-  width: 76px;
-  height: 76px;
-}
-
-/* 180 days: the same files, on both sides of the line */
-.fr .rail i {
-  position: absolute;
-  top: 756px;
-  height: 20px;
-}
-
-.fr .rail .rail-before {
-  left: 0;
-  width: 470px;
-  background: #fff;
-}
-
-.fr .rail .rail-after {
-  left: 470px;
-  right: 0;
-  background: #7dffc4;
-  box-shadow: 0 0 44px 12px rgb(95 239 174 / .75);
-}
-
-.fr .rail .rail-line {
-  left: 464px;
-  top: 470px;
-  width: 12px;
-  height: 340px;
-  border-radius: 6px;
-  background: #fff;
-}
-
-.fr .rail-files .file-tile {
-  position: absolute;
-  top: 548px;
-  width: 150px;
-  height: 180px;
-}
-
-.fr .rail-files .sheet-of { fill: #fffdf7; }
-.fr .rail-files .tri { fill: var(--pine-800); }
-
-.fr .rail-files b {
-  bottom: 14px;
-  color: var(--pine-950);
-  font-size: 40px;
-  line-height: 42px;
-}
-
-.fr .rail-files .at-1 { left: 64px; }
-.fr .rail-files .at-2 { left: 260px; }
-.fr .rail-files .at-3 { left: 536px; filter: drop-shadow(0 0 26px #7dffc4); }
-
-.fr .rail-day {
-  position: absolute;
-  left: 170px;
-  width: 600px;
-  top: 820px;
-  text-align: center;
-  font: 800 74px/80px var(--display);
-  letter-spacing: -.02em;
-}
-
-.fr .rail-sub {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 908px;
-  text-align: center;
-  font: 700 68px/76px var(--display);
-  letter-spacing: -.02em;
-}
+/* The app's own night card on a night frame needs a lit edge. It is rounder than the card in the capture,
+   so the page behind that card never shows in the corners. */
+.fr .cutout.vault,
+.fr .cutout.pc-vault { border-radius: 76px; background: #042117; box-shadow: 0 0 0 6px #a9ffd8, 0 0 80px 10px rgb(95 239 174 / .4); }
 
 /* ---- Contact Sheets ---- */
 .sheet-5up {

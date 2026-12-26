@@ -368,7 +368,7 @@ ${active}
     const name = escapeHtml(camera?.name ?? item.clip?.deviceName ?? 'Camera');
     if (item.gap) {
       const times = gapTimes(item.gap, timeZone, current(item.gap.accountId)).replace(/ (?=[AP]M)/g, '&nbsp;');
-      return `<li class="clip-row"><div class="clip-main"><span class="thumb off"><span class="tick gap" aria-hidden="true">!</span></span><div class="clip-body"><p class="clip-title"><span class="bad">Offline</span> <span class="clip-cam">· ${name}</span></p><p class="clip-meta">${times}</p></div></div></li>`;
+      return `<li class="clip-row"><div class="clip-main"><span class="thumb off"><span class="tick gap" aria-hidden="true">!</span></span><div class="clip-body"><p class="clip-title"><span class="bad">Offline</span> <span class="clip-cam"><span class="dot">·</span> ${name}</span></p><p class="clip-meta">${times}</p></div></div></li>`;
     }
     const { clip } = item;
     const { time } = dateAndTime(item.time, timeZone);
@@ -386,7 +386,7 @@ ${active}
             ? ' · <span class="clip-state saved">On PC</span>'
             : ''
         : ` · <span class="clip-state ${clip.status === 'waiting' ? 'waiting' : 'bad'}">${escapeHtml(clipStatus(clip, item.onPc))}${clip.partial ? ' · Partial' : ''}</span>`;
-    const inner = `${thumb(clip, camera)}<div class="clip-body"><p class="clip-title">${clipType(clip)} <span class="clip-cam">· ${where}</span></p><p class="clip-meta">${time}${length ? ` · ${length}` : ''}${statusBadge}</p></div>`;
+    const inner = `${thumb(clip, camera)}<div class="clip-body"><p class="clip-title">${clipType(clip)} <span class="clip-cam"><span class="dot">·</span> ${where}</span></p><p class="clip-meta">${time}${length ? ` · ${length}` : ''}${statusBadge}</p></div>`;
     const main = primaryHref
       ? `<a class="clip-main" href="${primaryHref}">${inner}</a>`
       : `<div class="clip-main">${inner}</div>`;
@@ -708,7 +708,7 @@ ${active}
       ? `<a class="btn gold" href="${escapeHtml(step.action.href)}"><span>${escapeHtml(step.action.label)}</span></a>`
       : '';
     const hero = `class="vault m-live${step.live ? ' is-live' : ''}${step.first ? ' m-first' : ''}" data-state="${step.live && copying > 0 ? 'copying' : 'idle'}" data-kept="${counts.kept}">
-  ${auroraBannerSvg(960, 220, 'cl')}
+  ${auroraBannerSvg(960, 220, 'cl', true)}
   <div class="pills">${statusPill}${destPills}${older}</div>
   <div>
     ${words}

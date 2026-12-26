@@ -337,6 +337,18 @@ describe('Pine v4 Aurora review fixes: honest glow, marks, contrast and artwork'
       expect(cy - r).toBeGreaterThan(0);
     }
   });
+
+  it('keeps stars off the words of the status card', () => {
+    const stars = (svg: string) =>
+      [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="[\d.]+" fill="#fff" opacity/g)].map(
+        ([, x, y]) => [Number(x), Number(y)] as const,
+      );
+    const onWords = ([x, y]: readonly [number, number]) => x < 700 && y > 22;
+    expect(stars(auroraBannerSvg(960, 220, 't')).some(onWords)).toBe(true);
+    const kept = stars(auroraBannerSvg(960, 220, 't', true));
+    expect(kept.length).toBeGreaterThan(5);
+    expect(kept.some(onWords)).toBe(false);
+  });
 });
 
 describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {

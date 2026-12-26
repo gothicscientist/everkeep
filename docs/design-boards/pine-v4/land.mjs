@@ -28,13 +28,19 @@ const grove = (w, y, amp, seed, size, fill, from = 0) => {
 };
 let serial = 0;
 /** A landscape. `tree` is { x, y, scale } with x, y at the foot of the trunk. `moon` is [x, y, r].
- *  `glow` is [x, reach] for the aurora; it sits behind the tree unless told otherwise. `from` shifts the ridges, so frames join up. */
-export function land({ w, h, sky = 'night', moon, horizon = h * 0.8, tree, trees = [], from = 0, grovesize = 46, glow, cls = '' }) {
+ *  `glow` is [x, reach] for the aurora; it sits behind the tree unless told otherwise. `from` shifts the ridges, so frames join up.
+ *  `words` is [x, y, w, h], a box of text that stars must stay out of. */
+export function land({ w, h, sky = 'night', moon, horizon = h * 0.8, tree, trees = [], from = 0, grovesize = 46, glow, words, cls = '' }) {
   const id = `l${++serial}`;
   const c = SKY[sky];
   const night = sky === 'night';
   const main = (t) => `<g transform="translate(${n(t.x - 100 * t.scale)} ${n(t.y - 240 * t.scale)}) scale(${t.scale})">${pineParts({ palette: night ? 'deep' : 'day', ...t })}</g>`;
-  const dots = night ? Array.from({ length: 30 }, (_, i) => `<circle cx="${n((Math.abs(Math.sin(i * 91.7)) * 9999) % w)}" cy="${n((Math.abs(Math.sin(i * 47.3)) * 7777) % (horizon * 0.7))}" r="${n(0.7 + (i % 3) * 0.5)}" fill="#fff" opacity="${n(0.3 + (i % 4) * 0.18)}"/>`).join('') : '';
+  const dots = night ? Array.from({ length: 30 }, (_, i) => {
+    const x = (Math.abs(Math.sin(i * 91.7)) * 9999) % w;
+    const y = (Math.abs(Math.sin(i * 47.3)) * 7777) % (horizon * 0.7);
+    if (words && x > words[0] && x < words[0] + words[2] && y > words[1] && y < words[1] + words[3]) return '';
+    return `<circle cx="${n(x)}" cy="${n(y)}" r="${n(0.7 + (i % 3) * 0.5)}" fill="#fff" opacity="${n(0.3 + (i % 4) * 0.18)}"/>`;
+  }).join('') : '';
   const [gx, reach] = glow ?? (tree ? [tree.x, tree.scale * 230] : [w / 2, 0]);
   const tall = tree ? tree.scale * 240 : h * 0.5;
   const foot = horizon - grovesize * 0.35;
