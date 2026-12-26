@@ -365,7 +365,7 @@ export interface HistoryPosition {
   /** Everything before this was checked. */
   checkedTo?: number;
   /** A check that is not finished: the next page to read, and what it will have covered. */
-  unfinished?: { key: string; to: number };
+  unfinished?: { key: string; to: number; covered?: number };
 }
 
 export interface HistoryPositionStore {
