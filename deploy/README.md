@@ -2,11 +2,11 @@
 
 One small server (EC2 `t4g.small`, us-east-2) with a fixed IP address. Caddy gets the HTTPS certificate, the app keeps its data in one SQLite file, and an encrypted copy goes to a private bucket every 6 hours. The server signs in to AWS with its own role, so no AWS keys are stored. Lightsail is cheaper to start, but we could not confirm that its servers can have such a role.
 
-`<host>` is the server's address, for example `app.example.com`. Never put a key or password in chat or GitHub.
+`<host>` is `geteverkeep.app`, and so is `EmailDomain`. Its DNS is at [Cloudflare](https://dash.cloudflare.com/?to=/:account/:zone/dns/records). Never put a key or password in chat or GitHub.
 
 ## First setup
 
-You need a domain, and the AWS CLI signed in as the profile `everkeep`. Copy [`staging.env.example`](staging.env.example) to `~/.everkeep/staging.env` and fill in the first three lines. Then:
+You need the AWS CLI signed in as the profile `everkeep`. Copy [`staging.env.example`](staging.env.example) to `~/.everkeep/staging.env` and fill in `ALARM_EMAIL`. Then:
 
 | Command | What it does |
 |---|---|
@@ -19,16 +19,16 @@ The deploy stops when it needs you: once for the deploy key at GitHub, and for t
 
 | # | Open | Do this | Send back |
 |---|---|---|---|
-| 1 | [New stack](https://us-east-2.console.aws.amazon.com/cloudformation/home?region=us-east-2#/stacks/create) | **Upload a template file**: [`cloudformation.yaml`](cloudformation.yaml). Name `everkeep`. Fill in `Host`, `EmailDomain`, `AlarmEmail`, and `HostedZoneId` if the domain is in [Route 53](https://console.aws.amazon.com/route53/v2/hostedzones). Leave `Image`. Under **Stack policy**, upload [`stack-policy.json`](stack-policy.json). Tick the IAM box, then **Submit**. | The **Outputs** tab. It holds no secrets. |
+| 1 | [New stack](https://us-east-2.console.aws.amazon.com/cloudformation/home?region=us-east-2#/stacks/create) | **Upload a template file**: [`cloudformation.yaml`](cloudformation.yaml). Name `everkeep`. Fill in `Host`, `EmailDomain`, `AlarmEmail`, and leave `HostedZoneId` empty: it is only for a domain in Route 53. Leave `Image`. Under **Stack policy**, upload [`stack-policy.json`](stack-policy.json). Tick the IAM box, then **Submit**. | The **Outputs** tab. It holds no secrets. |
 | 2 | Your email | Confirm the AWS alarm subscription. "Down" and "NoBackup" stay on until step 7 is done. | "Confirmed". |
-| 3 | Your DNS provider, only if the domain is **not** in Route 53 | Add an `A` record: `<host>` to `IpAddress`. Add the three `CNAME` records from `EmailDns1` to `EmailDns3`, and a `TXT` record: `_dmarc.<EmailDomain>` to `v=DMARC1; p=none`. | "Added". |
+| 3 | [Cloudflare DNS](https://dash.cloudflare.com/?to=/:account/:zone/dns/records) | Set each record to **DNS only**. Add an `A` record: `<host>` to `IpAddress`. Add the three `CNAME` records from `EmailDns1` to `EmailDns3`, and a `TXT` record: `_dmarc.<EmailDomain>` to `v=DMARC1; p=none`. | "Added". |
 | 4 | The `Terminal` link in Outputs | Run `sudo cat /root/.ssh/id_ed25519.pub`. Paste the line in [New deploy key](https://github.com/gothicscientist/everkeep/settings/keys/new), title `everkeep-server`, **Allow write access off**. | "Added". |
 | 5 | [CloudShell](https://us-east-2.console.aws.amazon.com/cloudshell/home?region=us-east-2) | Run the `WrappedKeyCommand` from Outputs **once**, then `openssl rand -base64 48`. Save both in your password manager as `TOKEN_ENCRYPTION_KEY_WRAPPED` and `SESSION_SECRET`. | "Saved". |
 | 6 | [New parameter](https://us-east-2.console.aws.amazon.com/systems-manager/parameters/create?region=us-east-2) | Name `/everkeep/settings`, type **SecureString**, value as below. | "Created". |
 | 7 | The `Terminal` link | Run `sudo everkeep-release`. The first run takes a few minutes. | The last line it prints. |
 | 8 | [Email limits](https://us-east-2.console.aws.amazon.com/ses/home?region=us-east-2#/account) | **Request production access**, type **Transactional**, website `https://<host>`. Until then SES only sends to verified addresses. | AWS's answer. |
 
-Settings for step 6. Leave out what you do not have yet: without the Ring keys the server runs, but serves only its health check and the public pages. Google and Ring want to see those before they approve the app: `/privacy`, `/terms`, `/delete-data` and `/support` appear once all six settings from `COMPANY_LEGAL_NAME` to `PAGES_EFFECTIVE_DATE` are filled in ([what each one means](../.env.example)). `SES_FROM_EMAIL` is the address sign-in codes and alerts come from: any name at your `EmailDomain`, for example `hello@example.com`. Put a value that contains `$` or `#` in single quotes.
+Settings for step 6. Leave out what you do not have yet: without the Ring keys the server runs, but serves only its health check and the public pages. Google and Ring want to see those before they approve the app: `/privacy`, `/terms`, `/delete-data` and `/support` appear once all six settings from `COMPANY_LEGAL_NAME` to `PAGES_EFFECTIVE_DATE` are filled in ([what each one means](../.env.example)). `SES_FROM_EMAIL` is the address sign-in codes and alerts come from: any name at your `EmailDomain`, for example `hello@geteverkeep.app`. It needs `COMPANY_POSTAL_ADDRESS`. Put a value that contains `$` or `#` in single quotes.
 
 ```
 APP_STAGE=staging
@@ -48,6 +48,10 @@ CONTACT_EMAIL_DOMAIN=
 PAGES_EFFECTIVE_DATE=
 BILLING_TEST_ACCOUNT_IDS=
 ```
+
+The Google sign-in needs the redirect URI `https://geteverkeep.app/api/drive/callback`, exactly.
+
+> **Keep the `A` record on DNS only.** Cloudflare's proxy refuses uploads over [100 MB on the free plan](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/), and Everkeep takes videos up to 250 MB.
 
 Then follow [`docs/RING_EMULATOR.md`](../docs/RING_EMULATOR.md). **Before real customers:** remove `APP_STAGE` and `BILLING_TEST_ACCOUNT_IDS`, and release again. The live server refuses to start with test accounts, without `SES_FROM_EMAIL`, or while one of the six company settings is missing.
 
