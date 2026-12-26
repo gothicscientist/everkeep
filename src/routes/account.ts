@@ -14,16 +14,16 @@ import type { RingConnection, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { allEncrypted, GOOGLE_STORAGE } from '../ui/nextStep.js';
 import {
-  addCamerasAnchor,
+  addCameras,
   checkButton,
   checkedNotice,
+  clipsNotSaved,
   clipsStay,
   NEW_HERE,
   offerFor,
   planLater,
   planSteps,
   planUnknown,
-  PRICE,
   PRICE_LINE,
   WHAT_YOU_GET,
   type PlanAnswer,
@@ -153,7 +153,12 @@ function cameraLine(
 <button class="cam-recheck" type="submit">Recheck<span class="sr-only"> ${escapeHtml(camera.name)}</span></button>
 </form>`;
 
-  const html = `<li><div class="grow"><strong>${escapeHtml(camera.name)}</strong></div><div class="cam-row-actions">${chip}${check}</div></li>`;
+  // Helps choose which camera to add. While Ring is silent, it may be in the plan by now.
+  const missed =
+    planMode === 'active' && planAnswered && isWorthAdding(camera) && camera.missed > 0
+      ? `<div class="sub">${clipsNotSaved(camera.missed)} in 7 days</div>`
+      : '';
+  const html = `<li><div class="grow"><strong>${escapeHtml(camera.name)}</strong>${missed}</div><div class="cam-row-actions">${chip}${check}</div></li>`;
   return { html, saving };
 }
 
@@ -348,7 +353,7 @@ ${timeZoneHidden(savedZone)}
           )
         : '',
       canAdd
-        ? `<p class="sub" id="${addCamerasAnchor(accountId)}">Add cameras in Ring My Apps · ${PRICE}.</p>`
+        ? addCameras(accountId)
         : '',
       paidButUnsavable
         ? `<p class="sub"><strong class="bad">Encrypted camera in plan.</strong> ${CANCEL_STEPS}</p>`

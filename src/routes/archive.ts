@@ -24,7 +24,7 @@ import { dateAndTime, intersect, timeRanges } from '../time.js';
 import { isPaid, motionOff, nextStep, WAITING_FOR_RING } from '../ui/nextStep.js';
 import { auroraBannerSvg } from '../ui/pine.js';
 import { motionOffNotice } from '../ui/ringSettings.js';
-import { addCamerasAnchor, PRICE } from '../ui/plan.js';
+import { addCamerasAnchor, clipsNotSaved, PRICE } from '../ui/plan.js';
 import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
 import { type AccountState, type PlanState, readAccounts } from './accountState.js';
 
@@ -711,8 +711,9 @@ ${active}
     const known = accounts.filter(
       ({ accountId }) => current(accountId) && deps.coverage.isPlanCurrent(accountId),
     );
+    // The first clip comes first: until one is saved, the card above says the one thing to do.
     const uncovered =
-      step.live && !filtered && !offlineHtml
+      step.live && counts.kept > 0 && !filtered && !offlineHtml
         ? known.flatMap((account) =>
             account.cameras.filter((camera) => camera.isCamera && camera.encrypted === false && !paid(camera)),
           )
@@ -726,11 +727,18 @@ ${active}
       );
       const active = known.some(({ accountId, plan }) => accountId === first.accountId && plan === 'active');
       const anchor = active ? '#' + addCamerasAnchor(first.accountId) : '';
-      const nudgeLabel = uncovered.length === 1
-        ? `${first.name} not in plan · $2.99/mo`
-        : `${uncovered.length} cameras not in plan · ${PRICE}`;
+      const one = uncovered.length === 1;
+      // The same 7 days as the camera list this leads to, so both give one number.
+      let missed = 0;
+      for (const accountId of new Set(uncovered.map((camera) => camera.accountId))) {
+        const counted = await stores.archive.missed(accountId, now() - 7 * DAY_MS);
+        for (const camera of uncovered) {
+          if (camera.accountId === accountId) missed += counted.get(camera.deviceId) ?? 0;
+        }
+      }
+      const cost = one ? '$2.99/mo' : '$2.99/mo each';
       nudgeHtml = `<aside class="slim-bar" data-coverage-nudge data-coverage-key="${keys.join(' ')}">
-  <span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>${escapeHtml(nudgeLabel).replace(/ · (?=\$)/, '&nbsp;· ')}</span></span>
+  <span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span class="offer-text"><span>${one ? escapeHtml(first.name) : `${uncovered.length} cameras`} not in plan</span><span class="offer-why">${missed > 0 ? `${clipsNotSaved(missed)} · ` : ''}${cost}</span></span></span>
   <span class="slim-bar-actions"><a class="slim-bar-link" href="/ring/linked${anchor}">Add</a><button class="icon-btn" type="button" data-dismiss-nudge aria-label="Dismiss">×</button></span>
 </aside>`;
     }

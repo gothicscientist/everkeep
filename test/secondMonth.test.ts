@@ -546,7 +546,7 @@ describe('when a paying customer adds cameras', () => {
     }
     const html = await customer.read('/clips');
     expect(html.match(/data-coverage-nudge/g)).toHaveLength(1);
-    expect(html).toContain('2 cameras not in plan&nbsp;· $2.99/camera/mo');
+    expect(html).toContain('<span>2 cameras not in plan</span><span class="offer-why">$2.99/mo each</span>');
     const target = html.match(/href="\/ring\/linked#([^"]+)">Add</)?.[1];
     expect(target).toBeTruthy();
     expect(await customer.read('/ring/linked')).toContain(`id="${target}">Add cameras in Ring My Apps`);
@@ -556,11 +556,13 @@ describe('when a paying customer adds cameras', () => {
 
     customer.pay(30, ['d1', 'd2']);
     await customer.tell(emulator.subscription(mia.accountId, 'subscription_activated', ['d2']));
-    expect(await customer.read('/clips')).toContain('Porch not in plan');
+    // What Yard missed before it was added is not a reason to add Porch.
+    expect(await customer.read('/clips')).toContain('<span>Porch not in plan</span><span class="offer-why">$2.99/mo</span>');
     await customer.motion({ device: 'd2' });
     await customer.motion({ device: 'd3' });
     await customer.pass(3 * MINUTE);
     expect(customer.saved()).toBe(2);
+    expect(await customer.read('/clips')).toContain('<span class="offer-why">1 clip not saved · $2.99/mo</span>');
     customer.pay(30, ['d1', 'd2', 'd3']);
     await customer.tell(emulator.subscription(mia.accountId, 'subscription_activated', ['d3']));
     expect(key(await customer.read('/clips'))).toBeUndefined();

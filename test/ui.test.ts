@@ -158,9 +158,21 @@ describe('Pine v4 Aurora live state, billing wording and Drive-only compliance',
       .expect(200);
     expect(liveClips.text).toContain('class="vault m-live is-live"');
     expect(liveClips.text).toContain('<span>Saving</span>');
-    expect(liveClips.text).toContain('data-coverage-nudge');
-    expect(liveClips.text).toContain('Garage not in plan&nbsp;· $2.99/mo');
-    expect(liveClips.text).not.toContain('Encrypted Shed not in plan');
+    // The first clip comes first. The offer waits for it.
+    expect(liveClips.text).toContain('Ready for your first clip');
+    expect(liveClips.text).not.toContain('data-coverage-nudge');
+
+    await context.stores.clips.add({
+      id: 's1', accountId: alice.accountId, deviceId: 'd1', kind: 'motion',
+      eventTime: NOW, createdAt: NOW, status: 'saved', attempts: 0,
+    });
+    const savedClips = await request(context.app)
+      .get('/clips')
+      .set('Cookie', context.cookie)
+      .expect(200);
+    expect(savedClips.text.match(/data-coverage-nudge/g)).toHaveLength(1);
+    expect(savedClips.text).toContain('<span>Garage not in plan</span><span class="offer-why">$2.99/mo</span>');
+    expect(savedClips.text).not.toContain('Encrypted Shed not in plan');
   });
 
   it('shows "Paid through" (never "Renews") in Settings, and stays strictly Drive-only when PC/NAS is off', async () => {
@@ -1123,6 +1135,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const context = await linked(true);
     await connectDrive(context);
     await addClip(context, 'w1', 'waiting');
+    await addClip(context, 's1', 'saved');
     await addClip(context, 'n1', 'not_saved');
     const tab = await openClips(context);
     const change = async (id: string, change: object) =>
@@ -1172,6 +1185,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
   it('remembers each camera when one joins the plan and another is replaced', async () => {
     const context = await linked(false);
     await connectDrive(context);
+    await addClip(context, 's1', 'saved');
     const devices = [{ id: 'd1', name: 'Door' }, { id: 'd2', name: 'Yard' }];
     const garage = { id: 'd3', name: 'Garage' };
     context.fake.setDevices(alice.accountId, [...devices, garage]);
@@ -1192,9 +1206,60 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(tab.offer()).toContain('Garage not in plan');
   });
 
+  it('gives what the camera missed as the reason, and stays dismissed when it misses more', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    const { connections } = context.stores;
+    const connection = (await connections.get(alice.accountId))!;
+    const linkedAt = NOW - 30 * DAY;
+    await connections.replace({ ...connection, linkedAt, confirmedAt: linkedAt }, connection.version);
+    await addClip(context, 's1', 'saved');
+    const missed = (id: string, deviceId: string, eventTime = NOW, reason: ClipRecord['reason'] = 'not_subscribed') =>
+      context.stores.clips.add({
+        id, accountId: alice.accountId, deviceId, kind: 'motion',
+        eventTime, createdAt: NOW, status: 'not_saved', reason, attempts: 0,
+      });
+    // None of these is a reason to add Garage: too old, encrypted, or a camera that is in the plan.
+    await missed('m1', 'd2', NOW - 8 * DAY);
+    await missed('m2', 'd3');
+    await missed('m3', 'd1');
+    const tab = await openClips(context);
+    expect(tab.offer()).toContain('Garage not in plan$2.99/mo');
+
+    await missed('m4', 'd2');
+    await tab.check();
+    expect(tab.offer()).toContain('1 clip not saved · $2.99/mo');
+    await missed('m5', 'd2', NOW - DAY);
+    await tab.check();
+    expect(tab.offer()).toContain('2 clips not saved · $2.99/mo');
+    // The page it leads to gives the same number.
+    expect(await read(context, '/ring/linked')).toContain('2 clips not saved in 7 days');
+
+    tab.document.querySelector('[data-dismiss-nudge]')!.dispatchEvent(
+      new tab.window.MouseEvent('click', { bubbles: true }),
+    );
+    expect(tab.offer()).toBe('');
+    await missed('m6', 'd2', NOW - 2 * DAY);
+    await tab.check();
+    expect(tab.offer()).toBe('');
+  });
+
+  it('offers nothing when every camera is in the plan, and nothing in a search', async () => {
+    const context = await linked(false);
+    await connectDrive(context);
+    await addClip(context, 's1', 'saved');
+    expect(await read(context, '/clips')).toContain('data-coverage-nudge');
+    expect(await read(context, '/clips?type=motion')).not.toContain('data-coverage-nudge');
+    context.fake.setSubscriptions(alice.accountId, [{ devices: ['d1', 'd2'], expiresAt: NOW + DAY }]);
+    await context.maintain();
+    expect(await read(context, '/clips')).not.toContain('data-coverage-nudge');
+    expect(await read(context, '/ring/linked')).not.toContain('Add cameras in Ring My Apps');
+  });
+
   it('shows the offer only while a reload would, and never again once dismissed', async () => {
     const context = await linked(false);
     await connectDrive(context);
+    await addClip(context, 's1', 'saved');
     const tab = await openClips(context);
     expect(tab.offer()).toContain('$2.99');
 

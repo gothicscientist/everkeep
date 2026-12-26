@@ -636,14 +636,21 @@ describe('camera coverage', () => {
     const text = await linked(context);
     expect(text).toContain('1 of 2 in plan');
     expect(text).toContain('Not in plan');
+    // The clip from 8 days ago does not count.
+    expect(text).toContain('<strong>Garage</strong><div class="sub">1 clip not saved in 7 days</div>');
+    expect(text.match(/not saved in 7 days/g)).toHaveLength(1);
     expect(text).toContain('Add cameras in Ring My Apps');
+    expect(text).toContain('<li>Go to My Apps, then Everkeep</li>');
+    expect(text).toContain('$2.99/camera/mo · Billed by Ring');
     expect(text).not.toContain('Pause TAKE');
   });
 
   it('explains encryption only when a camera has it, and never sells that camera', async () => {
     const context = await customer([DOOR, YARD]);
+    await addClip(context, { deviceId: 'd3', status: 'not_saved', reason: 'not_subscribed' });
     const text = await linked(context);
     expect(text).toContain('Pause TAKE');
+    expect(text).not.toContain('not saved in 7 days');
     expect(text).not.toContain('Add cameras in Ring My Apps');
   });
 
