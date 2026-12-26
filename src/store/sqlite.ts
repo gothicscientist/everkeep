@@ -19,6 +19,7 @@ import type {
   Companion,
   DriveConnection,
   Erased,
+  HistoryPosition,
   IncidentRecord,
   LocalCopy,
   ManualClipRecord,
@@ -173,6 +174,12 @@ const MIGRATIONS = [
   `,
   // Deleting a clip looks for the incidents it is in. The primary key starts with the incident.
   'CREATE INDEX incident_clips_clip ON incident_clips (clip_id)',
+  // How far each camera's event history was checked for clips we never heard about.
+  `
+  CREATE TABLE history_positions (
+    account_id TEXT NOT NULL, device_id TEXT NOT NULL, data TEXT NOT NULL,
+    PRIMARY KEY (account_id, device_id));
+  `,
 ];
 
 /** Condition for writes that must not outlive the Ring account. Takes its id. */
@@ -1111,11 +1118,55 @@ export function openSqliteStores(
           accountId,
         );
       },
+      async lastInDrive(accountId) {
+        return one<ClipRecord>(
+          `SELECT data FROM clips WHERE account_id = ? AND status = 'saved'
+             AND json_extract(data, '$.saved') IS NOT NULL
+           ORDER BY event_time DESC LIMIT 1`,
+          accountId,
+        );
+      },
+      async firstGap(accountId, deviceId, { from, lookedBefore, fullBefore }) {
+        const row = db
+          .prepare(
+            `SELECT event_time FROM clips
+             WHERE account_id = ?1 AND status = 'not_saved' AND event_time >= ?3
+               AND device_id = ?2 AND next_attempt_at IS NULL
+               AND coalesce(json_extract(data, '$.lookedAgainAt'), 0) < ?4
+               AND (json_extract(data, '$.reason') = 'no_destination'
+                 OR (json_extract(data, '$.reason') = 'failed'
+                   AND json_extract(data, '$.lookedAgainAt') IS NULL)
+                 OR (json_extract(data, '$.reason') = 'storage_full' AND event_time < ?5))
+             ORDER BY event_time LIMIT 1`,
+          )
+          .get(accountId, deviceId, from, lookedBefore, fullBefore);
+        return row && Number(row.event_time);
+      },
       async listByEvent(accountId, eventId) {
         return many<ClipRecord>(
           'SELECT data FROM clips WHERE account_id = ? AND event_id = ?',
           accountId,
           eventId,
+        );
+      },
+    },
+
+    historyPositions: {
+      async get(accountId, deviceId) {
+        return one<HistoryPosition>(
+          'SELECT data FROM history_positions WHERE account_id = ? AND device_id = ?',
+          accountId,
+          deviceId,
+        );
+      },
+      async put(position) {
+        run(
+          `INSERT INTO history_positions (account_id, device_id, data)
+           SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM connections WHERE account_id = ?1)
+           ON CONFLICT (account_id, device_id) DO UPDATE SET data = excluded.data`,
+          position.accountId,
+          position.deviceId,
+          JSON.stringify(position),
         );
       },
     },

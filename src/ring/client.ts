@@ -46,6 +46,14 @@ export interface RingHistoryEvent {
   start: number;
   end: number;
   prerollOffset: number | null;
+  /** Unset for anything else, such as a live view the customer opened. */
+  kind?: 'motion' | 'ding';
+}
+
+export interface RingHistoryPage {
+  events: RingHistoryEvent[];
+  /** Asks for the page after this one. */
+  next?: string;
 }
 
 export interface ClipRequest {
@@ -310,11 +318,11 @@ export function createRingClient(options: RingClientOptions) {
   async function eventPage(
     auth: RingAuth,
     deviceId: string,
-    eventType: 'motion' | 'ding',
+    eventTypes: string,
     key?: string,
-  ): Promise<{ events: RingHistoryEvent[]; next?: string }> {
+  ): Promise<RingHistoryPage> {
     // Ring's link to the next page holds only its key, so the filter is sent again.
-    const query = new URLSearchParams({ event_types: eventType, ...(key && { 'page[key]': key }) });
+    const query = new URLSearchParams({ event_types: eventTypes, ...(key && { 'page[key]': key }) });
     const body = (await call({
       operation: 'event history read',
       method: 'GET',
@@ -323,7 +331,12 @@ export function createRingClient(options: RingClientOptions) {
     })) as {
       data?: {
         id?: unknown;
-        attributes?: { start?: unknown; end?: unknown; preroll_offset?: unknown };
+        attributes?: {
+          event_type?: unknown;
+          start?: unknown;
+          end?: unknown;
+          preroll_offset?: unknown;
+        };
       }[];
       links?: { next?: unknown } | null;
     };
@@ -332,12 +345,13 @@ export function createRingClient(options: RingClientOptions) {
       throw new Error('Ring event history read returned an unexpected body');
     }
     const events = body.data.flatMap(({ id, attributes }) => {
-      const { start, end, preroll_offset } = attributes ?? {};
+      const { event_type: type, start, end, preroll_offset } = attributes ?? {};
       if (typeof id !== 'string' || typeof start !== 'number' || typeof end !== 'number') {
         return [];
       }
       const prerollOffset = typeof preroll_offset === 'number' ? preroll_offset : null;
-      return [{ id, start, end, prerollOffset }];
+      const kind: RingHistoryEvent['kind'] = type === 'motion' || type === 'ding' ? type : undefined;
+      return [{ id, start, end, prerollOffset, ...(kind && { kind }) }];
     });
     // Only the key is used, so the link cannot send our token anywhere else.
     const link = typeof body.links?.next === 'string' ? body.links.next : '';
@@ -487,6 +501,10 @@ export function createRingClient(options: RingClientOptions) {
         key = page.next;
       }
     },
+
+    /** Motion and doorbell presses in one request, newest first, one page at a time. */
+    listEventPage: (auth: RingAuth, deviceId: string, key?: string): Promise<RingHistoryPage> =>
+      eventPage(auth, deviceId, 'motion,ding', key),
 
     async downloadClip(auth: RingAuth, deviceId: string, clip: ClipRequest): Promise<RingClip> {
       const { response, partial } = await openClip(auth, deviceId, clip);

@@ -184,10 +184,10 @@ export function createFakeRing() {
       });
     }
     if (rest === 'events') {
-      const type = url.searchParams.get('event_types');
+      const types = (url.searchParams.get('event_types') ?? '').split(',');
       const before = Date.parse(url.searchParams.get('page[key]') ?? '') || Infinity;
       const list = (events.get(deviceId) ?? []).filter(
-        (event) => event.type === type && event.start < before,
+        (event) => types.includes(event.type) && event.start < before,
       );
       const page = list.slice(0, eventsPerPage);
       // Relative, without the filter, and with the plus sign of the time zone as it is.

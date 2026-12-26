@@ -5,6 +5,7 @@ import { createApp } from './app.js';
 import { createEmailAuth } from './auth/emailAuth.js';
 import { createCoverage } from './backup/coverage.js';
 import type { Destination } from './backup/destination.js';
+import { createHistoryCheck } from './backup/historyCheck.js';
 import { createBackup } from './backup/worker.js';
 import { createRingBilling } from './billing/ring.js';
 import type {
@@ -186,12 +187,13 @@ export function compose(deps: ComposeDeps) {
     save: async () => '',
     remove: async () => {},
   };
+  const destination = drive?.destination ?? nowhere;
   const backup = createBackup({
     stores,
     client,
     connections,
     billing,
-    destination: drive?.destination ?? nowhere,
+    destination,
     logger,
   });
   const coverage = createCoverage({
@@ -201,6 +203,16 @@ export function compose(deps: ComposeDeps) {
     billing,
     logger,
     firstCheckWaitMs: deps.firstCheckWaitMs,
+  });
+  const historyCheck = createHistoryCheck({
+    stores,
+    client,
+    connections,
+    billing,
+    destination,
+    isCurrent: (accountId) => billing.answered(accountId) === true && coverage.isCurrent(accountId),
+    logger,
+    now: deps.now,
   });
   const companion = deps.companion
     ? companionRouter({
@@ -320,9 +332,17 @@ export function compose(deps: ComposeDeps) {
         error: error instanceof Error ? error.name : 'unknown',
       });
     }
+    // Last, because it can take a while. It needs the plans and cameras read above.
+    try {
+      await historyCheck.run();
+    } catch (error) {
+      logger.error('history check failed', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+    }
   }
 
-  /** Scheduled work: keep tokens alive and catch missed billing and camera webhooks. */
+  /** Scheduled work: keep tokens alive and catch missed billing, camera and motion webhooks. */
   function maintain(): Promise<void> {
     maintaining ??= runMaintain().finally(() => (maintaining = undefined));
     return maintaining;
@@ -349,6 +369,7 @@ export function compose(deps: ComposeDeps) {
     connections,
     coverage,
     emailAuth,
+    historyCheck,
     linking,
     maintain,
     maintainIdle,

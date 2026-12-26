@@ -247,6 +247,8 @@ export interface ClipRecord {
   /** When the backup worker looks at it next. Unset once nothing is left to do. */
   nextAttemptAt?: number;
   attempts: number;
+  /** When the history check last came back to a clip that was not saved. */
+  lookedAgainAt?: number;
   /** Ring's event id, once found in Event History. */
   eventId?: string;
   /** First download try. Ring's "not ready yet" answers are retried from here. */
@@ -260,6 +262,8 @@ export interface ClipRecord {
     prerollOffset: number | null;
     /** Changes when Ring revises the recording, so it is copied again. */
     version: string;
+    /** Read long after the end: Ring is done with it, so there is no need to ask again. */
+    settled?: true;
   };
   /** The range that was saved to Google Drive. */
   saved?: {
@@ -315,6 +319,18 @@ export interface ClipStore {
   waitingForSpace(accountId: string, since: number): Promise<boolean>;
   /** The oldest clip with a copy in Google Drive. A copy on a PC or NAS does not count. */
   firstInDrive(accountId: string): Promise<ClipRecord | undefined>;
+  /** The clip with the latest event that has a copy in Google Drive. */
+  lastInDrive(accountId: string): Promise<ClipRecord | undefined>;
+  /**
+   * When the oldest clip happened that was not saved because of a problem that can be over:
+   * no destination, a full Drive for events before `fullBefore`, or an error, which gets one
+   * more try. Leaves out what the history check came back to after `lookedBefore`.
+   */
+  firstGap(
+    accountId: string,
+    deviceId: string,
+    which: { from: number; lookedBefore: number; fullBefore: number },
+  ): Promise<number | undefined>;
   /** Records already matched to this Ring event. */
   listByEvent(accountId: string, eventId: string): Promise<ClipRecord[]>;
 }
@@ -338,6 +354,24 @@ export interface CameraRecord {
   checkedAt: number;
   /** Set once Ring no longer lists it. */
   removedAt?: number;
+}
+
+/** How far Ring's event history of one camera was checked for clips we never heard about. */
+export interface HistoryPosition {
+  accountId: string;
+  deviceId: string;
+  /** Never look before this: the camera was not being saved then. */
+  since?: number;
+  /** Everything before this was checked. */
+  checkedTo?: number;
+  /** A check that is not finished: the next page to read, and what it will have covered. */
+  unfinished?: { key: string; to: number };
+}
+
+export interface HistoryPositionStore {
+  get(accountId: string, deviceId: string): Promise<HistoryPosition | undefined>;
+  /** Ignored once the Ring account is gone. */
+  put(position: HistoryPosition): Promise<void>;
 }
 
 /** What we learned about a camera's connection at one moment. */
@@ -552,6 +586,7 @@ export interface Stores {
   companions: CompanionStore;
   clips: ClipStore;
   cameras: CameraStore;
+  historyPositions: HistoryPositionStore;
   archive: ArchiveStore;
   drive: DriveStore;
   billing: BillingStore;
