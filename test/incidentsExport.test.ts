@@ -283,7 +283,7 @@ describe('what an incident download can hold', () => {
     expect(index).not.toContain('>Ready<');
     expect(index).toContain('Drive off');
     const page = (await context.get(context.incident)).text;
-    expect(page).toContain('1 fingerprint<');
+    expect(page).toContain('1 file<');
     expect(page).not.toContain('verified');
   });
 

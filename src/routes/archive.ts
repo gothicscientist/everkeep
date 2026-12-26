@@ -93,6 +93,12 @@ export function clipType({ kind, subType }: Pick<ClipRecord, 'kind' | 'subType'>
     : TYPES.motion;
 }
 
+/** Words for one line of the list. The card above already says what is wrong and how to fix it. */
+function waitingFor(reason: NotSavedReason | undefined): string {
+  if (!reason || !WAITING[reason]) return 'Copying';
+  return reason === 'waiting_for_pc' ? 'Waiting for PC/NAS' : 'Waiting';
+}
+
 export function clipStatus(clip: ClipRecord, onPc: boolean): string {
   const places = [onPc && 'PC or NAS', clip.saved && 'Google Drive'].filter(Boolean);
   if (clip.status === 'saved') return `Saved on ${places.join(' and ') || 'your computer'}`;
@@ -307,17 +313,17 @@ ${active}
     const gaps = (
       await Promise.all(accountIds.map((id) => stores.archive.gaps(id, now(), now() + 1)))
     ).flat();
-    const today = dateAndTime(now(), timeZone).date;
     const first = offline[0]!;
     const gap = gaps.find(
       ({ accountId, deviceId, endedAt }) =>
         accountId === first.accountId && deviceId === first.deviceId && endedAt === undefined,
     );
+    const since = gap && dateAndTime(gap.startedAt, timeZone).date;
     const label =
       offline.length > 1
         ? `${offline.length} cameras offline`
         : gap
-          ? `${first.name} offline · ${gapTimes(gap, timeZone)}${dateAndTime(gap.startedAt, timeZone).date === today ? '' : `, ${dateAndTime(gap.startedAt, timeZone).date}`}`
+          ? `${first.name} offline · ${since === dateAndTime(now(), timeZone).date ? gapTimes(gap, timeZone) : `since ${since}${gap.startExact ? '' : ' or earlier'}`}`
           : `${first.name} offline`;
     return `<aside class="slim-bar warn"><span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>${escapeHtml(label)}</span></span><span class="slim-bar-actions"><a class="slim-bar-link" href="/ring/linked">Cameras</a></span></aside>`;
   }
@@ -389,7 +395,10 @@ ${active}
           : !clip.saved && item.onPc
             ? part('On PC', 'saved')
             : ''
-        : [escapeHtml(clipStatus(clip, item.onPc)), ...(clip.partial ? ['Partial'] : [])]
+        : [
+            clip.status === 'waiting' ? waitingFor(clip.reason) : escapeHtml(clipStatus(clip, item.onPc)),
+            ...(clip.partial ? ['Partial'] : []),
+          ]
             .map((words) => part(words, clip.status === 'waiting' ? 'waiting' : 'bad'))
             .join('');
     const inner = `${thumb(clip, camera)}<div class="clip-body"><p class="clip-title">${clipType(clip)} <span class="clip-cam"><span class="dot">·</span> ${where}</span></p><p class="clip-meta"><span>${time}</span>${length ? part(length) : ''}${statusBadge}</p></div>`;
@@ -573,7 +582,7 @@ ${active}
     const lastSeen = lastClip && dateAndTime(lastClip.eventTime, timeZone);
     const last = lastClip &&
       lastSeen && {
-        label: `${cameras.find(({ deviceId }) => deviceId === lastClip.deviceId)?.name ?? lastClip.deviceName ?? 'Camera'}, ${lastSeen.date}, ${lastSeen.time.replace(/ (?=[AP]M$)/, '\u00a0')}`,
+        label: `${cameras.find(({ deviceId }) => deviceId === lastClip.deviceId)?.name ?? lastClip.deviceName ?? 'Camera'}, ${`${lastSeen.date}, ${lastSeen.time}`.replaceAll(' ', '\u00a0')}`,
         url: lastFile && driveUrl(lastFile),
         recent: lastClip.eventTime > now() - DAY_MS,
         newest: latest?.clip?.id === lastClip.id,

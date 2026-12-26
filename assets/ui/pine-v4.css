@@ -329,7 +329,9 @@ a.btn.bad { color: #a3330f; }
 
 /* The one panel that needs the customer now */
 .panel.todo { box-shadow: 0 0 0 2px var(--gold), var(--lift); }
-.panel.todo > .sub { text-wrap: balance; }
+.panel.todo > .sub, .sub.even { text-wrap: balance; }
+/* A sentence that moves to the next line in one piece */
+.whole { display: inline-block; }
 
 /* Notices (clean, quiet) */
 .notice {
@@ -342,7 +344,6 @@ a.btn.bad { color: #a3330f; }
 
 /* Forms */
 form.inline { display: inline; }
-.panel ul:not(.rows) > li > form { margin: 10px 0 6px; }
 .panel ul:not([class]) > li + li { margin-top: 8px; }
 .filter-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .field-group { display: grid; gap: 5px; }
@@ -368,6 +369,25 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 .quiet-disclosure[open] > summary::after { transform: rotate(90deg); }
 .quiet-disclosure > summary:hover { text-decoration: underline; }
 .quiet-disclosure-body { display: grid; gap: 10px; padding-top: 4px; }
+/* The link is 44 px tall for the thumb. The card below it needs no more air. */
+.panel > .quiet-disclosure:last-child:not([open]) { margin-bottom: -12px; }
+
+/* One card for rows and disclosures that belong together, with hairlines instead of gaps */
+.group { border-radius: 20px; background: var(--card); box-shadow: var(--lift); }
+.group > .rows, .group > .panel { border-radius: 0; background: none; box-shadow: none; }
+.group > .rows > li { padding-block: 4px; }
+.group > .panel { margin-inline: 18px; }
+.group > * + .panel { border-top: 1px solid var(--line); }
+.group > .panel > summary { min-height: 54px; padding-inline: 0; }
+.group > .panel > .inc-disclosure-body { padding-inline: 0; border-top: 0; padding-top: 4px; }
+
+/* The code from the customer's computer, with its button beside it */
+.pair { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.pair > label { flex: 0 1 200px; min-width: 0; }
+.pair > .btn { flex: none; width: auto; }
+.pair > .sub { flex: 1 0 100%; }
+.pair input { width: 100%; letter-spacing: .06em; text-transform: uppercase; }
+.pair input::placeholder { color: #75806f; }
 
 /* Multi-camera timeline (dark evergreen card) */
 .time-card {
@@ -622,7 +642,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
   display: inline-block; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px; color: var(--ink); overflow-wrap: anywhere;
 }
-.inc-danger { display: block; padding: 0; border: 1px solid #efb89c; background: #fff9f5; }
+.inc-danger { display: block; padding: 0; }
 .inc-danger > summary { color: var(--ember); }
 .inc-danger > summary::after { color: var(--ember); }
 
@@ -647,7 +667,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 .link-consent { font-size: 13px; text-wrap: balance; }
 /* The padding makes 44 px targets without moving the words or the lines apart. */
 .link-consent a { padding: 15px 5px; margin: 0 -5px; }
-.rows > li > a:not(.btn) { min-width: 44px; justify-content: center; }
+.rows > li > a:not(.btn) { min-width: 44px; justify-content: flex-end; }
+.rows > li > a:only-child { justify-content: flex-start; }
+/* A link beside a heading keeps its 44 px without pushing the list away. */
+.stack-sm > .spread > h2 + a { margin-block: -9px; }
 .rows > li > a:not(.btn), .spread > a:not(.btn), .row > a:not(.btn), .inc-card-title {
   display: inline-flex; align-items: center; min-height: 44px;
 }

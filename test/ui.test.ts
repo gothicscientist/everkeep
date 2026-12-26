@@ -790,7 +790,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     await offline('d1', NOW + 1000);
     await tab.check();
     expect(notice().hasAttribute('hidden')).toBe(false);
-    expect(notice().textContent).toContain('Front Door offline · since 3:00 PM, Dec 25, 2026');
+    expect(notice().textContent).toContain('Front Door offline · since Dec 25, 2026');
     expect(notice().textContent).not.toContain('Garage');
     expect(tab.glows()).toBe(false);
     expect(tab.words()).toContain('Offline');
@@ -1089,7 +1089,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const clip = (await context.stores.clips.get('w1'))!;
     await context.stores.clips.update({ ...clip, reason: 'storage_full' });
     await tab.check();
-    expect(tab.list()).toContain('Waiting: Google Drive is full');
+    expect(tab.list()).toContain('Waiting');
     expect(tab.list()).not.toContain('Copying');
     expect(tab.words()).toContain('Drive full');
     expect(tab.words()).not.toContain('Copying');
