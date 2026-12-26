@@ -9,7 +9,8 @@ import type { RingAuth, RingClient, RingTokens } from './client.js';
 import { RingApiError } from './http.js';
 
 const REFRESH_EARLY_MS = 5 * 60_000;
-const DAY_MS = 24 * 60 * 60_000;
+const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
 
 /** Runs after a Ring account's data is erased, to withdraw access elsewhere. */
 export type RemovalHook = (accountId: string, erased: Erased) => Promise<void>;
@@ -49,6 +50,17 @@ export function createRingConnections(options: ConnectionsOptions) {
     return connection;
   }
 
+  /**
+   * Ring's docs give 401 for a wrong client ID or secret. That is our mistake, and must not sign
+   * out every customer. So it only ends a link once it lasted while others were still refreshed,
+   * or for days.
+   */
+  async function isLinkOver(refusedSince: number): Promise<boolean> {
+    if (now() - refusedSince >= 3 * DAY_MS) return true;
+    if (now() - refusedSince < HOUR_MS) return false;
+    return (await stores.connections.list()).some(({ refreshedAt }) => refreshedAt > refusedSince);
+  }
+
   async function doRefresh(accountId: string): Promise<RingAuth> {
     const connection = await load(accountId);
     const current = openTokens(cipher, accountId, connection.sealedTokens);
@@ -58,12 +70,17 @@ export function createRingConnections(options: ConnectionsOptions) {
     } catch (error) {
       // A rejected refresh token cannot recover. Anything else is retried later.
       if (error instanceof RingApiError && [400, 401].includes(error.httpStatus)) {
-        const updated = {
-          ...connection,
-          status: 'needs_relink' as const,
-          version: connection.version + 1,
-        };
-        await stores.connections.replace(updated, connection.version);
+        const { refusedSince = now() } = connection;
+        const isOver = error.httpStatus === 400 || (await isLinkOver(refusedSince));
+        if (isOver || connection.refusedSince === undefined) {
+          const updated: RingConnection = {
+            ...connection,
+            ...(isOver ? { status: 'needs_relink' } : { refusedSince }),
+            version: connection.version + 1,
+          };
+          await stores.connections.replace(updated, connection.version);
+        }
+        if (!isOver) throw error;
         logger.error('ring refresh rejected', { accountId });
         throw new NeedsRelinkError();
       }
@@ -75,6 +92,7 @@ export function createRingConnections(options: ConnectionsOptions) {
         ...connection,
         sealedTokens: sealTokens(cipher, accountId, next),
         refreshedAt: now(),
+        refusedSince: undefined,
         version: connection.version + 1,
       },
       connection.version,

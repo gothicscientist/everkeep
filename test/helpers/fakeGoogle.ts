@@ -108,6 +108,7 @@ export function createFakeGoogle() {
       if (scope === undefined || (!isCode && withdrawn)) {
         return json(400, { error: 'invalid_grant' });
       }
+      if (isCode) withdrawn = false; // allowed again
       serial += 1;
       return json(200, {
         access_token: `google-access-${serial}`,

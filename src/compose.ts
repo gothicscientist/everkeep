@@ -7,7 +7,7 @@ import { createCoverage } from './backup/coverage.js';
 import type { Destination } from './backup/destination.js';
 import { createHistoryCheck } from './backup/historyCheck.js';
 import { createBackup } from './backup/worker.js';
-import { createRingBilling } from './billing/ring.js';
+import { awaitingRenewal, createRingBilling } from './billing/ring.js';
 import type {
   BillingConfig,
   CompanyDetails,
@@ -374,10 +374,16 @@ export function compose(deps: ComposeDeps) {
   }
 
   async function runCheckNew(): Promise<void> {
-    const since = (deps.now ?? Date.now)() - NEW_FOR_MS;
+    const at = (deps.now ?? Date.now)();
+    const since = at - NEW_FOR_MS;
     const waiting: string[] = [];
     for (const { accountId, status, confirmedAt } of await stores.connections.list()) {
-      if (status !== 'active' || confirmedAt < since) continue;
+      if (status !== 'active') continue;
+      if (confirmedAt < since) {
+        const ranOut = awaitingRenewal(await stores.billing.get(accountId), at);
+        if (ranOut.length > 0) await refresh(accountId);
+        continue;
+      }
       if ((await stores.archive.counts([accountId], 0)).kept > 0) continue;
       await refresh(accountId);
       waiting.push(accountId);
@@ -387,7 +393,8 @@ export function compose(deps: ComposeDeps) {
 
   /**
    * The same for customers who linked today and have no clip yet: somebody who just paid
-   * must not wait hours because one webhook got lost.
+   * must not wait hours because one webhook got lost. A plan that ran out is read again too,
+   * because Ring has usually renewed it.
    */
   async function checkNew(): Promise<void> {
     if (maintaining) return; // does it all

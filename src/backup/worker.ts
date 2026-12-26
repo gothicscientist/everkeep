@@ -366,8 +366,10 @@ export function createBackup(options: BackupOptions) {
       // A missed renewal webhook must not leave a paid camera unsaved.
       await billing.reconcile(accountId);
       if (!(await inPlan(device))) {
-        // Ring announced a plan that it does not list yet.
-        if (billing.answered(accountId) === false) return wait(record, MINUTE);
+        // Ring announced or renewed a plan that it does not list yet.
+        if (billing.answered(accountId) === false) {
+          return wait(record, now() - record.createdAt < HOUR ? MINUTE : 15 * MINUTE);
+        }
         return giveUp(record, 'not_subscribed');
       }
     }

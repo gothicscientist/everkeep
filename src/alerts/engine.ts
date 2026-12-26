@@ -1,7 +1,7 @@
 /**
  * Calm retention & operations email alert engine (Design Board 004):
- * - Immediate "Saving stopped" alert when the Ring link ends, or Google Drive disconnects or
- *   fills up (deduped).
+ * - Immediate "Saving stopped" alert when the Ring link ends, or Google Drive disconnects,
+ *   fills up or was never connected. Again after a week and then monthly, while it lasts.
  * - 15-minute double-check "Camera offline" alert with multi-camera coalescing (Wi-Fi first)
  *   and at most one offline email a day, or a week if the customer prefers that.
  * - Single "Camera back online" recovery email (only if an offline alert went out).
@@ -9,6 +9,7 @@
  * - Monthly Backup Health Digest per completed calendar month in the customer's time zone,
  *   omitting "past 180 days" in month 1 and stating the exact date the first clip turns 180 days old.
  */
+import { awaitingRenewal } from '../billing/ring.js';
 import type { DriveDestination } from '../drive/destination.js';
 import type { EmailTransport } from '../email/ses.js';
 import {
@@ -18,6 +19,7 @@ import {
   renderOfflineGapEmail,
   renderRingLinkEndedEmail,
   renderSavingStoppedEmail,
+  type StoppedReason,
 } from '../email/templates.js';
 import type { Logger } from '../log.js';
 import { DEFAULT_TIME_ZONE } from '../routes/account.js';
@@ -27,6 +29,7 @@ import type {
   CameraRecord,
   ClipRecord,
   OfflineGap,
+  PlanCoverage,
   RingConnection,
   Stores,
   User,
@@ -44,6 +47,8 @@ const OFFLINE_GROUP_WINDOW_MS = 15 * MINUTE_MS;
  * the email from customers whose first clip was saved long before it existed.
  */
 const FIRST_CLIP_NEWS_MS = 3 * DAY_MS;
+/** A customer who has only just paid may well be busy with connecting Google Drive. */
+const NO_DESTINATION_AFTER_MS = 60 * MINUTE_MS;
 
 export interface AlertEngineDeps {
   stores: Stores;
@@ -106,7 +111,7 @@ function previousMonth(year: number, month: number): {
 
 function isCameraInPlan(
   camera: CameraRecord,
-  coverage: { deviceIds: string[]; locationIds: string[]; expiresAt: number }[],
+  coverage: PlanCoverage[],
   at: number,
 ): boolean {
   return coverage.some(
@@ -156,6 +161,20 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     return `${deps.publicBaseUrl}/alerts/unsubscribe?token=${encodeURIComponent(token)}`;
   }
 
+  /**
+   * The key to send this under, or undefined while it is not due. One email is easily missed and
+   * the customer goes on paying, so it is sent again after a week and then every 30 days.
+   */
+  async function dueKey(accountId: string, problem: string, at: number) {
+    const sent = (await deps.stores.alerts.listDeliveries(accountId, 'saving_stopped')).filter(
+      ({ dedupeKey }) => dedupeKey === problem || dedupeKey.startsWith(`${problem}#`),
+    );
+    if (sent.length === 0) return problem;
+    const last = Math.max(...sent.map(({ sentAt }) => sentAt));
+    const pause = sent.length === 1 ? 7 * DAY_MS : 30 * DAY_MS;
+    return at - last >= pause ? `${problem}#${sent.length + 1}` : undefined;
+  }
+
   /** Ring no longer accepts our access, so nothing is saved until the customer links again. */
   async function processEndedLink(
     { accountId, linkedAt }: RingConnection,
@@ -171,8 +190,8 @@ export function createAlertEngine(deps: AlertEngineDeps) {
         expiresAt > billing.updatedAt && deviceIds.length + locationIds.length > 0,
     );
     if (!paid) return 0;
-    const dedupeKey = `ring_link_ended:${linkedAt}`;
-    if (await deps.stores.alerts.hasDelivered(accountId, 'saving_stopped', dedupeKey)) return 0;
+    const dedupeKey = await dueKey(accountId, `ring_link_ended:${linkedAt}`, at);
+    if (!dedupeKey) return 0;
 
     const rendered = renderRingLinkEndedEmail({
       emailsUrl: `${deps.publicBaseUrl}/settings/emails`,
@@ -261,6 +280,15 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     return 1;
   }
 
+  /** No Google Drive and no computer, and a clip has waited for one for a while. */
+  async function hasNowhereToSave(accountId: string, at: number): Promise<boolean> {
+    if ((await deps.stores.companions.listByAccount(accountId)).length > 0) return false;
+    return (await deps.stores.clips.listScheduled(accountId)).some(
+      ({ reason, createdAt }) =>
+        reason === 'no_destination' && at - createdAt >= NO_DESTINATION_AFTER_MS,
+    );
+  }
+
   async function processAccount(
     connection: RingConnection,
     user: User,
@@ -278,24 +306,33 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     const emailsUrl = `${deps.publicBaseUrl}/settings/emails`;
     let sent = 0;
 
-    // 1. Immediate "Saving stopped" alert (Google Drive disconnected or storage full).
+    // 1. Immediate "Saving stopped" alert (Google Drive disconnected, missing or full).
     if (hasActivePlan && prefs.savingStopped) {
-      let stoppedReason: { reason: 'drive_disconnected' | 'storage_full'; dedupeKey: string } | undefined;
+      let stopped: { reason: StoppedReason; dedupeKey: string | undefined } | undefined;
       if (deps.drive) {
         const driveRecord = await deps.stores.drive.get(accountId);
         if (driveRecord?.status === 'needs_reconnect') {
-          stoppedReason = {
+          stopped = {
             reason: 'drive_disconnected',
-            dedupeKey: `drive_disconnected:${driveRecord.connectedAt}`,
+            dedupeKey: await dueKey(
+              accountId,
+              `drive_disconnected:${driveRecord.connectedAt}`,
+              at,
+            ),
+          };
+        } else if (!driveRecord && (await hasNowhereToSave(accountId, at))) {
+          stopped = {
+            reason: 'no_destination',
+            dedupeKey: await dueKey(accountId, `no_destination:${connection.linkedAt}`, at),
           };
         }
       }
-      if (!stoppedReason) {
+      if (!stopped) {
         // Clips wait up to a day for space. Once Drive has room they stop waiting,
         // so a problem the customer already fixed never triggers another email.
         if (await deps.stores.clips.waitingForSpace(accountId, at - 3 * DAY_MS)) {
           const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone }).format(at);
-          stoppedReason = {
+          stopped = {
             reason: 'storage_full',
             dedupeKey: `storage_full:${dayKey}`,
           };
@@ -303,11 +340,11 @@ export function createAlertEngine(deps: AlertEngineDeps) {
       }
 
       if (
-        stoppedReason &&
-        !(await deps.stores.alerts.hasDelivered(accountId, 'saving_stopped', stoppedReason.dedupeKey))
+        stopped?.dedupeKey &&
+        !(await deps.stores.alerts.hasDelivered(accountId, 'saving_stopped', stopped.dedupeKey))
       ) {
         const rendered = renderSavingStoppedEmail({
-          reason: stoppedReason.reason,
+          reason: stopped.reason,
           openUrl: `${deps.publicBaseUrl}/ring/linked`,
           emailsUrl,
           stopUrl: stopUrlFor(user.id, 'saving_stopped'),
@@ -324,9 +361,9 @@ export function createAlertEngine(deps: AlertEngineDeps) {
         await deps.stores.alerts.recordDelivery({
           accountId,
           kind: 'saving_stopped',
-          dedupeKey: stoppedReason.dedupeKey,
+          dedupeKey: stopped.dedupeKey,
           sentAt: at,
-          data: { reason: stoppedReason.reason },
+          data: { reason: stopped.reason },
         });
         sent += 1;
       }
@@ -480,8 +517,9 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     }
 
     // 4. Monthly Backup Health Digest (once per completed calendar month in customer's time zone).
-    //    It can wait a day for the daily limit.
-    if (prefs.monthlyDigest && !(await sentLately([accountId], ['first_clip_saved'], at))) {
+    //    It can wait a day for the daily limit, and for a plan that Ring is probably renewing.
+    const renewing = !hasActivePlan && awaitingRenewal(billing, at).length > 0;
+    if (prefs.monthlyDigest && !renewing && !(await sentLately([accountId], ['first_clip_saved'], at))) {
       const ym = localYearMonth(at, timeZone);
       const prev = previousMonth(ym.year, ym.month);
       const ranges = timeRanges({ from: prev.fromDate, to: prev.toDate }, timeZone);
