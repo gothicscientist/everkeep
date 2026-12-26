@@ -110,7 +110,7 @@ The code to copy is [`motion.css`](design-boards/pine-v4/motion.css). See it in 
 | **Touch** | A button sinks, a card lifts | Under 0.3 s | Every time |
 | **A clip saves** | The card lands, its check draws, light leaves the card, the aurora lifts, the number rolls | About 2 s, never blocking | Each save while you watch |
 | **First clip** | The same moment, full screen: the sky lights up behind the pine | About 2 s | Once |
-| **Download a case** | Clips hop into the folder and the button fills | As long as the real download | Every case |
+| **Download a case file** | The button fills with the real progress, a check draws, and the label comes back after 3 s | As long as the real download | Every ZIP and PDF |
 | **Live** | The status dot and the aurora breathe slowly | 5 s, on a loop | While saving works. Still when it does not |
 
 - **Cause, then effect.** The clip lands first. Then its check draws. Then the light and the number answer. People should feel that *their* clip did it.
@@ -118,14 +118,14 @@ The code to copy is [`motion.css`](design-boards/pine-v4/motion.css). See it in 
 - **Move the button's face, not its shadow.** It stays smooth. ([Josh Comeau](https://www.joshwcomeau.com/animation/3d-button/), C)
 - **The reward is the result.** Show the clip, the check, the file. No points, no confetti, no "+1".
 - **Never block, never nag.** Only the live glow may keep moving. With the device's "reduce motion" setting on, nothing moves at all, buttons and cards included.
-- **Never claim early.** "Saved" and "Downloaded" play only after the real event, never on a timer.
+- **Never claim early.** "Saved" and "Downloaded" play only after the real event, never on a timer. If the page is in the background, the moment waits until the customer looks.
 
 ### Tactile polish for three core moments (zero gamification)
 
 | Moment | Pattern distilled from top utilities | How Everkeep applies it |
 |---|---|---|
 | **Timeline scrubbing** | **Apple Photos** (continuous thumbnail clarity, zero modal jumps) + **Copilot Money** (color-coded bars that answer to touch) | Synchronized multi-camera lanes on one clock rail. Saved clips stay evergreen, manual uploads carry an explicit gold `"Added by you"` tag, and offline gaps stay striped ember so silence is never hidden. Hovering or tapping a segment jumps straight to its inline clip note without leaving the timeline. |
-| **Export completion** | **Things 3** (items visibly gather into a physical destination) + **Flighty** (calm, unmistakable confirmation card with real data) | Pressing `Download case ZIP` shifts the button to `aria-busy` with real byte progress, then settles into a calm evergreen `Clear record ready` card displaying the real ZIP SHA-256 hash and file size. Satisfaction comes from holding a verifiable bundle, never confetti or badges. |
+| **Export completion** | **Things 3** (items visibly gather into a physical destination) + **Flighty** (calm, unmistakable confirmation card with real data) | Pressing `Download case ZIP` fills the button itself with real byte progress. Then a check draws, the button says `Downloaded` for 3 s, and the real file size stays under it. The summary PDF answers the same way. A partial or failed download never gets a check. Satisfaction comes from holding a verifiable bundle, never confetti or badges. |
 | **First-session activation** | **Lumy** (the sky itself confirms the state) + **Flighty** (one immediate real artifact before asking for anything else) | Keep first link + Drive connect to three short steps, land directly on a live status hero (aurora breathing only once saving is actually active), and surface the very first saved clip large at the top with a crisp check draw. For returning devices, email magic-link + 6-digit code avoids password friction while keeping a one-tap Ring relink path visible. |
 
 **We never use** growing or dying trees, badges, medals, streaks, levels, points, guilt, fake countdowns, invented discounts, pre-ticked extras or random prizes. Good tools bring people back. Tricks bring refunds.

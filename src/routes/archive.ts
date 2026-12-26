@@ -378,16 +378,21 @@ ${active}
     const length = clipLength(clip);
     const files = clip.saved?.fileIds ?? [];
     const primaryHref = files[0] ? driveUrl(files[0]) : undefined;
+    // Each part brings its own dot, which is cut off when that part starts a new line.
+    const part = (words: string, state?: string) =>
+      ` <span class="part${state ? ` clip-state ${state}` : ''}"><span class="dot">·</span> ${words}</span>`;
     // Visual-first: saved clips show clean 2-line metadata (zero repeated "Saved on Google Drive").
     const statusBadge =
       clip.status === 'saved'
         ? clip.partial
-          ? ' · <span class="clip-state waiting">Partial</span>'
+          ? part('Partial', 'waiting')
           : !clip.saved && item.onPc
-            ? ' · <span class="clip-state saved">On PC</span>'
+            ? part('On PC', 'saved')
             : ''
-        : ` · <span class="clip-state ${clip.status === 'waiting' ? 'waiting' : 'bad'}">${escapeHtml(clipStatus(clip, item.onPc))}${clip.partial ? ' · Partial' : ''}</span>`;
-    const inner = `${thumb(clip, camera)}<div class="clip-body"><p class="clip-title">${clipType(clip)} <span class="clip-cam"><span class="dot">·</span> ${where}</span></p><p class="clip-meta">${time}${length ? ` · ${length}` : ''}${statusBadge}</p></div>`;
+        : [escapeHtml(clipStatus(clip, item.onPc)), ...(clip.partial ? ['Partial'] : [])]
+            .map((words) => part(words, clip.status === 'waiting' ? 'waiting' : 'bad'))
+            .join('');
+    const inner = `${thumb(clip, camera)}<div class="clip-body"><p class="clip-title">${clipType(clip)} <span class="clip-cam"><span class="dot">·</span> ${where}</span></p><p class="clip-meta"><span>${time}</span>${length ? part(length) : ''}${statusBadge}</p></div>`;
     const main = primaryHref
       ? `<a class="clip-main" href="${primaryHref}">${inner}</a>`
       : `<div class="clip-main">${inner}</div>`;
@@ -568,7 +573,7 @@ ${active}
     const lastSeen = lastClip && dateAndTime(lastClip.eventTime, timeZone);
     const last = lastClip &&
       lastSeen && {
-        label: `${cameras.find(({ deviceId }) => deviceId === lastClip.deviceId)?.name ?? lastClip.deviceName ?? 'Camera'}, ${lastSeen.date}, ${lastSeen.time}`,
+        label: `${cameras.find(({ deviceId }) => deviceId === lastClip.deviceId)?.name ?? lastClip.deviceName ?? 'Camera'}, ${lastSeen.date}, ${lastSeen.time.replace(/ (?=[AP]M$)/, '\u00a0')}`,
         url: lastFile && driveUrl(lastFile),
         recent: lastClip.eventTime > now() - DAY_MS,
         newest: latest?.clip?.id === lastClip.id,

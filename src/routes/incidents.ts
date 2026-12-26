@@ -375,7 +375,8 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
             ? 'Drop in your own MP4 below, or come back after your cameras save a clip. Once clips are attached, you can download the full case bundle here.'
             : 'Connect Google Drive to start saving clips and adding your own MP4s. Once clips are attached, you can download the full case bundle here.';
       const notesPdfBtn = incident.note.trim()
-        ? `<div class="row"><a class="btn soft" href="/incidents/${encodedId}/summary.pdf"><span>Download summary (PDF)</span></a></div>`
+        ? `<div class="row"><a class="btn soft" data-pdf href="/incidents/${encodedId}/summary.pdf"><span>Download summary (PDF)</span></a></div>
+  <p class="pack-status" data-export-status role="status"></p>`
         : '';
       const driveLinkBtn = !driveReady
         ? `<div class="row"><a class="btn gold" href="/ring/linked"><span>Connect Google Drive</span></a></div>`
@@ -433,19 +434,18 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
 
       const buttonsHtml = state !== 'ready'
         ? `<div class="row">
-    <a class="btn" href="/incidents/${encodedId}/summary.pdf"><span>Summary PDF</span></a>
+    <a class="btn" data-pdf href="/incidents/${encodedId}/summary.pdf"><span>Summary PDF</span></a>
     <a class="btn soft" data-export-trigger href="/incidents/${encodedId}/export.zip"><span>Bundle ZIP</span></a>
   </div>`
         : `<div class="row">
     <a class="btn gold" data-export-trigger href="/incidents/${encodedId}/export.zip"><span>Download ZIP</span></a>
-    <a class="btn soft" href="/incidents/${encodedId}/summary.pdf"><span>Summary PDF</span></a>
+    <a class="btn soft" data-pdf href="/incidents/${encodedId}/summary.pdf"><span>Summary PDF</span></a>
   </div>`;
 
       heroHtml = `<section class="panel m-case" data-state="idle" data-export-url="/incidents/${encodedId}/export.zip">
   <div class="row inc-facts">${factChips.join('')}</div>
   ${noticeHtml}
   ${buttonsHtml}
-  <div class="pack-bar" aria-hidden="true"><div class="bar"></div></div>
   <p class="pack-status" data-export-status role="status">${statusNotes.join(' ')}</p>
 </section>`;
     }

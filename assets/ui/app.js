@@ -1,4 +1,4 @@
-/* global window, document, fetch, Blob, URL, DOMParser, setTimeout, HTMLElement, HTMLAnchorElement, FormData */
+/* global window, document, fetch, Blob, URL, DOMParser, setTimeout, FormData */
 /* Progressive enhancement for Everkeep Pine v4 Aurora.
  * Follows motion.css contract strictly: zero fake timers claiming success.
  * Every progress or success state is driven solely by real network/server events.
@@ -53,43 +53,68 @@
     if (img.complete && img.naturalWidth === 0 && img.loading !== 'lazy') hideBroken(img);
   }
 
-  // 2. Real byte-progress Case Bundle ZIP download driving .m-case[data-state].
+  // 2. Case downloads. The button fills with the real share of bytes, and its check is drawn only
+  // after the last byte. A new tab, a saved link and a browser without this script get the plain link.
   const formatBytes = (bytes) => {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   };
-  const caseBox = document.querySelector('.m-case[data-export-url]');
-  const exportBtn = caseBox?.querySelector('[data-export-trigger]');
-  const statusEl = caseBox?.querySelector('[data-export-status]');
-  if (caseBox instanceof HTMLElement && exportBtn instanceof HTMLAnchorElement) {
-    exportBtn.addEventListener('click', async (event) => {
+  /** Puts words over a button's own label, so the button keeps its size. No words: the label is back. */
+  const showOn = (button, state, words = '') => {
+    button.querySelector('.now')?.remove();
+    if (!state) {
+      delete button.dataset.get;
+      return;
+    }
+    button.dataset.get = state;
+    const now = document.createElement('i');
+    now.className = 'now';
+    now.setAttribute('aria-hidden', 'true'); // the status line says it
+    if (state === 'done') {
+      const mark = document.createElement('span');
+      mark.className = 'mark';
+      mark.textContent = '✓';
+      now.append(mark);
+    }
+    now.append(words);
+    button.firstElementChild.append(now);
+  };
+  /** Gets one file with this button. `finish` hears how it ended, and says whether that is a full success. */
+  const downloads = (button, { type, name, what, start = () => {}, finish, fail = () => {} }) => {
+    const status = button.closest('.panel')?.querySelector('[data-export-status]');
+    const say = (tone, ...words) => {
+      if (!status) return;
+      status.replaceChildren(...words);
+      status.dataset.tone = tone;
+    };
+    button.addEventListener('click', async (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey) return; // a new tab or window
       event.preventDefault();
-      if (caseBox.dataset.state === 'packing') return;
-      const url = caseBox.dataset.exportUrl;
-      if (!url) return;
-
-      caseBox.dataset.state = 'packing';
-      exportBtn.setAttribute('aria-busy', 'true');
-      caseBox.style.setProperty('--progress', '0');
-      if (statusEl) statusEl.textContent = 'Preparing case bundle…';
-
+      if (button.hasAttribute('aria-busy')) return;
+      const filled = (share) => button.style.setProperty('--progress', share);
+      const stop = (...words) => {
+        button.removeAttribute('aria-busy');
+        showOn(button);
+        filled('0');
+        fail();
+        say('bad', ...words);
+      };
+      button.setAttribute('aria-busy', 'true');
+      filled('0');
+      showOn(button, 'busy', 'Preparing…');
+      start();
+      say('', `Preparing ${what}…`);
       try {
-        const response = await fetch(url, { credentials: 'same-origin' });
+        const response = await fetch(button.getAttribute('href'), { credentials: 'same-origin' });
         if (response.status === 401) {
-          caseBox.dataset.state = 'error';
-          exportBtn.removeAttribute('aria-busy');
-          if (statusEl) {
-            const signIn = document.createElement('a');
-            signIn.href = '/auth/sign-in';
-            signIn.textContent = 'Sign in again';
-            statusEl.replaceChildren('You are signed out. ', signIn, ', then download the bundle.');
-          }
+          const signIn = document.createElement('a');
+          signIn.href = '/auth/sign-in';
+          signIn.textContent = 'Sign in again';
+          stop('You are signed out. ', signIn, `, then download the ${what === 'PDF' ? 'PDF' : 'bundle'}.`);
           return;
         }
-        if (!response.ok || !response.body) {
-          throw new Error(`HTTP ${response.status}`);
-        }
+        if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
         const total = Number(response.headers.get('content-length')) || 0;
         const reader = response.body.getReader();
         const chunks = [];
@@ -97,53 +122,75 @@
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-          if (value) {
-            chunks.push(value);
-            received += value.byteLength;
-            if (total > 0) {
-              const progress = Math.min(1, received / total);
-              caseBox.style.setProperty('--progress', progress.toFixed(3));
-              if (statusEl) {
-                statusEl.textContent = `Downloading case bundle… ${Math.floor(progress * 100)}%`;
-              }
-            }
+          if (!value) continue;
+          if (received === 0) say('', `Downloading ${what}…`);
+          chunks.push(value);
+          received += value.byteLength;
+          if (total > 0) {
+            const share = Math.min(1, received / total);
+            filled(share.toFixed(3));
+            button.querySelector('.now').textContent = `${Math.floor(share * 100)}%`;
           }
         }
-        const blob = new Blob(chunks, { type: 'application/zip' });
-        const disp = response.headers.get('content-disposition') || '';
-        const match = /filename="([^"]+)"/.exec(disp);
-        const filename = match ? match[1] : 'everkeep-case-bundle.zip';
-        const objectUrl = URL.createObjectURL(blob);
+        const objectUrl = URL.createObjectURL(new Blob(chunks, { type }));
         const a = document.createElement('a');
         a.href = objectUrl;
-        a.download = filename;
+        a.download = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') || '')?.[1] ?? name;
         document.body.appendChild(a);
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
 
-        // The server says how many saved videos the ZIP could not hold. Then this is not "done".
-        const included = Number(response.headers.get('everkeep-videos-included')) || 0;
-        const leftOut = Number(response.headers.get('everkeep-videos-left-out')) || 0;
-        caseBox.style.setProperty('--progress', '1');
-        caseBox.dataset.state = leftOut > 0 ? 'partial' : 'done';
-        exportBtn.removeAttribute('aria-busy');
-        if (statusEl) {
-          const size = formatBytes(received);
-          const missing = `${leftOut} ${leftOut === 1 ? 'video was' : 'videos were'} left out.`;
-          if (leftOut === 0) statusEl.textContent = `Clear record downloaded (${size}).`;
-          else if (included === 0) {
-            statusEl.textContent = `Only the summary PDF was downloaded (${size}). ${missing} The PDF says why.`;
-          } else {
-            statusEl.textContent = `Downloaded with ${included} of ${included + leftOut} videos (${size}). ${missing} The PDF says why.`;
-          }
+        filled('1');
+        button.removeAttribute('aria-busy');
+        const { full, words } = finish(response, formatBytes(received));
+        say(full ? 'ok' : 'bad', words);
+        if (!full) {
+          showOn(button);
+          return;
         }
+        showOn(button, 'done', 'Downloaded');
+        const shown = button.querySelector('.now');
+        setTimeout(() => {
+          if (shown.isConnected) showOn(button); // ready to download again
+        }, 3000);
       } catch {
-        caseBox.dataset.state = 'error';
-        exportBtn.removeAttribute('aria-busy');
-        caseBox.style.setProperty('--progress', '0');
-        if (statusEl) statusEl.textContent = 'Download could not finish. Try again.';
+        stop('Download could not finish. Try again.');
       }
+    });
+  };
+  for (const button of document.querySelectorAll('[data-pdf]')) {
+    downloads(button, {
+      type: 'application/pdf',
+      name: 'everkeep-case-summary.pdf',
+      what: 'PDF',
+      finish: (_, size) => ({ full: true, words: `Summary PDF downloaded (${size}).` }),
+    });
+  }
+  const caseBox = document.querySelector('.m-case');
+  const exportBtn = caseBox?.querySelector('[data-export-trigger]');
+  if (exportBtn) {
+    downloads(exportBtn, {
+      type: 'application/zip',
+      name: 'everkeep-case-bundle.zip',
+      what: 'case bundle',
+      start: () => (caseBox.dataset.state = 'packing'),
+      fail: () => (caseBox.dataset.state = 'error'),
+      // The server says how many saved videos the ZIP could not hold. Then this is not "done".
+      finish: ({ headers }, size) => {
+        const included = Number(headers.get('everkeep-videos-included')) || 0;
+        const leftOut = Number(headers.get('everkeep-videos-left-out')) || 0;
+        caseBox.dataset.state = leftOut > 0 ? 'partial' : 'done';
+        if (leftOut === 0) return { full: true, words: `Clear record downloaded (${size}).` };
+        const missing = `${leftOut} ${leftOut === 1 ? 'video was' : 'videos were'} left out. The PDF says why.`;
+        return {
+          full: false,
+          words:
+            included === 0
+              ? `Only the summary PDF was downloaded (${size}). ${missing}`
+              : `Downloaded with ${included} of ${included + leftOut} videos (${size}). ${missing}`,
+        };
+      },
     });
   }
 
@@ -273,7 +320,7 @@
       const before = new Map(
         [...document.querySelectorAll('[data-clip]')].map((row) => [row.dataset.clip, row.dataset.status]),
       );
-      const hadNone = live().dataset.kept === '0';
+      const keptBefore = Number(live().dataset.kept);
       const putBack = holdPlace();
       const wordsBefore = words();
       for (const part of ['[data-live-poll]', '[data-live-notice]', '[data-live-offer]', '[data-live-list]']) {
@@ -282,11 +329,15 @@
         if (old && next && !old.isEqualNode(next)) old.replaceWith(next);
       }
       // The first save, seen happening: the server said none, and now it says at least one.
-      if (hadNone && live().matches('.m-first')) live().classList.add('go');
+      // Any later save lifts the sky a little.
+      const first = keptBefore === 0 && live().matches('.m-first');
+      if (first) live().classList.add('go');
+      else if (Number(live().dataset.kept) > keptBefore) live().classList.add('m-save', 'go');
       if (words() !== wordsBefore) document.querySelector('[data-live-said]').textContent = words();
-      // Only a clip that this page showed as waiting, and that the server now calls saved.
+      // Only a clip that this page showed as waiting, and that the server now calls saved. The first
+      // clip counts too when it was copied between two checks.
       for (const row of document.querySelectorAll('[data-clip][data-status="saved"]')) {
-        if (before.get(row.dataset.clip) === 'waiting') row.classList.add('just-saved');
+        if (first || before.get(row.dataset.clip) === 'waiting') row.classList.add('just-saved');
       }
       // The keyboard stays where it was: on the same control of the same clip, or else on that clip's menu.
       if (focused && focused !== document.body && !focused.isConnected) {
@@ -319,8 +370,9 @@
         // No connection: the old version stays on the page, so the next check tries again.
       }
     };
-    window.setInterval(poll, 30_000);
-    // A phone or laptop that was asleep checks at once.
+    // Nobody looks at a hidden page, and a save should be seen: that page waits.
+    window.setInterval(() => (document.hidden ? undefined : poll()), 30_000);
+    // A page that was hidden, or a phone that was asleep, checks at once.
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) void poll();
     });
