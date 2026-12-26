@@ -218,8 +218,8 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
             },
           }),
         });
-      const camera = (state: 'online' | 'offline') =>
-        stores.cameras.observe({ accountId, deviceId: 'cam-1', at: time.now, state, source: 'event' });
+      const camera = (state: 'online' | 'offline', account = accountId) =>
+        stores.cameras.observe({ accountId: account, deviceId: 'cam-1', at: time.now, state, source: 'event' });
       const run = async () => {
         const before = mail.sent.length;
         await ctx.alerts.runDue();
@@ -333,6 +333,89 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
       expect(sent).toHaveLength(2);
       expect(sent[0]).toBe('Front Door is offline');
       expect(sent[1]).toMatch(/^1 clip saved in /);
+    });
+
+    describe('one routine email a day, across all Ring accounts of a customer', () => {
+      const BACK = 'Front Door is back online';
+      const OFFLINE = 'Front Door is offline';
+
+      /** Two Ring accounts, each with a camera that has just been reported offline. */
+      async function twoOffline() {
+        const c = await customer();
+        await c.addAccount('acct-second', 'code-second');
+        for (const account of ['acct-first', 'acct-second']) {
+          await c.camera('online', account);
+          await c.stores.cameras.observe({
+            accountId: account,
+            deviceId: 'cam-1',
+            at: c.time.now + 60_000,
+            state: 'offline',
+            source: 'event',
+          });
+        }
+        c.time.now += 20 * 60_000;
+        // Offline alerts are not routine: neither waits for the other.
+        expect(await c.run()).toEqual([OFFLINE, OFFLINE]);
+        c.time.now += 60_000;
+        return c;
+      }
+
+      it('holds the second back-online email for a day, and then sends it', async () => {
+        const c = await twoOffline();
+        await c.camera('online', 'acct-first');
+        await c.camera('online', 'acct-second');
+        expect(await c.run()).toEqual([BACK]);
+        c.time.now += DAY - 1;
+        expect(await c.run()).toEqual([]);
+        c.time.now += 1;
+        expect(await c.run()).toEqual([BACK]);
+        c.time.now += DAY;
+        expect(await c.run()).toEqual([]);
+      });
+
+      it('does not say that a camera is back when it went offline again meanwhile', async () => {
+        const c = await twoOffline();
+        await c.camera('online', 'acct-first');
+        await c.camera('online', 'acct-second');
+        expect(await c.run()).toEqual([BACK]);
+        c.time.now += DAY - 60 * 60_000;
+        await c.camera('offline', 'acct-second');
+        c.time.now += 60 * 60_000;
+        // The offline alert does not wait, and the old good news is no longer true.
+        expect(await c.run()).toEqual([OFFLINE]);
+        c.time.now += 30 * 60_000;
+        await c.camera('online', 'acct-second');
+        // One camera, although it was offline twice.
+        expect(await c.run()).toEqual([BACK]);
+        expect(c.mail.sent.at(-1)!.text).toContain('1 hr 30 min');
+        c.time.now += DAY;
+        expect(await c.run()).toEqual([]);
+      });
+
+      it('sends one monthly summary a day, before news of a camera that is back', async () => {
+        const c = await customer();
+        await c.addAccount('acct-second', 'code-second');
+        await c.stores.alerts.setPrefs(c.user.id, { monthlyDigest: true }, c.time.now);
+        await c.camera('online');
+        // The last evening of a month, so the summaries are due the next morning.
+        const today = new Date(c.time.now);
+        c.time.now = Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1, 2);
+        await c.save('clip');
+        await c.save('clip-2', { account: 'acct-second' });
+        expect(await c.run()).toEqual([FIRST]);
+        await c.camera('offline');
+        c.time.now += DAY;
+        expect(await c.run()).toEqual([OFFLINE, expect.stringMatching(/^1 clip saved in /)]);
+        await c.camera('online');
+        c.time.now += DAY - 1;
+        expect(await c.run()).toEqual([]);
+        c.time.now += 1;
+        expect(await c.run()).toEqual([expect.stringMatching(/^1 clip saved in /)]);
+        c.time.now += DAY;
+        expect(await c.run()).toEqual([BACK]);
+        c.time.now += DAY;
+        expect(await c.run()).toEqual([]);
+      });
     });
   });
 

@@ -35,6 +35,7 @@ describe('Ring HTTP Retry-After and 406 WAF handling', () => {
     let calls = 0;
     const http = createRingHttp({
       userAgent: 'Everkeep/0.1.0',
+      random: () => 0,
       now: () => NOW,
       sleep: async (ms) => {
         waits.push(ms);
@@ -83,6 +84,7 @@ describe('Ring HTTP Retry-After and 406 WAF handling', () => {
       tokenUrl: 'https://oauth.ring.com/oauth/token',
       apiBaseUrl: 'https://api.amazonvision.com',
       http: longHttp,
+      random: () => 0,
       now: () => NOW,
     });
 
@@ -95,6 +97,65 @@ describe('Ring HTTP Retry-After and 406 WAF handling', () => {
     });
     expect(longCalls).toBe(1);
     expect(longWaits).toEqual([]);
+  });
+
+  it('adds up to a second to every wait after a 429, and never waits less than Ring asked', async () => {
+    let clock = NOW;
+    let limited = true;
+    let wake!: () => void;
+    const asleep = new Promise<void>((resolve) => (wake = resolve));
+    const waits: number[] = [];
+    const rolls = [0.25, 0.999];
+    const http = createRingHttp({
+      userAgent: 'Everkeep/0.1.0',
+      random: () => rolls.shift()!,
+      now: () => clock,
+      sleep: async (ms) => {
+        waits.push(ms);
+        await asleep;
+      },
+      fetch: async () => {
+        if (!limited) return Response.json({});
+        limited = false;
+        return new Response(null, { status: 429, headers: { 'Retry-After': '3' } });
+      },
+    });
+    const get = (hardwareId: string) =>
+      http({
+        operation: 'device list',
+        method: 'GET',
+        url: 'https://api.amazonvision.com/v1/devices',
+        accessToken: 'tok',
+        hardwareId,
+      });
+    // The second request is held by the first one's 429. They must not come back together.
+    const first = get('hw-1');
+    await vi.waitFor(() => expect(waits).toHaveLength(1));
+    const second = get('hw-2');
+    await vi.waitFor(() => expect(waits).toHaveLength(2));
+    clock = NOW + 5_000;
+    wake();
+    expect((await first).status).toBe(200);
+    expect((await second).status).toBe(200);
+    expect(waits).toEqual([3_250, 3_999]);
+
+    // A long wait goes to the caller's queue, with its own share on top.
+    const client = createRingClient({
+      clientId: 'c',
+      clientSecret: 's',
+      tokenUrl: 'https://oauth.ring.com/oauth/token',
+      apiBaseUrl: 'https://api.amazonvision.com',
+      now: () => NOW,
+      random: () => 0.5,
+      http: createRingHttp({
+        userAgent: 'Everkeep/0.1.0',
+        now: () => NOW,
+        fetch: async () => new Response('{}', { status: 429, headers: { 'Retry-After': '60' } }),
+      }),
+    });
+    await expect(
+      client.getSubscriptions({ accessToken: 'tok', hardwareId: 'hw-1' }),
+    ).rejects.toMatchObject({ httpStatus: 429, retryAfterMs: 60_500 });
   });
 
   it('never retries HTTP 406 and emits the structured alarm log', async () => {
@@ -384,7 +445,10 @@ describe('Backup worker and device_removed preflight hardening', () => {
     await ctx.queue.idle();
 
     forceStatus = { status: 429, retryAfter: '120' };
+    // Without the random extra, to check the time exactly.
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
     await ctx.backup.runDue();
+    random.mockRestore();
     const [after429] = await ctx.stores.clips.listByAccount(account.accountId);
     expect(after429?.status).toBe('waiting');
     expect(after429?.nextAttemptAt).toBe(NOW + 120 * SECOND);

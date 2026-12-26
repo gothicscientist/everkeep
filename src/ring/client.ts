@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 import { readBody } from '../readBody.js';
-import { parseRetryAfterMs, RingApiError, type RingFetch, type RingRequest } from './http.js';
+import { jitterMs, parseRetryAfterMs, RingApiError, type RingFetch, type RingRequest } from './http.js';
 
 export interface RingTokens {
   accessToken: string;
@@ -150,6 +150,8 @@ export interface RingClientOptions {
   now?: () => number;
   maxClipBytes?: number;
   maxPictureBytes?: number;
+  /** From 0 up to 1. For tests. */
+  random?: () => number;
 }
 
 const DEFAULT_MAX_CLIP_BYTES = 512 * 1024 * 1024;
@@ -212,7 +214,13 @@ export function createRingClient(options: RingClientOptions) {
       response.status === 429 || response.status === 503
         ? parseRetryAfterMs(response.headers.get('retry-after'), now())
         : undefined;
-    return new RingApiError(operation, response.status, retryAfterMs);
+    // The caller's queue waits this long, and everything it holds was refused at the same time.
+    const jitter = response.status === 429 ? jitterMs(options.random) : 0;
+    return new RingApiError(
+      operation,
+      response.status,
+      retryAfterMs === undefined ? undefined : retryAfterMs + jitter,
+    );
   }
 
   async function request(details: RingRequest): Promise<Response> {
@@ -514,7 +522,12 @@ export function createRingClient(options: RingClientOptions) {
       return { data: await readMedia(response, maxClipBytes, 'media download'), partial };
     },
 
-    /** One small JPEG from Ring's own recording. Undefined when we cannot read what Ring sent. */
+    /**
+     * One JPEG from Ring's own recording, shown as a small picture. Ring's watermark has a fixed
+     * size, so at 320x180 it takes up a 16 times larger share of the picture. Full HD
+     * would cost the customer about twice the data for a picture this small on the page.
+     * Undefined when we cannot read what Ring sent.
+     */
     async downloadPicture(
       auth: RingAuth,
       deviceId: string,
@@ -527,7 +540,7 @@ export function createRingClient(options: RingClientOptions) {
         {
           type: 'at_timestamp',
           timestamp: at,
-          image_options: { format: 'jpeg', resolution: { width: 320, height: 180 } },
+          image_options: { format: 'jpeg', resolution: { width: 1280, height: 720 } },
           ...module(componentId),
         },
         10_000,

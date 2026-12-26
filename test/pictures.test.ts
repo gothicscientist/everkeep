@@ -69,7 +69,7 @@ describe('clip pictures', () => {
     expect(JSON.parse(ask!.body)).toEqual({
       type: 'at_timestamp',
       timestamp: AT,
-      image_options: { format: 'jpeg', resolution: { width: 320, height: 180 } },
+      image_options: { format: 'jpeg', resolution: { width: 1280, height: 720 } },
       components: [{ component_id: 'lens-2' }],
     });
     expect(download!.headers).not.toHaveProperty('Authorization');
