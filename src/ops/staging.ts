@@ -565,8 +565,12 @@ async function onServer(
         Command.CommandId,
         '--instance-id',
         server,
-      ])) as { Status: string; StandardOutputContent?: string };
+      ])) as { Status: string; StatusDetails?: string; StandardOutputContent?: string };
       if (['Pending', 'InProgress', 'Delayed', 'Cancelling'].includes(result.Status)) return undefined;
+      // Seen when the sign-in was 21 hours old, although every other call still worked.
+      if (result.StatusDetails === 'AccessDenied') {
+        throw new Error('AWS did not let the command reach the server. Sign in again with "aws login --profile everkeep"');
+      }
       return { ok: result.Status === 'Success', output: (result.StandardOutputContent ?? '').trim() };
     } catch (error) {
       // Not known everywhere in the first moment.

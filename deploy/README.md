@@ -8,7 +8,7 @@ There are two kinds, from the same template. **Staging** is off until it is need
 
 ## Staging
 
-You need the AWS CLI signed in as the profile `everkeep`. Copy [`staging.env.example`](staging.env.example) to `~/.everkeep/staging.env` and fill in `ALARM_EMAIL`. Settings that are already in `/everkeep/settings` are kept.
+You need the AWS CLI signed in as the profile `everkeep`. Sign in on the same day (`aws login --profile everkeep`): with an old sign-in AWS starts the server, but does not pass commands to it. Copy [`staging.env.example`](staging.env.example) to `~/.everkeep/staging.env` and fill in `ALARM_EMAIL`. Settings that are already in `/everkeep/settings` are kept.
 
 | `npm run staging …` | What it does |
 |---|---|
