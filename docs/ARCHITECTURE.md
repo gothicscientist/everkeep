@@ -116,7 +116,7 @@
 ```mermaid
 flowchart LR
   R[Ring API and webhooks]
-  subgraph AWS[AWS us-east-1, fixed IP]
+  subgraph AWS[AWS us-east-2, fixed IP]
     S[Caddy + Node/TypeScript server]
     D[(SQLite file: data and webhook queue)]
     K[KMS and SES]
@@ -158,7 +158,7 @@ flowchart LR
 | Store video in our cloud | Storage and transfer cost, larger deletion and breach duties. |
 | Go for the companion | Smaller program, but packet and naming code would be written twice. |
 
-**Known trade-off:** one machine is a single point of failure, and we own the backups. Ring retries webhooks for over an hour and dead-letters for 72 h; automatic instance recovery, database copies in S3 and an uptime alarm are enough for launch. A restore brings back older Ring tokens, so customers whose token has rotated since would have to link again. It repeats the account deletions made since that copy by itself. Copies are gone within 14 days, as the privacy page promises, so there are no disk snapshots.
+**Known trade-off:** one machine is a single point of failure, and we own the backups. Ring retries webhooks for over an hour and dead-letters for 72 h; automatic instance recovery, database copies in S3 and an uptime alarm are enough for launch. The alarm checks from the same AWS Region, so it stays silent if the whole Region is down. A restore brings back older Ring tokens, so customers whose token has rotated since would have to link again. It repeats the account deletions made since that copy by itself. Copies are gone within 14 days, as the privacy page promises, so there are no disk snapshots.
 
 ### 4.1 Cost
 
