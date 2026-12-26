@@ -737,7 +737,7 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
       monthlyDigest: false,
     });
     const weekly = await request(ctx.app).get('/settings/emails').set('Cookie', cookie).expect(200);
-    expect(weekly.text).toContain('<option value="week" selected>Once a week</option>');
+    expect(weekly.text).toContain('<option value="week" selected>Weekly</option>');
     expect(weekly.text).not.toContain('<option value="day" selected>');
     expect(weekly.text.match(/type="checkbox"/g)).toHaveLength(3);
     // How often sits under the offline choice, not beside it as a fourth setting.

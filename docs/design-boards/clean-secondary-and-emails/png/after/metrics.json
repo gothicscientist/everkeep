@@ -40,11 +40,11 @@
     "height": 800
   },
   "06-alerts-emails-mobile": {
-    "words": 25,
+    "words": 21,
     "height": 844
   },
   "06-alerts-emails-desktop": {
-    "words": 27,
+    "words": 23,
     "height": 800
   },
   "07-alerts-unsubscribe-mobile": {
@@ -141,6 +141,14 @@
   },
   "email-11-back-online-several-390": {
     "words": 44,
+    "height": 844
+  },
+  "email-12-back-online-long-320": {
+    "words": 39,
+    "height": 760
+  },
+  "email-12-back-online-long-390": {
+    "words": 39,
     "height": 844
   }
 }
