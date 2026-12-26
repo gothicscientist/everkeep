@@ -158,7 +158,7 @@ describe('incident timeline lanes', () => {
         const from = random();
         return clip(statuses[Math.floor(random() * 5)]!, from, from + random() * 0.2);
       });
-      for (const size of [{ min: 19, step: 1 }, { min: 1.5, step: 0.25 }]) {
+      for (const size of [{ min: 6, step: 1, reserve: 19 }, { min: 1.5, step: 0.25 }]) {
         const { blocks, rows } = layoutLane(items, size);
         expect(blocks.flatMap((b) => b.items).sort()).toEqual(items.map((i) => i.item).sort());
         expect(rows).toBeLessThanOrEqual(5);
@@ -166,13 +166,29 @@ describe('incident timeline lanes', () => {
           expect(a.left).toBeGreaterThanOrEqual(0);
           expect(a.left + a.width).toBeLessThanOrEqual(100);
           expect(a.width).toBeGreaterThanOrEqual(size.min);
+          // Where the narrowest phone draws it, with 44 px as 19% of the lane.
+          const drawn = ({ left, width }: typeof a) => {
+            const least = size.reserve ?? 0;
+            const from = Math.min(left, 100 - least);
+            return { from, to: from + Math.max(width, least) };
+          };
           for (const b of blocks.slice(i + 1)) {
-            const apart = a.left + a.width <= b.left || b.left + b.width <= a.left;
+            const apart = drawn(a).to <= drawn(b).from || drawn(b).to <= drawn(a).from;
             expect(a.row !== b.row || apart).toBe(true);
           }
         }
       }
     }
+  });
+
+  it('keeps clips hours apart on a two-day incident as separate blocks', () => {
+    const hours = [0, 4, 8, 30, 47];
+    const { blocks, rows } = layoutLane(
+      hours.map((hour) => clip('saved', hour / 48)),
+      { min: 6, step: 1, reserve: 19 },
+    );
+    expect(blocks.map((b) => b.items.length)).toEqual([1, 1, 1, 1, 1]);
+    expect(rows).toBeLessThanOrEqual(3);
   });
 
   it('keeps the end of a block open when the end of one of its gaps is not known', () => {
@@ -186,8 +202,9 @@ describe('incident timeline lanes', () => {
 
   it('has a style for each place that the page can use', () => {
     const css = readFileSync(new URL('../assets/ui/pine-v4.css', import.meta.url), 'utf8');
-    for (let i = 0; i <= 92; i++) expect(css).toContain(`.l-${i} { left: ${i}%; }`);
-    for (let i = 8; i <= 100; i++) expect(css).toContain(`.w-${i} { width: ${i}%; }`);
+    for (let i = 0; i <= 94; i++) expect(css).toContain(`.l-${i} { --l: ${i}%; }`);
+    expect(css).toContain('left: min(var(--l), 100% - 44px); min-width: 44px;');
+    for (let i = 6; i <= 100; i++) expect(css).toContain(`.w-${i} { width: ${i}%; }`);
     for (let i = 2; i <= 5; i++) expect(css).toContain(`.rows-${i} { --rows: ${i}; }`);
     for (let i = 1; i <= 4; i++) expect(css).toContain(`.r-${i} { --r: ${i}; }`);
   });
@@ -200,7 +217,7 @@ describe('incident timeline lanes', () => {
     const track = page.split('class="lane-track')[1]!.split('</div>')[0]!;
     expect(track).toMatch(/^ rows-2"/);
     expect(track).toMatch(/lane-seg l-0 w-\d+" [^>]*title="28 clips, 10:00 AM to 2:30 PM. Saved"[^>]*><b>28<\/b>/);
-    expect(track).toMatch(/lane-seg unsaved l-\d+ w-19 r-1"/);
+    expect(track).toMatch(/lane-seg unsaved l-\d+ w-6 r-1"/);
   });
 });
 
