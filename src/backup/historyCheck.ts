@@ -230,7 +230,7 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
       );
       let key = resume?.key;
       /** The pages so far cover everything from here on. */
-      let covered = to;
+      let covered = resume?.covered ?? to;
 
       for (;;) {
         if (stopped || pages >= maxPages || account.room <= 0) return false;
@@ -260,7 +260,7 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
         covered = reached;
         if (isLast || oldest < from) break;
         key = page.next;
-        position.unfinished = { key: key!, to };
+        position.unfinished = { key: key!, to, covered };
         await stores.historyPositions.put(position);
       }
       position.checkedTo = Math.max(position.checkedTo ?? 0, to);
