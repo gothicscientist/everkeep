@@ -167,7 +167,7 @@ export function compose(deps: ComposeDeps) {
     now: deps.now,
   });
 
-  /** Google Drive was connected since the last check for missed clips. */
+  /** Google Drive or a computer was connected since the last check for missed clips. */
   const justConnected = new Set<string>();
   let drive;
   if (deps.drive) {
@@ -234,6 +234,7 @@ export function compose(deps: ComposeDeps) {
         logger,
         publicBaseUrl: config.publicBaseUrl,
         packagesDir: deps.companionPackagesDir,
+        onPaired: (accountId) => void justConnected.add(accountId),
       })
     : undefined;
   if (companion) routers.push(companion.router);
@@ -412,8 +413,9 @@ export function compose(deps: ComposeDeps) {
   }
 
   /**
-   * The same for customers who just connected Google Drive: clips given up while it was off
-   * must not wait hours. A restart forgets who they are, but begins with a check of everybody.
+   * The same for customers who just connected Google Drive or a computer: clips given up while
+   * there was neither must not wait hours. A restart forgets who they are, but begins with a
+   * check of everybody.
    */
   async function checkConnected(): Promise<void> {
     if (justConnected.size === 0) return;

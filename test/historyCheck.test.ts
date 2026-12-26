@@ -39,9 +39,15 @@ const plan = [{ devices: ['d1'], expiresAt: LINKED + 400 * DAY }];
 async function linked({
   drive = true,
   paid = true,
+  companion = false,
   fake = createFakeRing(),
-}: { drive?: boolean; paid?: boolean; fake?: ReturnType<typeof createFakeRing> } = {}) {
-  const context = setup({ fake });
+}: {
+  drive?: boolean;
+  paid?: boolean;
+  companion?: boolean;
+  fake?: ReturnType<typeof createFakeRing>;
+} = {}) {
+  const context = setup({ fake, companion });
   const response = await link(context, account);
   const cookie = response.headers['set-cookie']![0]!.split(';')[0]!;
   context.fake.setDevices(account.accountId, [{ id: 'd1', name: 'Front Door' }]);
@@ -69,6 +75,15 @@ async function connectDrive(context: Context) {
     .set('Cookie', context.cookie)
     .expect(303);
 }
+
+const disconnectDrive = (context: Context) =>
+  request(context.app)
+    .post('/api/drive/disconnect')
+    .set('Cookie', context.cookie)
+    .set('Origin', ORIGIN)
+    .type('form')
+    .send({ accountId: account.accountId })
+    .expect(200);
 
 async function motion(context: Context, timestamp: number) {
   const body = ringPayload({
@@ -250,6 +265,143 @@ describe('check for missed clips', () => {
     expect(context.google.videos()).toHaveLength(2);
   });
 
+  describe('a clip that missed out twice', () => {
+    const [clipAt, lookedAt] = [LINKED + DAY, LINKED + 10 * DAY];
+
+    it('is tried as soon as Google Drive is connected again', async () => {
+      const context = await linked();
+      context.fake.setEvents('d1', [event('known', clipAt)]);
+      await context.stores.clips.add(gap(clipAt, { eventId: 'known' }));
+      vi.setSystemTime(lookedAt);
+      await context.maintain();
+      expect(await records(context)).toMatchObject([{ status: 'waiting' }]);
+      await disconnectDrive(context);
+      await context.backup.runDue();
+      later(25 * HOUR);
+      await context.backup.runDue();
+      expect(await records(context)).toMatchObject([
+        { status: 'not_saved', reason: 'no_destination', lookedAgainAt: lookedAt },
+      ]);
+
+      later(HOUR);
+      await connectDrive(context);
+      await context.checkConnected();
+      await context.backup.runDue();
+      expect(await records(context)).toMatchObject([{ status: 'saved' }]);
+    });
+
+    it('is not asked about again while nothing changed', async () => {
+      const context = await linked();
+      context.fake.setEvents('d1', [event('known', clipAt)]);
+      vi.setSystemTime(lookedAt);
+      await context.maintain();
+      const [clip] = await records(context);
+      await context.stores.clips.update({
+        ...clip!,
+        status: 'not_saved',
+        reason: 'no_destination',
+        nextAttemptAt: undefined,
+        lookedAgainAt: lookedAt,
+      });
+      later(2 * DAY);
+      await context.maintain();
+      expect(await records(context)).toMatchObject([{ status: 'not_saved' }]);
+      later(6 * DAY);
+      await context.maintain();
+      expect(await records(context)).toMatchObject([{ status: 'waiting' }]);
+    });
+
+    it('is tried as soon as a full Google Drive has room again', async () => {
+      const context = await linked();
+      const old = event('old', clipAt);
+      const between = event('between', lookedAt - DAY);
+      const recent = event('recent', lookedAt + 30 * HOUR);
+      context.fake.setEvents('d1', [between, old]);
+      vi.setSystemTime(lookedAt);
+      await context.maintain();
+      await context.backup.runDue();
+      const clip = (await records(context)).find(({ eventId }) => eventId === 'old')!;
+      await context.stores.clips.update({
+        ...clip,
+        status: 'not_saved',
+        reason: 'storage_full',
+        saved: undefined,
+        nextAttemptAt: undefined,
+        lookedAgainAt: lookedAt,
+      });
+      const status = async () => (await context.stores.clips.get(clip.id))!.status;
+
+      later(30 * HOUR);
+      await context.maintain();
+      expect(await status()).toBe('not_saved'); // Drive took nothing since
+
+      context.fake.setEvents('d1', [recent, between, old]);
+      later(2 * HOUR);
+      await context.maintain();
+      await context.backup.runDue();
+      await context.maintain();
+      await context.backup.runDue();
+      expect(await status()).toBe('saved');
+    });
+
+    it('waits when Ring did not list it, also after Google Drive is connected again', async () => {
+      const context = await linked();
+      context.fake.setEvents('d1', []);
+      await context.stores.clips.add(gap(clipAt));
+      vi.setSystemTime(lookedAt);
+      await context.maintain();
+      later(2 * DAY);
+      await disconnectDrive(context);
+      await connectDrive(context);
+      await context.checkConnected();
+      expect(await records(context)).toMatchObject([{ lookedAgainAt: lookedAt, unlisted: true }]);
+
+      context.fake.setEvents('d1', [event('known', clipAt)]);
+      later(6 * DAY);
+      await context.maintain();
+      const [clip] = await records(context);
+      expect(clip).toMatchObject({ status: 'waiting' });
+      expect(clip!.unlisted).toBeUndefined();
+    });
+  });
+
+  it('starts soon after a computer is connected', async () => {
+    const clipTime = LINKED + DAY;
+    const context = await linked({ drive: false, companion: true });
+    await context.maintain();
+    context.fake.setEvents('d1', [event('known', clipTime)]);
+    await context.stores.clips.add(gap(clipTime, { eventId: 'known', lookedAgainAt: LINKED }));
+    vi.setSystemTime(LINKED + 3 * DAY);
+    await context.checkConnected();
+    expect(reads(context)).toBe(0);
+
+    const started = await request(context.app)
+      .post('/api/companion/pair/start')
+      .send({ name: 'NAS' })
+      .expect(201);
+    await request(context.app)
+      .post('/api/companion/approve')
+      .set('Cookie', context.cookie)
+      .set('Origin', ORIGIN)
+      .type('form')
+      .send({
+        accountId: account.accountId,
+        timeZone: 'America/Chicago',
+        code: started.body.code,
+      })
+      .expect(200);
+    await context.checkConnected();
+    expect(reads(context)).toBe(0); // the computer has not picked up its token yet
+
+    await request(context.app)
+      .post('/api/companion/pair/poll')
+      .send({ secret: started.body.secret })
+      .expect(200);
+    await context.checkConnected();
+    expect(reads(context)).toBe(1);
+    expect(await records(context)).toMatchObject([{ status: 'waiting' }]);
+  });
+
   describe('soon after Google Drive is connected', () => {
     /** Two clips of the first days: one given up, and one whose webhook got lost. */
     async function missed(context: Context) {
@@ -394,7 +546,10 @@ describe('check for missed clips', () => {
     await context.maintain();
     const [clip] = await records(context);
     expect(clip).toMatchObject({ status: 'not_saved', lookedAgainAt: Date.now() });
-    const which = { from: 0, lookedBefore: Date.now() - 7 * DAY, fullBefore: 0 };
+    const any = Date.now() - 7 * DAY;
+    // Somewhere to save again does not make Ring list it.
+    const lookedBefore = { any, no_destination: Date.now() + 1, storage_full: Date.now() + 1 };
+    const which = { from: 0, lookedBefore, fullBefore: 0 };
     expect(
       await context.stores.clips.firstGap(account.accountId, 'd1', which),
     ).toBeUndefined();

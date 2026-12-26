@@ -259,6 +259,8 @@ export interface ClipRecord {
   attempts: number;
   /** When the history check last came back to a clip that was not saved. */
   lookedAgainAt?: number;
+  /** Ring did not list it then, so it was not tried again. */
+  unlisted?: boolean;
   /** Ring's event id, once found in Event History. */
   eventId?: string;
   /** First download try. Ring's "not ready yet" answers are retried from here. */
@@ -335,12 +337,17 @@ export interface ClipStore {
   /**
    * When the oldest clip happened that was not saved because of a problem that can be over:
    * no destination, a full Drive for events before `fullBefore`, or an error, which gets one
-   * more try. Leaves out what the history check came back to after `lookedBefore`.
+   * more try. Leaves out what the history check came back to after `lookedBefore`, which for
+   * two of the reasons can be later than for `any`, but not for what Ring did not list.
    */
   firstGap(
     accountId: string,
     deviceId: string,
-    which: { from: number; lookedBefore: number; fullBefore: number },
+    which: {
+      from: number;
+      lookedBefore: { any: number; no_destination: number; storage_full: number };
+      fullBefore: number;
+    },
   ): Promise<number | undefined>;
   /** Records already matched to this Ring event. */
   listByEvent(accountId: string, eventId: string): Promise<ClipRecord[]>;

@@ -66,6 +66,8 @@ export interface CompanionDeps {
   /** Optional directory containing built companion saver zips and `manifest.json`. */
   packagesDir?: string;
   maxClipBytes?: number;
+  /** A new computer takes clips from now on. */
+  onPaired: (accountId: string) => void;
   now?: () => number;
 }
 
@@ -167,6 +169,7 @@ export function companionRouter(deps: CompanionDeps) {
       res.status(404).json({ error: 'pairing_expired' });
       return;
     }
+    deps.onPaired(pairing.accountId);
     res.json({ token });
   });
 

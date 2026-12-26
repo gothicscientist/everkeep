@@ -1137,14 +1137,26 @@ export function openSqliteStores(
             `SELECT event_time FROM clips
              WHERE account_id = ?1 AND status = 'not_saved' AND event_time >= ?3
                AND device_id = ?2 AND next_attempt_at IS NULL
-               AND coalesce(json_extract(data, '$.lookedAgainAt'), 0) < ?4
+               AND coalesce(json_extract(data, '$.lookedAgainAt'), 0) < CASE
+                 WHEN json_extract(data, '$.unlisted') THEN ?4
+                 WHEN json_extract(data, '$.reason') = 'no_destination' THEN ?6
+                 WHEN json_extract(data, '$.reason') = 'storage_full' THEN ?7
+                 ELSE ?4 END
                AND (json_extract(data, '$.reason') = 'no_destination'
                  OR (json_extract(data, '$.reason') = 'failed'
                    AND json_extract(data, '$.lookedAgainAt') IS NULL)
                  OR (json_extract(data, '$.reason') = 'storage_full' AND event_time < ?5))
              ORDER BY event_time LIMIT 1`,
           )
-          .get(accountId, deviceId, from, lookedBefore, fullBefore);
+          .get(
+            accountId,
+            deviceId,
+            from,
+            lookedBefore.any,
+            fullBefore,
+            lookedBefore.no_destination,
+            lookedBefore.storage_full,
+          );
         return row && Number(row.event_time);
       },
       async listByEvent(accountId, eventId) {
