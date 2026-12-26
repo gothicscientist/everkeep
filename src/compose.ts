@@ -43,6 +43,9 @@ import { createRingEventProcessor, type DeviceEventHandler } from './webhooks/pr
 import { createQueue } from './webhooks/queue.js';
 import type { RingEvent } from './webhooks/ringEvent.js';
 
+/** How long after linking a customer without a clip is checked more often. */
+const NEW_FOR_MS = 24 * 60 * 60_000;
+
 export interface ComposeDeps {
   config: Config;
   ring: RingConfig;
@@ -306,24 +309,40 @@ export function compose(deps: ComposeDeps) {
   });
 
   let maintaining: Promise<void> | undefined;
+  let checkingNew: Promise<void> | undefined;
+
+  /** Reads the plan and the cameras again. */
+  async function refresh(accountId: string): Promise<void> {
+    for (const [name, work] of [
+      ['billing', billing.reconcile],
+      ['camera', coverage.sync],
+    ] as const) {
+      try {
+        await work(accountId);
+      } catch (error) {
+        logger.error(`${name} reconcile failed`, {
+          accountId,
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+      }
+    }
+  }
+
+  async function checkHistory(only?: string[]): Promise<void> {
+    try {
+      await historyCheck.run(only);
+    } catch (error) {
+      logger.error('history check failed', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+    }
+  }
 
   async function runMaintain(): Promise<void> {
+    await checkingNew?.catch(() => {}); // never two history checks at once
     await connections.refreshStale();
     for (const { accountId, status } of await stores.connections.list()) {
-      if (status !== 'active') continue;
-      for (const [name, work] of [
-        ['billing', billing.reconcile],
-        ['camera', coverage.sync],
-      ] as const) {
-        try {
-          await work(accountId);
-        } catch (error) {
-          logger.error(`${name} reconcile failed`, {
-            accountId,
-            error: error instanceof Error ? error.name : 'unknown',
-          });
-        }
-      }
+      if (status === 'active') await refresh(accountId);
     }
     try {
       await alerts.runDue();
@@ -333,13 +352,7 @@ export function compose(deps: ComposeDeps) {
       });
     }
     // Last, because it can take a while. It needs the plans and cameras read above.
-    try {
-      await historyCheck.run();
-    } catch (error) {
-      logger.error('history check failed', {
-        error: error instanceof Error ? error.name : 'unknown',
-      });
-    }
+    await checkHistory();
   }
 
   /** Scheduled work: keep tokens alive and catch missed billing, camera and motion webhooks. */
@@ -348,8 +361,30 @@ export function compose(deps: ComposeDeps) {
     return maintaining;
   }
 
+  async function runCheckNew(): Promise<void> {
+    const since = (deps.now ?? Date.now)() - NEW_FOR_MS;
+    const waiting: string[] = [];
+    for (const { accountId, status, confirmedAt } of await stores.connections.list()) {
+      if (status !== 'active' || confirmedAt < since) continue;
+      if ((await stores.archive.counts([accountId], 0)).kept > 0) continue;
+      await refresh(accountId);
+      waiting.push(accountId);
+    }
+    if (waiting.length > 0) await checkHistory(waiting);
+  }
+
+  /**
+   * The same for customers who linked today and have no clip yet: somebody who just paid
+   * must not wait hours because one webhook got lost.
+   */
+  async function checkNew(): Promise<void> {
+    if (maintaining) return; // does it all
+    checkingNew ??= runCheckNew().finally(() => (checkingNew = undefined));
+    await checkingNew;
+  }
+
   async function maintainIdle(): Promise<void> {
-    await maintaining?.catch(() => {});
+    await Promise.all([maintaining, checkingNew].map((work) => work?.catch(() => {})));
   }
 
   const app = createApp({
@@ -364,6 +399,7 @@ export function compose(deps: ComposeDeps) {
     app,
     backup,
     billing,
+    checkNew,
     cipher,
     client,
     connections,

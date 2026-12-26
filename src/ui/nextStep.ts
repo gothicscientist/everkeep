@@ -23,6 +23,18 @@ export function allEncrypted(cameras: Pick<CameraRecord, 'isCamera' | 'encrypted
   return known.length > 0 && known.every((camera) => camera.encrypted === true);
 }
 
+/**
+ * Ring reports no motion for a camera that has motion detection off, so walking past it does
+ * nothing. `off` names those, and `walkPast` one that works. Nothing to say when none is off.
+ */
+export function motionOff(
+  cameras: Pick<CameraRecord & { online?: boolean }, 'name' | 'motionOff' | 'online'>[],
+): { off: string[]; walkPast?: string } {
+  const online = cameras.filter((camera) => camera.online !== false);
+  const off = online.filter((camera) => camera.motionOff).map(({ name }) => name);
+  return { off, walkPast: off.length > 0 ? online.find((c) => !c.motionOff)?.name : undefined };
+}
+
 export interface Situation {
   live: boolean;
   driveStatus: 'none' | 'active' | 'needs_reconnect';
@@ -39,6 +51,8 @@ export interface Situation {
   offlineUnsure?: boolean;
   kept: number;
   copying: number;
+  /** How to make the first clip, when walking past any camera is not it. */
+  firstClip?: string;
   last?: {
     label: string;
     url?: string;
@@ -152,7 +166,7 @@ export function nextStep(now: Situation): NextStep {
           live: true,
           status,
           headline: 'Ready for your first clip',
-          detail: 'Walk past a camera or press your doorbell.',
+          detail: now.firstClip ?? 'Walk past a camera or press your doorbell.',
         };
   }
   const { last } = now;

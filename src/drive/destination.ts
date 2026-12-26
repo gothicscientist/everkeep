@@ -185,10 +185,13 @@ export function createDriveDestination(options: DriveDestinationOptions) {
         // Make the top folder now, so the customer sees something right away.
         await withAccessToken(accountId, (token) => folder(accountId, token, [ROOT]));
       } catch (error) {
-        if (!(error instanceof DriveError)) throw error;
+        if (error instanceof NoDestinationError || error instanceof GoogleAuthError) throw error;
+        // Drive is connected: the first clip makes the folder.
         logger.error('drive folder not created yet', {
           accountId,
-          status: error.httpStatus,
+          ...(error instanceof DriveError
+            ? { status: error.httpStatus }
+            : { error: error instanceof Error ? error.name : 'unknown' }),
         });
       }
     },

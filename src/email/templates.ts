@@ -544,7 +544,8 @@ export function renderMonthlyDigestEmail(input: {
   past180Days: number;
   first180Date?: string;
   activeCameras: number;
-  planEndedOn?: string;
+  /** The page shows the price and how to start the plan again. */
+  planEnded?: { on: string; restartUrl: string };
   failedCount: number;
   failedNote?: string;
   cameraCounts: { camera: string; clips: number }[];
@@ -585,7 +586,12 @@ export function renderMonthlyDigestEmail(input: {
     ]);
   }
 
-  const ended = input.planEndedOn ? `Plan ended ${input.planEndedOn}` : '';
+  const ended = input.planEnded
+    ? `Plan ended ${input.planEnded.on}. New clips aren't saved.`
+    : '';
+  const cta = input.planEnded
+    ? { label: 'Restart plan', url: input.planEnded.restartUrl }
+    : { label: 'Open Everkeep', url: input.openUrl };
   const notes = [...input.notes];
   if (input.past180Days === 0 && input.first180Date) {
     notes.unshift(`First clips reach 180 days on ${input.first180Date}.`);
@@ -641,7 +647,7 @@ export function renderMonthlyDigestEmail(input: {
     headline: subject,
     subline,
     bodyHtml: `${ended ? `<p style="margin:0 0 16px;font-weight:700;color:#86380F;">${escapeHtml(ended)}</p>` : ''}${statsHtml}${camerasHtml}${failedHtml}${notesHtml}`,
-    cta: { label: 'Open Everkeep', url: input.openUrl },
+    cta,
     footer: {
       emailsUrl: input.emailsUrl,
       stopUrl: input.stopUrl,
@@ -671,7 +677,7 @@ export function renderMonthlyDigestEmail(input: {
       : []),
     ...(notes.length > 0 ? ['', ...notes] : []),
     '',
-    `Open Everkeep: ${input.openUrl}`,
+    `${cta.label}: ${cta.url}`,
     '',
     `Change emails: ${input.emailsUrl}`,
     `Stop monthly emails: ${input.stopUrl}`,

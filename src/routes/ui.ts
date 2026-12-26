@@ -19,7 +19,7 @@ import { tour } from '../ui/tour.js';
 import type { Sessions } from '../session.js';
 import type { CameraRecord, Stores } from '../store/types.js';
 import { dateAndTime, timeRanges } from '../time.js';
-import { GOOGLE_STORAGE, isPaid } from '../ui/nextStep.js';
+import { GOOGLE_STORAGE, isPaid, motionOff } from '../ui/nextStep.js';
 import {
   checkButton,
   checkedNotice,
@@ -720,6 +720,12 @@ ${tour({ pc })}`;
             : ALL_ENCRYPTED
           : 'None of your cameras can be saved right now.';
 
+    const motion = motionOff(
+      saving
+        .filter(({ accountId }) => deps.coverage.isCurrent(accountId))
+        .flatMap(({ savable }) => savable),
+    );
+
     // Ring said this before it went silent. The plan may still be paid, so that stays the next step.
     const encryptedBefore = need === 'unknown' && group.every(({ encrypted }) => encrypted);
 
@@ -776,7 +782,11 @@ ${tour({ pc })}`;
             ? `${kept.toLocaleString('en-US')} saved`
             : noCamera || accounts.every(({ encrypted }) => encrypted)
               ? 'Needs readable camera'
-              : 'Walk past a camera',
+              : motion.walkPast
+                ? `Walk past ${escapeHtml(motion.walkPast)}`
+                : motion.off.length > 0
+                  ? 'Turn motion on in the Ring app'
+                  : 'Walk past a camera',
         action: ['Open Clips', '/clips'],
       },
     ];

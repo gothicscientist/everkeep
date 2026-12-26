@@ -729,9 +729,16 @@ ${user.tourSeen || trouble ? '' : tour({ auto: true, pc: deps.companionSection !
       );
     } catch (error) {
       const refused = error instanceof GoogleAuthError;
-      if (!refused && !(error instanceof NoDestinationError)) throw error;
-      const reason =
-        refused && error.code === 'scope_not_granted'
+      const unexpected = !refused && !(error instanceof NoDestinationError);
+      if (unexpected) {
+        deps.logger.error('google drive not connected', {
+          accountId: connection.accountId,
+          error: error instanceof Error ? error.name : 'unknown',
+        });
+      }
+      const reason = unexpected
+        ? 'Please try again.'
+        : refused && error.code === 'scope_not_granted'
           ? 'Everkeep needs the Google Drive permission. Try again and leave it ticked.'
           : 'Google did not accept the request. Please try again.';
       send(res, 400, 'Google Drive was not connected', `<p>${reason}</p>${back}`);
