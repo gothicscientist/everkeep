@@ -1,6 +1,6 @@
 /**
  * The public front door: `/` and `/how-it-works` for people who are not signed in.
- * The pictures in assets/ui/front are captures of the real app without any footage
+ * The pictures in assets/ui/front are captures of the real app. The clips in them are drawings, never footage
  * (docs/design-boards/front-door/README.md says how to make them again).
  */
 import { auroraIconSvg, nightLayers } from './pine.js';
@@ -56,7 +56,7 @@ export function frontPage({ pc, app }: FrontPageOptions): string {
     <p class="front-price">${PRICE}</p>
     ${app ? '<a class="btn gold" href="/how-it-works"><span>How it works</span></a>' : '<p class="pill front-soon">Coming soon</p>'}
   </div>
-  <img class="phone" src="/assets/front/clips.webp" ${PHONE} alt="The Clips page in Everkeep, with example clips saved to Google Drive">
+  <div class="front-phone"><img class="phone" src="/assets/front/clips.webp" ${PHONE} alt="The Clips page in Everkeep, with example clips saved to Google Drive"></div>
 </main>`,
     { kind: 'night-front', signIn: app },
   );

@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path';
 import { argv, env, exit } from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL, URL, URLSearchParams } from 'node:url';
+import { scene } from '../front-door/scenes.mjs';
 
 if (!argv[3]) throw new Error('Usage: node capture.mjs <app checkout> <output folder> [scene ...]');
 const app = resolve(argv[2]);
@@ -39,8 +40,20 @@ const request = require('supertest');
 // Bind the fixture's public URL to the actual listening origin. Only the test
 // cookie is supplied by this harness. Leave browser origin and referrer intact.
 let current;
-const server = createServer((req, res) => {
+const server = createServer(async (req, res) => {
   req.headers.cookie = current.cookie;
+  // Stands in for Ring's small pictures, with drawings.
+  const id = current.drawn && /^\/clips\/([^/]+)\/picture\.jpg$/.exec(req.url)?.[1];
+  if (id) {
+    const clip = await current.ctx.stores.clips.get(decodeURIComponent(id));
+    res.setHeader('Content-Type', 'image/svg+xml');
+    res.end(scene({
+      camera: clip.deviceId,
+      package: clip.subType === 'package_delivery',
+      hour: new RealDate(clip.eventTime - 5 * 60 * MINUTE).getUTCHours(),
+    }));
+    return;
+  }
   current.ctx.app(req, res);
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
@@ -241,11 +254,11 @@ const scenes = {
   }),
   '15-clips-one-motion-off': async () => ({ ...(await connected({ cameras: MOTION_OFF })), path: '/clips' }),
   '31-settings-no-plan': async () => ({ ...(await linked(no)), path: '/settings' }),
-  '41-front': async () => ({ ...(await linked(no)), cookie: '', path: '/' }),
-  '42-how-it-works': async () => ({ ...(await linked(no)), cookie: '', path: '/how-it-works' }),
+  '41-front': async () => ({ ...(await linked(no)), cookie: '', path: '/', wide: true }),
+  '42-how-it-works': async () => ({ ...(await linked(no)), cookie: '', path: '/how-it-works', wide: true }),
   '43-how-signed-in': async () => ({ ...(await connected()), path: '/how-it-works' }),
   '44-front-before-keys': async () => ({ ...(await beforeKeys()), path: '/' }),
-  '51-app-clips': async () => ({ ...(await calmWeek()), path: '/clips', picture: 'clips' }),
+  '51-app-clips': async () => ({ ...(await calmWeek()), path: '/clips', picture: 'clips', drawn: true }),
   '52-app-plan': async () => ({ ...(await linked(no)), path: '/ring/linked', picture: 'plan' }),
   '53-app-drive': async () => ({ ...(await linked()), path: '/ring/linked', picture: 'drive' }),
   '32-settings-plan-ended': async () => ({ ...(await ended()), path: '/settings' }),
@@ -307,6 +320,14 @@ const measure = (width) => `(async () => {
     const box = range.getBoundingClientRect();
     if (box.width < 1 || box.height < 1) continue;
     if (box.right > ${width} + 0.5 || box.left < -0.5) faults.push('"' + text.slice(0, 40) + '" clips outside viewport');
+    if (el.closest('.front-words, .how')) {
+      const moon = document.querySelector('.night-moon')?.getBoundingClientRect();
+      if (moon) {
+        const dx = Math.max(0, Math.abs(box.x + box.width / 2 - moon.x - moon.width / 2) - box.width / 2);
+        const dy = Math.max(0, Math.abs(box.y + box.height / 2 - moon.y - moon.height / 2) - box.height / 2);
+        if (Math.hypot(dx, dy) < moon.width * 35 / 120) faults.push('moon behind ' + text.slice(0, 40));
+      }
+    }
     const style = getComputedStyle(el);
     let behind = el, picture = false;
     while (behind && numbers(getComputedStyle(behind).backgroundColor)[3] === 0) {
@@ -333,12 +354,40 @@ const measure = (width) => `(async () => {
       if (boxes.slice(i + 1).some((b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5)) faults.push('timeline blocks overlap');
     });
   }
+  if (document.body.matches('.night-front, .night-how')) {
+    for (const el of document.querySelectorAll('.front-price, .how-start h2')) {
+      if (el.offsetHeight > parseFloat(getComputedStyle(el).lineHeight) + 1) faults.push(el.innerText + ' wraps');
+    }
+    for (const landscape of document.querySelectorAll('.night-hills, .night-floor')) {
+      const bounds = landscape.getBoundingClientRect();
+      const art = landscape.querySelector('path').getBoundingClientRect();
+      if (art.top <= bounds.top || art.bottom > bounds.bottom + 1) faults.push('clipped ' + landscape.getAttribute('class'));
+    }
+    const phone = document.querySelector('.front .phone')?.getBoundingClientRect();
+    if (phone && phone.bottom < document.querySelector('.night-foot').getBoundingClientRect().top) faults.push('phone above ground');
+    for (const el of document.querySelectorAll('.night-pine, .night-moon')) {
+      const box = el.getBoundingClientRect();
+      if (box.left < 0 || box.right > scrollWidth) faults.push('clipped ' + el.getAttribute('class'));
+      if (phone && box.right > phone.left + 1 && box.left < phone.right - 1 && box.bottom > phone.top) {
+        faults.push(el.getAttribute('class') + ' overlaps phone');
+      }
+    }
+    if ([...document.images].some(img => !img.naturalWidth)) faults.push('missing phone picture');
+  }
   return { faults: [...new Set(faults)], scrollHeight, visibleWords };
 })()`;
 
 const SIZES = {
   mobile: { width: 390, height: 844 },
   desktop: { width: 1280, height: 800 },
+};
+const MORE_SIZES = [
+  [375, 812], [430, 932], [560, 480], [600, 900], [768, 1024], [844, 390], [900, 700],
+  [900, 1200], [1024, 768], [1100, 800], [1440, 900], [1920, 1080], [2560, 1440],
+];
+const wholePage = async (width) => {
+  const height = await evaluate('document.documentElement.scrollHeight');
+  return call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } });
 };
 const problems = [];
 // A run of some scenes keeps the numbers of the others.
@@ -375,13 +424,14 @@ try {
         writeFileSync(join(out, `${current.picture}.webp`), webp.data, 'base64');
       }
       // The whole page too, to read what is under the fold.
-      if (size === 'mobile') {
+      if (size === 'mobile' || current.wide) {
         const full = await call('Page.captureScreenshot', {
           format: 'png',
           captureBeyondViewport: true,
           clip: { x: 0, y: 0, width, height: res.scrollHeight, scale: 0.5 },
         });
-        writeFileSync(join(out, `${name}-full.png`), full.data, 'base64');
+        const suffix = size === 'mobile' ? 'full' : 'desktop-full';
+        writeFileSync(join(out, `${name}-${suffix}.png`), full.data, 'base64');
       }
     }
 
@@ -390,8 +440,18 @@ try {
     await call('Page.reload');
     await sleep(450);
     for (const fault of (await evaluate(measure(320))).faults) problems.push(`${name}-320: ${fault}`);
-    const small = await call('Page.captureScreenshot', { format: 'png' });
+    const small = current.wide ? await wholePage(320) : await call('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(out, `${name}-320.png`), small.data, 'base64');
+
+    // The public pages fill any window, so they are checked between and above the usual sizes too.
+    for (const [width, height] of current.wide ? MORE_SIZES : []) {
+      await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await call('Page.reload');
+      await sleep(450);
+      for (const fault of (await evaluate(measure(width))).faults) problems.push(`${name}-${width}x${height}: ${fault}`);
+      const more = await wholePage(width);
+      writeFileSync(join(out, `${name}-${width}x${height}.png`), more.data, 'base64');
+    }
 
     log(
       `captured ${name} (mobile: ${metrics[`${name}-mobile`].words}w / ${metrics[`${name}-mobile`].height}px, desktop: ${metrics[`${name}-desktop`].words}w / ${metrics[`${name}-desktop`].height}px)`,

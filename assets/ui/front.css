@@ -7,10 +7,12 @@
 }
 .night-stars, .night-hills, .night-moon, .night-floor, .night-pine { display: block; }
 .land .night-stars { inset: 0; height: 100%; }
-.land .night-hills { height: 240px; }
+/* As wide as the window, but never squeezed: a small window shows the middle part. */
+.land .night-hills, .night-floor { left: 50%; right: auto; width: max(100%, 2560px); transform: translateX(-50%); }
+.land .night-hills { height: var(--hills, 240px); }
 .land .night-moon { inset: auto; right: var(--moon-right); top: var(--moon-top); width: var(--moon); height: var(--moon); }
-.night-ground { position: absolute; left: 0; right: 0; bottom: 0; height: var(--floor); z-index: 1; pointer-events: none; }
-.night-floor { position: absolute; inset: 0; width: 100%; height: 100%; }
+.night-ground { position: absolute; left: 0; right: 0; bottom: 0; height: var(--floor); z-index: 1; overflow-x: clip; pointer-events: none; }
+.night-floor { position: absolute; top: 0; height: 100%; }
 .night-pine { position: absolute; right: var(--pine-right); bottom: 46px; width: var(--pine); height: auto; }
 
 .night-head {
@@ -24,30 +26,31 @@
 .night a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; border-radius: 10px; }
 
 .phone {
-  display: block; width: 232px; height: auto; background: var(--ivory);
+  display: block; width: var(--phone); height: auto; background: var(--ivory);
   border: 7px solid #02140d; border-radius: 34px;
   box-shadow: 0 0 0 1.5px rgb(216 243 225 / .3), 0 30px 60px -12px rgb(0 0 0 / .55);
 }
 
-/* Start page */
-.night-front { --moon: 104px; --moon-right: 12px; --moon-top: 384px; --pine: 116px; --pine-right: 12px; --floor: 84px; }
-.front { position: relative; flex: 1; width: 100%; max-width: 1200px; margin: 0 auto; padding: 18px 24px 0; }
+/* Start page. The phone always stands in the ground: on a tall window it moves down to it,
+ * on a short one it starts under the words and what is below the ground is cut. */
+.night-front { --phone: 232px; --moon: 104px; --moon-right: 12px; --moon-top: 384px; --pine: min(116px, 100vw - 274px); --pine-right: 12px; --floor: 84px; }
+.front { position: relative; flex: 1; display: flex; flex-direction: column; overflow-y: clip; width: 100%; max-width: 1200px; margin: 0 auto; padding: 18px 24px 0; }
 .front h1 { font-size: 46px; line-height: 1; letter-spacing: -.04em; }
 .front h1 span { display: block; white-space: nowrap; }
 .front-line { margin-top: 16px; font-size: 17px; color: #d5f2de; }
-.front-price { font: 700 22px/1.2 var(--display); letter-spacing: -.02em; }
+.front-price { font: 700 22px/1.2 var(--display); letter-spacing: -.02em; white-space: nowrap; }
 .front .front-price { margin-top: 6px; }
 .front .btn, .front-soon { margin-top: 24px; }
 .front-soon { padding-left: 12px; }
 .front .btn > span { min-height: 52px; padding: 10px 30px; font-size: 17px; }
-.front .phone { margin-top: 36px; margin-bottom: -210px; }
-/* The phone goes into the ground: cut what is below it, or the page would scroll. */
-.front { overflow-y: clip; }
+.front-phone { position: relative; flex: 1; min-height: 290px; margin-top: 36px; }
+/* The phone is 2.165 times as tall as wide. The rest of that goes below the edge: its tab bar and round corners. */
+.front .phone { position: absolute; left: 0; top: max(0px, 100% - var(--phone) * 1.95); }
 
 /* How it works: words fill the page, so only the highest stars stay. */
 .night-how .night-stars { height: 800px; }
 .night-how .night-side { display: none; }
-.night-how { --moon: 104px; --moon-right: 16px; --moon-top: 66px; --pine: 116px; --pine-right: 24px; --floor: 84px; }
+.night-how { --hills: 180px; --moon: 104px; --moon-right: 16px; --moon-top: 66px; --pine: 116px; --pine-right: 24px; --floor: 84px; }
 .how { width: 100%; max-width: 1080px; margin: 0 auto; padding: 18px 24px 0; }
 .how h1 { font-size: 40px; line-height: 1.02; letter-spacing: -.035em; }
 .how-steps { display: grid; gap: 44px; margin-top: 52px; }
@@ -63,42 +66,78 @@
   border-bottom: 0; border-radius: 34px 34px 0 0; box-shadow: none;
   -webkit-mask: linear-gradient(#000 72%, transparent); mask: linear-gradient(#000 72%, transparent);
 }
-.how-start { padding: 60px 130px 150px 0; }
+.how-start { padding: 60px 0 150px; }
 .how-start p { margin-top: 8px; color: #d5f2de; font-size: 16px; }
 .how-start .front-price { margin-top: 14px; color: #fff; font-size: 22px; }
 
 @media (max-width: 374px) {
-  .night-front { --moon: 84px; --moon-right: 8px; --pine: 92px; --pine-right: 8px; }
+  .night-front { --phone: 186px; --moon: 84px; --moon-right: 8px; --pine: 92px; --pine-right: 8px; }
   .front { padding-left: 20px; padding-right: 20px; }
   .front h1 { font-size: 41px; }
   .front-line { font-size: 15px; }
-  .front .phone { width: 186px; }
   .night-how { --moon: 80px; --moon-right: 6px; --moon-top: 70px; }
   .how { padding-left: 20px; padding-right: 20px; }
   .how h1 { font-size: 36px; }
-  .how-start { padding-right: 100px; }
+}
+
+/* From a large phone on its side to a desktop: words on the left, the phone on the right.
+ * The moon and the pine follow the phone's left edge, so they never cover it. */
+@media (min-width: 560px) {
+  .night-head { padding: 14px 32px; }
+  .night-front {
+    --side: 32px; --phone: clamp(240px, min(38vh, 40vw), 420px); --phone-left: calc(var(--side) + var(--phone));
+    --moon: 120px; --moon-top: 84px; --moon-right: var(--phone-left);
+    --pine: 160px; --pine-right: var(--phone-left); min-height: max(100svh, 580px);
+  }
+  .front { display: grid; grid-template-columns: minmax(0, 1fr) var(--phone); column-gap: 24px; padding: 0 32px; }
+  .front-words { align-self: center; padding-bottom: 90px; }
+  .front h1 { font-size: clamp(40px, 7.4vw, 60px); }
+  .front-phone { min-height: 0; margin-top: 8px; }
+
+  .night-how { --moon: 130px; --moon-top: 60px; --moon-right: max(32px, 50% - 330px); --pine: 140px; --pine-right: max(32px, 50% - 330px); }
+  .how { max-width: 720px; padding: 26px 32px 0; }
+  .how h1 { font-size: 48px; }
+  .how-steps li { display: grid; grid-template-columns: minmax(0, 1fr) clamp(230px, 38vw, 280px); gap: 24px; align-items: center; }
+  .how-steps .phone { margin-top: 0; }
+}
+
+/* On short tablets the moon needs to clear the heading as well as the phone. */
+@media (560px <= width < 768px) and (max-height: 760px) {
+  .night-front { --moon: 80px; --moon-top: 28px; --pine: 128px; }
 }
 
 @media (min-width: 900px) {
   .night-head { padding: 24px 40px; }
-  .night-front { --moon: 190px; --moon-right: calc(50% - 212px); --moon-top: 92px; --pine: 250px; --pine-right: calc(50% - 215px); --floor: 120px; min-height: max(100svh, 660px); }
-  .front { display: grid; grid-template-columns: minmax(0, 1fr) 330px; padding: 0 60px 0 48px; }
-  .front-words { align-self: center; padding-bottom: 110px; }
-  .front h1 { font-size: 76px; }
+  .night-front {
+    --side: max(60px, 50% - 540px); --phone: clamp(330px, min(38vh, 40vw), 420px);
+    --moon: 150px; --moon-top: 76px; --pine: 200px; --floor: 120px; min-height: max(100svh, 660px);
+  }
+  .front { padding: 0 60px 0 48px; }
+  .front-words { padding-bottom: 110px; }
+  .front h1 { font-size: 64px; }
   .front-line { margin-top: 24px; font-size: 21px; }
   .front-price { font-size: 26px; }
   .front .btn, .front-soon { margin-top: 32px; }
-  .night-how { --moon: 150px; --moon-right: calc(50% - 560px); --moon-top: 76px; --pine: 170px; --pine-right: calc(50% - 540px); --floor: 110px; }
-  .how { padding-top: 26px; text-align: center; }
+  .front .phone { border-width: 9px; border-radius: 46px; }
+
+  .night-how { --moon: 150px; --moon-right: max(24px, 50% - 560px); --moon-top: 76px; --pine: 170px; --pine-right: max(24px, 50% - 540px); --floor: 110px; }
+  .how { max-width: 1080px; padding: 26px 24px 0; text-align: center; }
   .how h1 { font-size: 60px; }
-  .how-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px; margin-top: 56px; }
-  .how-steps li { display: grid; grid-template-rows: subgrid; grid-row: span 2; gap: 0; }
+  .how-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; margin-top: 56px; }
+  .how-steps li { grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; grid-row: span 2; gap: 0; align-items: start; }
   .how-words { grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; row-gap: 12px; }
   .how-words p { grid-column: 1; margin-top: -4px; max-width: 28ch; text-wrap: balance; }
+  .how h2 { font-size: 20px; }
   .how-steps .phone { margin-top: 28px; }
-  .how-start { padding: 40px 0 130px; }
+  .how-start { padding: 40px 0 150px; }
   .how-start h2 { font-size: 28px; }
-  .front .phone { width: 330px; margin: 8px 0 -400px; border-width: 9px; border-radius: 46px; }
+}
+
+@media (min-width: 1120px) {
+  .night-front { --moon: 190px; --moon-top: max(92px, 14vh - 20px); --pine: 250px; }
+  .front h1 { font-size: 76px; }
+  .how-steps { gap: 48px; }
+  .how h2 { font-size: 22px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
