@@ -312,7 +312,7 @@ describe('email config and SES v2 transport', () => {
         stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
         companyName: 'Everkeep LLC',
         postalAddress: '123 Pine St',
-        pc: false,
+        savedIn: 'drive',
       }),
       renderFirstClipSavedEmail({
         camera: xss,
@@ -339,7 +339,7 @@ describe('email config and SES v2 transport', () => {
       stopUrl: 'https://everkeep.test/alerts/unsubscribe?token=t',
       companyName: 'Everkeep LLC',
       postalAddress: '123 Pine St',
-      pc: false,
+      savedIn: 'drive' as const,
     };
     const month = (more: Partial<Parameters<typeof renderMonthlyDigestEmail>[0]> = {}) =>
       renderMonthlyDigestEmail({
@@ -400,6 +400,23 @@ describe('email config and SES v2 transport', () => {
       expect(failed.text).toContain("3 clips weren't saved.");
       expect(failed.html).not.toContain(LIVE);
       expect(failed.html).toContain('background:#3B1E12');
+    });
+
+    it('calls a month without activity quiet, not a failure', () => {
+      const mail = month({ monthCount: 0, cameraCounts: [], quiet: true });
+      expect(mail.subject).toBe('No new clips in November');
+      expect(mail.text).toContain('Ring reported no activity.');
+      expect(mail.text).toContain('412 saved so far');
+      expect(mail.html).not.toContain('background:#3B1E12');
+      expect(month({ monthCount: 0, failedCount: 3 }).text).not.toContain('no activity');
+    });
+
+    it('says where the clips of the month really are', () => {
+      expect(month().text).toContain('Safe in your Google Drive.');
+      expect(month({ savedIn: 'either' }).text).toContain('Safe in your Google Drive, PC or NAS.');
+      const pc = month({ savedIn: 'pc' });
+      expect(pc.text).toContain('Safe on your PC or NAS.');
+      for (const body of [pc.html, pc.text]) expect(body).not.toContain('Drive');
     });
 
     it('does not count cameras after the plan ended', () => {

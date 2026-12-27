@@ -636,20 +636,29 @@ export function renderMonthlyDigestEmail(input: {
   stopUrl: string;
   companyName: string;
   postalAddress: string;
-  pc: boolean;
+  /** Where the clips of this month are. */
+  savedIn: 'drive' | 'pc' | 'either';
+  /** The plan was on and Ring told us of nothing, so a zero is not a fault. */
+  quiet?: boolean;
 }): RenderedEmail {
   const number = (n: number) => n.toLocaleString('en-US');
-  const subject = `${input.monthCount === 0 ? 'No' : number(input.monthCount)} ${input.monthCount === 1 ? 'clip' : 'clips'} saved in ${input.monthLabel}`;
+  const subject = input.quiet
+    ? `No new clips in ${input.monthLabel}`
+    : `${input.monthCount === 0 ? 'No' : number(input.monthCount)} ${input.monthCount === 1 ? 'clip' : 'clips'} saved in ${input.monthLabel}`;
 
   // Each fact is said once: here, in the numbers, or in the notes.
   const subline =
     input.past180Days > 0
       ? `${number(input.past180Days)} ${input.past180Days === 1 ? 'clip' : 'clips'} kept past 180 days.`
       : input.monthCount > 0
-        ? input.pc
-          ? 'Safe in your Google Drive or computer.'
-          : 'Safe in your Google Drive.'
-        : '';
+        ? {
+            drive: 'Safe in your Google Drive.',
+            pc: 'Safe on your PC or NAS.',
+            either: 'Safe in your Google Drive, PC or NAS.',
+          }[input.savedIn]
+        : input.quiet
+          ? 'Ring reported no activity.'
+          : '';
   const failed =
     input.failedCount > 0
       ? `${number(input.failedCount)} ${input.failedCount === 1 ? "clip wasn't" : "clips weren't"} saved.`

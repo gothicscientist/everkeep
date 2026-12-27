@@ -25,6 +25,7 @@ import {
   checkButton,
   checkedNotice,
   clipsStay,
+  placeWords,
   DO_NOT_PAY_AGAIN,
   ENCRYPTED_BEFORE,
   offerFor,
@@ -50,7 +51,7 @@ import {
   SIGN_IN,
   timeZoneSelect,
 } from './account.js';
-import { type AccountState, type PlanState, readAccounts, readPlace } from './accountState.js';
+import { type AccountState, type PlanState, readAccounts, readPlace, savedPlaces } from './accountState.js';
 import { clipStatus, clipTick, clipType, gapTimes } from './archive.js';
 
 export interface UiRouterDeps {
@@ -290,7 +291,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
           return `<span class="chip warn">Encrypted</span> ${encryptedWords}`;
         case 'ended': {
           const { kept } = await stores.archive.counts([accountId], 0);
-          return `<span class="chip warn">Ended ${day(until)}</span> ${clipsStay(kept)}`;
+          return `<span class="chip warn">Ended ${day(until)}</span> ${clipsStay(kept, await savedPlaces(stores, [accountId]))}`;
         }
         case 'new':
           return '<span class="chip off">No plan</span>';
@@ -303,7 +304,9 @@ export function uiRouter(deps: UiRouterDeps): Router {
     const whose = several
       ? `<p class="sub">${group.map(({ label }) => escapeHtml(label)).join(' & ')}</p>`
       : '';
-    const stay = '<span class="whole">Saved clips stay in Drive.</span>';
+    const stay = `<span class="whole">Saved clips stay ${placeWords(
+      await savedPlaces(stores, accounts.map(({ accountId }) => accountId)),
+    )}.</span>`;
     const cancelSteps = `${CANCEL_STEPS} <span class="whole">In the Ring app: My Apps → Everkeep.</span>`;
     const cancel = `<p class="sub">${cancelSteps} ${stay}</p>`;
     const reviewCameras = (look: string) =>

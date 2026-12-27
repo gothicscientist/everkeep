@@ -7,6 +7,7 @@ import type { DriveDestination } from '../drive/destination.js';
 import type { CameraRecord, RingConnection, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
 import { allEncrypted, isPaid } from '../ui/nextStep.js';
+import type { SavedPlaces } from '../ui/plan.js';
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -35,6 +36,20 @@ export async function readPlace(
     pcPaired,
     ready: (driveStatus === 'active' && !driveFull) || pcPaired > 0,
   };
+}
+
+/** Where the clips saved so far are, whatever is connected now. */
+export async function savedPlaces(stores: Stores, accountIds: string[]): Promise<SavedPlaces> {
+  const places = { drive: false, pc: false };
+  for (const accountId of accountIds) {
+    const inDrive = (await stores.clips.firstInDrive(accountId)) !== undefined;
+    places.drive ||= inDrive;
+    places.pc ||=
+      (await stores.companions.listByAccount(accountId)).length > 0 ||
+      // Its computer was disconnected, and the files are still there.
+      (!inDrive && (await stores.clips.firstSaved(accountId)) !== undefined);
+  }
+  return places;
 }
 
 export type PlanState =

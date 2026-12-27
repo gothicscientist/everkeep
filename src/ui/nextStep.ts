@@ -3,7 +3,7 @@
  */
 import type { BillingRecord, CameraRecord } from '../store/types.js';
 import { DO_NOT_PAY_AGAIN, ENCRYPTED_BEFORE, PRICE } from './plan.js';
-import { ALL_ENCRYPTED, THESE_ENCRYPTED } from './ringSettings.js';
+import { ALL_ENCRYPTED, RING_RECORDS, THESE_ENCRYPTED } from './ringSettings.js';
 
 export function isPaid(
   camera: Pick<CameraRecord, 'deviceId' | 'locationId'>,
@@ -52,6 +52,8 @@ export interface Situation {
   camerasUnsure?: boolean;
   kept: number;
   copying: number;
+  /** Nothing was saved yet, because Ring had no recording of the newest event. */
+  noRecording?: boolean;
   /** How to make the first clip, when walking past any camera is not it. */
   firstClip?: string;
   last?: {
@@ -165,6 +167,9 @@ export function nextStep(now: Situation): NextStep {
   const wrong = problem(now);
   if (wrong) return now.kept > 0 ? { ...wrong, headline: undefined } : wrong;
 
+  if (now.kept === 0 && now.noRecording) {
+    return { live: false, status: WAITING_FOR_RING, headline: 'No recording from Ring', detail: RING_RECORDS };
+  }
   const status = now.copying > 0 ? 'Copying' : 'Saving';
   if (now.kept === 0) {
     return now.copying > 0
