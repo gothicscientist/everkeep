@@ -42,7 +42,8 @@ export function folderError(error: unknown): FolderError | undefined {
   }
 }
 
-async function readMarker(folder: string): Promise<string | undefined> {
+/** The id of the folder that is at this path now. Undefined when there is none. */
+export async function readMarker(folder: string): Promise<string | undefined> {
   try {
     return (await readFile(join(folder, MARKER), 'utf8')).split('\n')[0]!.trim() || undefined;
   } catch (error) {

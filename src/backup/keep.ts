@@ -10,7 +10,7 @@ import { ClockError, type DriveDestination } from '../drive/destination.js';
 import type { Logger } from '../log.js';
 import type { ClipRecord, KeepMonths, Stores, User } from '../store/types.js';
 import { DEFAULT_TIME_ZONE, timeRanges } from '../time.js';
-import { localDateTime } from './naming.js';
+import { cameraFolder, dayFolder, localDateTime } from './naming.js';
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -100,8 +100,8 @@ export function createKeep(deps: KeepDeps) {
     // The day folder has the customer's date, and they can have changed their time zone since.
     const days = [-DAY_MS, 0, DAY_MS].map((shift) => localDateTime(clip.eventTime + shift).date);
     return drive!.checkClipFile(clip.accountId, { ...known, happenedAt: clip.eventTime }, [
-      [`camera:${clip.deviceId}`],
-      days.map((date) => `day:${clip.deviceId}:${date}`),
+      [cameraFolder(clip)],
+      days.map((date) => dayFolder(clip, date)),
     ]);
   }
 
