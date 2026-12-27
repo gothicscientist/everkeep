@@ -55,6 +55,7 @@ import {
 import { keepSelect, keepWords } from './keep.js';
 import { type AccountState, type PlanState, readAccounts, readPlace, savedPlaces } from './accountState.js';
 import { clipStatus, clipTick, clipType, gapTimes } from './archive.js';
+import { cameraChoice, choiceLine, skipMark, skipped } from '../ui/whatToSave.js';
 
 export interface UiRouterDeps {
   sessions: Sessions;
@@ -179,7 +180,9 @@ function cameraState(
             : camera.encrypted === undefined
               ? ['off', 'Unverified']
               : ['', destinationReady ? 'Saving' : 'In plan'];
-  return `<li><div class="grow${online === false ? ' cam-off' : ''}"><strong>${escapeHtml(camera.name)}</strong>${cameraOnline(online)}</div><span class="chip${cls ? ` ${cls}` : ''}">${label}</span></li>`;
+  const choosable = paid && !signedOut && camera.encrypted === false && camera.isCamera;
+  const row = `<div class="grow${online === false ? ' cam-off' : ''}"><strong>${escapeHtml(camera.name)}</strong>${cameraOnline(online)}${choosable ? choiceLine(camera) : ''}</div><span class="chip${cls ? ` ${cls}` : ''}">${label}</span>`;
+  return choosable ? cameraChoice(camera, row) : `<li>${row}</li>`;
 }
 
 export function uiRouter(deps: UiRouterDeps): Router {
@@ -618,7 +621,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
                     ? 'On PC · '
                     : ''
                   : `${clipStatus(clip, item.onPc)} · `;
-              return `<li>${clipTick(clip.status)}<div class="grow"><strong>${escapeHtml(clipType(clip))} · ${escapeHtml(name)}</strong><div class="sub">${escapeHtml(extra)}${escapeHtml(when.time)} · ${escapeHtml(when.date)}</div></div></li>`;
+              return `<li>${skipped(clip) ? skipMark : clipTick(clip.status)}<div class="grow"><strong>${escapeHtml(clipType(clip))} · ${escapeHtml(name)}</strong><div class="sub">${escapeHtml(extra)}${escapeHtml(when.time)} · ${escapeHtml(when.date)}</div></div></li>`;
             })
             .join('')}</ul>`
         : '<div class="panel"><p class="sub">No activity yet.</p></div>';

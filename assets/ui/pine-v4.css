@@ -805,6 +805,73 @@ a.clip-main:hover .clip-title { color: #137347; }
   .clip-search :is([type="date"], [type="time"]) { padding-inline: 10px; }
 }
 
+/* The camera row keeps its status when expanded. The whole label is a target. */
+.rows > li.cam-choice { padding-block: 0; scroll-margin-block: 100px; }
+.cam-choice details { width: 100%; min-width: 0; }
+.cam-choice summary {
+  display: flex; gap: 12px; align-items: center; min-height: 60px; padding-block: 10px;
+  cursor: pointer; list-style: none;
+}
+.cam-choice summary::-webkit-details-marker { display: none; }
+.cam-choice summary .grow { flex: 1; min-width: 0; }
+.cam-choice summary::after {
+  content: ""; flex: none; width: 7px; height: 7px; margin-right: 4px;
+  border: solid var(--pine-700); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.cam-choice details[open] summary::after { transform: rotate(225deg); }
+.cam-choice fieldset { min-width: 0; margin: 0; border: 0; padding: 0 0 16px; }
+.cam-choice legend { padding: 6px 0 12px; font: 700 17px/1.25 var(--display); }
+.save-mode, .save-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.save-mode { background: var(--ivory); border-radius: 14px; padding: 4px; }
+.save-kinds { margin-top: 10px; gap: 8px; }
+.cam-choice label {
+  display: flex; align-items: center; gap: 8px; position: relative; min-height: 46px;
+  border-radius: 11px; cursor: pointer; font-size: 14px; padding: 6px 10px;
+}
+.cam-choice input:not([type=hidden]) {
+  position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; cursor: pointer;
+  appearance: none; background: none; border: none; border-radius: inherit;
+}
+.cam-choice :is(summary, input, button), .save-anyway button { scroll-margin-block: 100px; }
+.cam-choice :is(summary, button):focus-visible, .save-anyway button:focus-visible {
+  outline: 3px solid var(--green); outline-offset: 2px; border-radius: 8px;
+}
+.save-mode label { justify-content: center; text-align: center; }
+.save-mode label:has(:checked) { color: white; background: var(--pine-800); }
+.save-kinds label { box-shadow: inset 0 0 0 1px var(--line); }
+.save-kinds label::before {
+  content: ""; display: grid; place-items: center; flex: none; width: 18px; height: 18px;
+  border: 1px solid var(--ink-2); border-radius: 6px;
+}
+.save-kinds label:has(:checked) { background: #e6f6ed; color: var(--pine-800); box-shadow: none; }
+.save-kinds label:has(:checked)::before {
+  content: "✓"; content: "✓" / ""; color: white; background: var(--pine-700); border-color: transparent;
+}
+.cam-choice fieldset:not(:has([value="choose"]:checked)) :is(.save-kinds, .save-note),
+.cam-choice fieldset:not(:has([value="choose"]:checked)) .save-empty,
+.cam-choice fieldset:has(.save-kinds :checked) .save-empty,
+.cam-choice fieldset:has([value="choose"]:checked):not(:has(.save-kinds :checked)) button { display: none; }
+/* The button comes with the first change. */
+.cam-choice fieldset:not(:has(input:not([checked]):checked, input[checked]:not(:checked))) button { display: none; }
+.cam-choice fieldset > p { margin-top: 10px; }
+.save-note span { display: inline-block; }
+.save-missing { color: var(--pine-800); font-weight: 600; font-size: 14px; }
+.cam-choice .btn { margin-top: 14px; }
+.save-anyway button {
+  cursor: pointer; color: var(--pine-700); font: 700 14px/1.3 var(--body);
+  border: 0; background: none; padding: 0; min-height: 44px; margin-block: -4px -8px;
+}
+.save-anyway button:hover { text-decoration: underline; }
+@media (min-width: 700px) {
+  .cam-choice fieldset { max-width: 540px; }
+  .clip-body:has(.save-anyway) { grid-template-columns: 1fr auto; align-items: center; }
+  .save-anyway { grid-column: 2; grid-row: 1 / 3; }
+  .save-anyway button { margin: 0; padding-inline: 12px; }
+}
+@media (forced-colors: active) {
+  .cam-choice label:has(:checked) { box-shadow: none; border: 2px solid Highlight; }
+}
+
 /* Camera rows (scannable name + chip) */
 .cam-online { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13px; line-height: 1.4; }
 .cam-online::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }

@@ -26,6 +26,7 @@ import { dateAndTime, DEFAULT_TIME_ZONE, intersect, timeRanges } from '../time.j
 import { isPaid, motionOff, nextStep, WAITING_FOR_RING } from '../ui/nextStep.js';
 import { CLOUD, type CloudPlace, inCloud, leftOut, MONTH_USED, percentUsed } from '../ui/cloud.js';
 import { auroraBannerSvg } from '../ui/pine.js';
+import { saveAnyway, skipMark, skipped } from '../ui/whatToSave.js';
 import { motionOffNotice } from '../ui/ringSettings.js';
 import { addCamerasAnchor, clipsNotSaved, PRICE } from '../ui/plan.js';
 import { send, SIGN_IN } from './account.js';
@@ -121,6 +122,7 @@ export function clipStatus(clip: ClipRecord, onPc: boolean): string {
     return months ? `Removed after ${KEEP_WORDS[months]}` : 'Removed';
   }
   if (leftOut(clip)) return MONTH_USED;
+  if (skipped(clip)) return 'Skipped by you';
   return `Not saved${clip.reason ? `: ${NOT_SAVED[clip.reason]}` : ''}`;
 }
 
@@ -161,7 +163,7 @@ export function gapTimes(gap: OfflineGap, timeZone: string, current = true): str
 function hasPicture(clip: ClipRecord, camera: CameraRecord | undefined, now: number): boolean {
   return (
     // Someone who can still save it by hand has to see what it is.
-    (clip.status !== 'not_saved' || leftOut(clip)) &&
+    (clip.status !== 'not_saved' || leftOut(clip) || (skipped(clip) && !clip.unlisted)) &&
     clip.status !== 'removed' &&
     clip.eventTime > now - RING_KEEPS_MS &&
     camera !== undefined &&
@@ -315,7 +317,7 @@ ${active}
     const picture = hasPicture(clip, camera, now())
       ? `<img src="/clips/${encodeURIComponent(clip.id)}/picture.jpg" alt="" width="96" height="54" loading="lazy" decoding="async">`
       : '';
-    return `<span class="thumb">${picture}${clipTick(clip.status)}</span>`;
+    return `<span class="thumb">${picture}${skipped(clip) ? skipMark : clipTick(clip.status)}</span>`;
   }
 
   const driveUrl = (fileId: string) =>
@@ -414,7 +416,8 @@ ${active}
     const part = (words: string, state?: string) =>
       ` <span class="part${state ? ` clip-state ${state}` : ''}"><span class="dot">·</span> ${words}</span>`;
     // Visual-first: saved clips show clean 2-line metadata (zero repeated "Saved on Google Drive").
-    const statusBadge =
+    const byChoice = skipped(clip);
+    const statusBadge = byChoice ? part(clipStatus(clip, item.onPc), 'skipped') :
       status === 'saved'
         ? clip.partial
           ? part('Partial', 'waiting')
@@ -429,7 +432,10 @@ ${active}
               part(words, { waiting: 'waiting', removed: undefined, not_saved: 'bad' }[status]),
             )
             .join('');
-    const inner = `${thumb(clip, camera)}<div class="clip-body"><p class="clip-title">${clipType(clip)} <span class="clip-cam"><span class="dot">·</span> ${where}</span></p><p class="clip-meta"><span>${time}</span>${length ? part(length) : ''}${statusBadge}</p></div>`;
+    const action = byChoice && hasPicture(clip, camera, now()) && current(clip.accountId)
+      ? saveAnyway(clip, where, time)
+      : '';
+    const inner = `${thumb(clip, camera)}<div class="clip-body"><p class="clip-title">${clipType(clip)} <span class="clip-cam"><span class="dot">·</span> ${where}</span></p><p class="clip-meta"><span>${time}</span>${length ? part(length) : ''}${statusBadge}</p>${action}</div>`;
     const main = primaryHref
       ? `<a class="clip-main" href="${primaryHref}">${inner}</a>`
       : `<div class="clip-main">${inner}</div>`;
