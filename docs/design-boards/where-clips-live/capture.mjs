@@ -4,9 +4,11 @@
 // Run: node capture.mjs <app checkout with node_modules> <output folder> [scene ...]
 // Add --html to write only the HTML the server sends. Two checkouts can then be compared:
 // with the cloud switched off, every "off-" scene has to be the same before and after.
+// Add --keys to answer the question with the keyboard and list what a screen reader is told.
 
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { log } from 'node:console';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -22,7 +24,8 @@ if (!argv[3]) throw new Error('Usage: node capture.mjs <app checkout> <output fo
 const app = resolve(argv[2]);
 const out = resolve(argv[3]);
 const onlyHtml = argv.includes('--html');
-const wanted = argv.slice(4).filter((part) => part !== '--html');
+const onlyKeys = argv.includes('--keys');
+const wanted = argv.slice(4).filter((part) => !part.startsWith('--'));
 mkdirSync(out, { recursive: true });
 
 // Fixed clock for deterministic dates across before/after runs.
@@ -86,9 +89,27 @@ const CAMERAS = [
 const at = (day, time) => RealDate.parse(`2026-12-${day}T${time}-05:00`);
 const planEnds = at('31', '09:00:00');
 
-async function linked({ plan = true, cameras = CAMERAS.slice(0, 2), ends = planEnds, pc = false, cloud } = {}) {
+/** The program for a computer, as an empty stand-in, so the page offers its downloads. */
+function packages() {
+  const folder = mkdtempSync(join(tmpdir(), 'everkeep-packages-'));
+  const version = '0.1.0';
+  const listed = ['windows', 'macos-arm64', 'macos-x64', 'nas'].map((id) => {
+    const filename = `Everkeep-${version}-${id === 'windows' ? 'windows-x64' : id}.zip`;
+    const data = Buffer.from('sample');
+    writeFileSync(join(folder, filename), data);
+    return {
+      id, version, filename, platform: id.split('-')[0],
+      arch: id === 'nas' ? 'multi' : id === 'macos-arm64' ? 'arm64' : 'x64',
+      bytes: data.length, sha256: createHash('sha256').update(data).digest('hex'),
+    };
+  });
+  writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ version, server: ORIGIN, packages: listed }));
+  return folder;
+}
+
+async function linked({ plan = true, cameras = CAMERAS.slice(0, 2), ends = planEnds, pc = false, cloud, downloads = false } = {}) {
   now = at('01', '09:00:00');
-  const ctx = setup({ companion: pc, cloud });
+  const ctx = setup({ companion: pc, cloud, ...(downloads && { companionPackagesDir: packages() }) });
   withPictures(ctx.fake);
   ctx.fake.setDevices(customer.accountId, cameras);
   if (plan) {
@@ -317,7 +338,7 @@ const scenes = {
   },
   // ---- Everkeep cloud switched on ----
   '01-first-choice': async () => ({ ...(await withCloud()), path: '/ring/linked' }),
-  '02-first-choice-computer-open': async () => ({ ...(await withCloud()), path: '/ring/linked', open: 'details:has(> summary.place)' }),
+  '02-first-choice-computer-open': async () => ({ ...(await withCloud({ downloads: true })), path: '/ring/linked', open: 'details:has(> summary.place)' }),
   '03-first-choice-no-pc': async () => ({ ...(await withCloud({ pc: false })), path: '/ring/linked' }),
   '04-before-plan': async () => ({ ...(await withCloud({ plan: false })), path: '/ring/linked' }),
   '05-clips-asks': async () => ({ ...(await withCloud()), path: '/clips' }),
@@ -478,8 +499,47 @@ const problems = [];
 const metricsFile = join(out, 'metrics.json');
 const metrics = existsSync(metricsFile) ? JSON.parse(readFileSync(metricsFile, 'utf8')) : {};
 
+/** Tab, Enter and Space as a person presses them. */
+async function keys() {
+  const press = async (key, code, text) => {
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: code, text });
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: code });
+    await sleep(80);
+  };
+  const focused = () => evaluate(`(() => {
+    const el = document.activeElement;
+    const { outlineStyle, outlineWidth, boxShadow } = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    const bar = document.querySelector('.tabs, nav.tabbar, .tabbar')?.getBoundingClientRect();
+    return { text: (el.innerText || el.name || '').replace(/\\s+/g, ' ').trim().slice(0, 90), tag: el.tagName, ring: (outlineStyle !== 'none' && parseFloat(outlineWidth) > 0) || boxShadow !== 'none', seen: box.top >= 0 && box.bottom <= innerHeight };
+  })()`);
+  for (const [name, choose] of [['01-first-choice', 'Everkeep cloud'], ['12-chose-cloud-place', 'Stop'], ['42-used-clips', 'Save'], ['01-first-choice', 'computer']]) {
+    current = await scenes[name]();
+    await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+    await call('Page.navigate', { url: `${local}${current.path}` });
+    await sleep(600);
+    log(`\n${name}: ${choose}`);
+    for (let tabs = 0; tabs < 30; tabs++) {
+      await press('Tab', 9);
+      const on = await focused();
+      log(`  ${on.tag} "${on.text}"${on.ring ? '' : '  NO RING'}${on.seen ? '' : '  OUT OF VIEW'}`);
+      if (on.tag === 'BODY') break;
+      if (!on.text.includes(choose) || (choose === 'Save' && on.tag !== 'BUTTON')) continue;
+      await press(...(on.tag === 'SUMMARY' ? [' ', 32, ' '] : ['Enter', 13, '\r']));
+      await sleep(600);
+      log(`  -> ${await evaluate('location.pathname')}, open: ${await evaluate("document.activeElement.parentElement?.open ?? false")}, tapped: ${current.stand.calls.at(-1)}`);
+      if (on.tag !== 'SUMMARY') break;
+    }
+    await call('Page.navigate', { url: `${local}${current.path}` });
+    await sleep(500);
+    const { nodes } = await call('Accessibility.getFullAXTree');
+    log('  read aloud: ' + nodes.filter(({ ignored, role }) => !ignored && ['heading', 'button', 'link', 'listitem', 'list', 'DisclosureTriangle', 'textbox', 'image'].includes(role?.value)).map(({ role, name: said }) => `${role.value} "${said?.value ?? ''}"`).join(' | '));
+  }
+}
+
 try {
-  for (const [name, prepare] of Object.entries(scenes)) {
+  if (onlyKeys) await keys();
+  else for (const [name, prepare] of Object.entries(scenes)) {
     if (wanted.length && !wanted.some((part) => name.startsWith(part))) continue;
     for (const [size, { width, height }] of Object.entries(SIZES)) {
       current = await prepare();

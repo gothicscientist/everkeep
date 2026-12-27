@@ -145,7 +145,7 @@ ${row(name, words)}
       ? form(
           '/api/cloud/start',
           CLOUD,
-          `Kept while your plan runs. ${cloud.gbPerCamera} GB a month per camera.`,
+          `<span class="whole">Kept while your plan runs.</span> <span class="whole">${cloud.gbPerCamera} GB a month per camera.</span>`,
           lead ? 'gold' : 'soft',
           'Choose',
         )

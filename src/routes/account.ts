@@ -64,7 +64,7 @@ export interface AccountRouterDeps {
     stepsOnly?: boolean,
   ) => Promise<string>;
   /** Absent while Everkeep cloud is switched off. */
-  cloud?: CloudPlace & { onStarted: (accountId: string) => void };
+  cloud?: { place: CloudPlace; onStarted: (accountId: string) => void };
   now?: () => number;
 }
 
@@ -287,7 +287,7 @@ ${timeZoneHidden(savedZone)}
         placeRows({
           accountId,
           zone: timeZoneHidden(savedZone),
-          cloud: cloudOpen ? deps.cloud?.limits : undefined,
+          cloud: cloudOpen ? deps.cloud?.place.limits : undefined,
           drive: driveOpen,
           computer,
           lead,
@@ -511,7 +511,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
         : [];
       const pc = placeStatus(computers, now());
       trouble ||= computers.some((computer) => pcStatus(computer, now()).bad);
-      const cloud = await deps.cloud?.status(connection.accountId);
+      const cloud = await deps.cloud?.place.status(connection.accountId);
       const saves =
         driveOk || (pc !== undefined && !pc.problem) || (inCloud(cloud) && cloud?.month !== 'used');
       placesSave &&= saves;
@@ -554,7 +554,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
     }
     // What needs the customer comes first and stands alone. One thing at a time is marked.
     const places = await savedPlaces(
-      deps,
+      { stores: deps.stores, cloud: deps.cloud?.place },
       unpaid.ended.length > 0 ? connections.map(({ accountId }) => accountId) : [],
     );
     for (const kind of ['unknown', 'ended', 'new'] as const) {
@@ -599,7 +599,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
       const cloudHtml =
         deps.cloud && cloud && (inCloud(cloud) || cloud.downloadUntil !== undefined)
           ? `<div class="panel">${cloudPanel(
-              deps.cloud,
+              deps.cloud.place,
               connection.accountId,
               cloud,
               forWhom,
@@ -832,7 +832,7 @@ ${user.tourSeen || connections.length === 0 ? '' : tour({ auto: true, pc: deps.c
       return;
     }
     await deps.stores.users.setTimeZone(user.id, timeZone);
-    await deps.cloud.start(connection.accountId);
+    await deps.cloud.place.start(connection.accountId);
     deps.cloud.onStarted(connection.accountId);
     // Clips says what happens next, in every state.
     res.redirect(303, '/clips');
@@ -851,7 +851,7 @@ ${user.tourSeen || connections.length === 0 ? '' : tour({ auto: true, pc: deps.c
       send(res, 400, 'Something is missing', toClips);
       return;
     }
-    if (!(await deps.cloud.save(clip))) {
+    if (!(await deps.cloud.place.save(clip))) {
       send(res, 409, 'Ring no longer has this clip', toClips);
       return;
     }
@@ -869,7 +869,7 @@ ${user.tourSeen || connections.length === 0 ? '' : tour({ auto: true, pc: deps.c
       send(res, 400, 'Something is missing', back);
       return;
     }
-    await deps.cloud.stop(connection.accountId);
+    await deps.cloud.place.stop(connection.accountId);
     // That page shows where clips go now, or asks again.
     res.redirect(303, '/ring/linked');
   });

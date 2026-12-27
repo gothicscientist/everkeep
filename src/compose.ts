@@ -265,7 +265,7 @@ export function compose(deps: ComposeDeps) {
       drive,
       companionSection: companion?.section,
       cloud: deps.cloud && {
-        ...deps.cloud,
+        place: deps.cloud,
         onStarted: (accountId) => void justConnected.add(accountId),
       },
     }),
