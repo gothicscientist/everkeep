@@ -276,6 +276,42 @@ describe('PC and NAS copies', () => {
     it.each([400, 403, 404, 422])('never costs the clip when Ring refuses it with %i', async (status) => {
       expect(await saved(true, true, status)).toEqual({ asked: [on, undefined], data: content() });
     });
+
+    /** One motion on a camera with sound, while Ring sends files that we cannot read. */
+    async function unreadable(which: 'sound' | 'all', choice = true) {
+      const context = await linked();
+      context.fake.setDevices(account.accountId, [{ id: 'd1', name: 'Front Door', hasSound: true }]);
+      const user = (await context.stores.users.findByEmail(account.email))!;
+      if (!choice) await context.stores.users.setSaveSound(user.id, false);
+      const { sync } = await paired(context);
+      await motion(context);
+      context.fake.corruptMedia(which);
+      const counts = [await sync(), await sync()]; // the second one has nothing left to do
+      return { context, counts };
+    }
+
+    it('never costs the clip when we cannot read the file with sound', async () => {
+      const { context, counts } = await unreadable('sound');
+      expect(counts).toEqual([1, 0]);
+      expect(asked(context)).toEqual([on, undefined]);
+      expect(files(context.folder)).toEqual(['13-59-35 Motion.mp4']);
+      expect(readFileSync(join(context.folder, expected))).toEqual(content());
+      expect((await records(context))[0]).toMatchObject({ status: 'saved' });
+    });
+
+    it.each([
+      ['asks once more', true, [on, undefined]],
+      ['asks nothing extra with sound off', false, [undefined]],
+    ])('gives up on a clip that is never readable, and %s', async (_name, choice, expectedAsks) => {
+      const { context, counts } = await unreadable('all', choice);
+      expect(counts).toEqual([0, 0]);
+      expect(asked(context)).toEqual(expectedAsks);
+      expect(files(context.folder)).toEqual([]);
+      expect((await records(context))[0]).toMatchObject({
+        status: 'not_saved',
+        reason: 'unreadable',
+      });
+    });
   });
 
   it('writes nothing back for an account removed while Ring was answering', async () => {

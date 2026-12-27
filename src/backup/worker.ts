@@ -17,7 +17,7 @@ import { crc32 } from 'node:zlib';
 import type { Billing } from '../billing/ring.js';
 import { DriveError } from '../drive/api.js';
 import type { Logger } from '../log.js';
-import type { RingClient, RingDevice, RingHistoryEvent } from '../ring/client.js';
+import { isMp4, type RingClient, type RingDevice, type RingHistoryEvent } from '../ring/client.js';
 import { NeedsRelinkError, type RingConnections } from '../ring/connections.js';
 import { RingApiError } from '../ring/http.js';
 import type { ClipRecord, NotSavedReason, Stores } from '../store/types.js';
@@ -204,13 +204,14 @@ export function createBackup(options: BackupOptions) {
         }),
       );
       // Never count something we cannot read as a backup.
-      if (clip.data.length < 8 || clip.data.toString('latin1', 4, 8) !== 'ftyp') return false;
+      if (!isMp4(clip.data)) return false;
       partial ||= clip.partial;
       const sha256 = createHash('sha256').update(clip.data).digest('hex');
       const file: ClipFile = {
         ...clipPath(record, user?.timeZone, index + 1),
         // A revised recording gets a new key, so it is uploaded again. So does a copy with sound:
         // a silent one that an interrupted try left in Drive has other bytes.
+        // That one stays: no record names it, and we do not delete a file on a guess.
         key: [
           event.id,
           record.componentId ?? '',

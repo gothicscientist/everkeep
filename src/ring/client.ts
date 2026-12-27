@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
-import { readBody } from '../readBody.js';
+import { peek, readBody } from '../readBody.js';
 import {
   jitterMs,
   knownOAuthError,
@@ -92,6 +92,9 @@ export interface RingClip {
   /** Ring gave the copy we asked for with sound. The camera may still have recorded none. */
   sound: boolean;
 }
+
+/** Whether a file that starts like this is a video we can read. */
+export const isMp4 = (head: Buffer): boolean => head.toString('latin1', 4, 8) === 'ftyp';
 
 /**
  * Whether a clip that Ring refuses with sound is worth asking for without it, so that a problem
@@ -426,7 +429,10 @@ export function createRingClient(options: RingClientOptions) {
   const module = (componentId?: string) =>
     componentId && { components: [{ component_id: componentId }] };
 
-  /** With sound if asked for. If Ring refuses that, the same clip without sound. */
+  /**
+   * With sound if asked for. If Ring refuses that, or sends something we cannot read, the same
+   * clip once more without sound.
+   */
   async function openClip(
     auth: RingAuth,
     deviceId: string,
@@ -447,11 +453,15 @@ export function createRingClient(options: RingClientOptions) {
         },
         timeoutMs,
       );
-      return { response, partial: response.status === 206, sound };
+      const partial = response.status === 206;
+      if (!sound) return { response, partial, sound };
+      const opened = await peek(response, 8);
+      if (isMp4(opened.head)) return { response: opened.response, partial, sound };
+      await opened.response.body?.cancel().catch(() => {});
     } catch (error) {
       if (!sound || !refusesSound(error, clip)) throw error;
-      return openClip(auth, deviceId, { ...clip, sound: false }, timeoutMs);
     }
+    return openClip(auth, deviceId, { ...clip, sound: false }, timeoutMs);
   }
 
   const exchangeCode = (code: string, hardwareId: string): Promise<RingTokens> =>
