@@ -60,7 +60,7 @@ export function createFakeRing() {
   const subscriptions = new Map<string, object[]>();
   const devices = new Map<string, FakeDevice[]>();
   const events = new Map<string, FakeEvent[]>();
-  let corruptMedia = false;
+  let corruptMedia: 'none' | 'sound' | 'all' = 'none';
   let eventsPerPage = Infinity;
   let serial = 0;
   const silentPlans = new Set<string>();
@@ -108,7 +108,9 @@ export function createFakeRing() {
       if (headers.Authorization) return json(400, {});
       const label = url.searchParams.get('label') ?? '';
       const make = url.pathname === '/image' ? fakeJpeg : fakeMp4;
-      return new Response(new Uint8Array(corruptMedia ? Buffer.from('unreadable') : make(label)));
+      const corrupt =
+        corruptMedia === 'all' || (corruptMedia === 'sound' && label.endsWith('|sound'));
+      return new Response(new Uint8Array(corrupt ? Buffer.from('unreadable') : make(label)));
     }
 
     const account = accessTokens.get((headers.Authorization ?? '').replace('Bearer ', ''));
@@ -279,9 +281,9 @@ export function createFakeRing() {
     setEventsPerPage(count: number) {
       eventsPerPage = count;
     },
-    /** Downloads return bytes that are not an MP4 or a JPEG. */
-    corruptMedia() {
-      corruptMedia = true;
+    /** Downloads return bytes that are not an MP4 or a JPEG: all of them, or clips with sound. */
+    corruptMedia(which: 'sound' | 'all' = 'all') {
+      corruptMedia = which;
     },
     addCode(code: string, account: FakeAccount) {
       codes.set(code, account);

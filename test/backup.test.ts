@@ -189,6 +189,36 @@ describe('backup to Google Drive', () => {
       expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'unreadable' }]);
     });
 
+    it('never costs the clip when we cannot read the file with sound', async () => {
+      const context = await ready(true);
+      context.fake.corruptMedia('sound');
+      await motion(context);
+      await context.backup.runDue();
+      expect(inDrive(context)).toEqual([silent]);
+      expect(askedForSound(context)).toEqual([true, false]);
+      expect(await records(context)).toMatchObject([{ status: 'saved' }]);
+
+      later(6 * MINUTE);
+      await context.backup.runDue(); // the second look adds no other file
+      expect(inDrive(context)).toEqual([silent]);
+      expect(downloads(context)).toHaveLength(2);
+    });
+
+    it.each([
+      ['asks once more', true, [true, false]],
+      ['asks nothing extra with sound off', false, [false]],
+    ])('gives up on a clip that is never readable, and %s', async (_name, choice, asked) => {
+      const context = await ready(true, choice);
+      context.fake.corruptMedia();
+      await motion(context);
+      await context.backup.runDue();
+      later(6 * MINUTE);
+      await context.backup.runDue();
+      expect(inDrive(context)).toEqual([]);
+      expect(askedForSound(context)).toEqual(asked);
+      expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'unreadable' }]);
+    });
+
     it.each([
       ['not ready', 425, 10 * SECOND],
       ['not found yet', 416, 10 * SECOND],
