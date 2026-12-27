@@ -5,8 +5,10 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import type { Server } from 'node:http';
@@ -16,7 +18,15 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkFolder, claimFolder, FolderError, isMounted, MARKER } from '../src/companion/folder.js';
+import {
+  checkFolder,
+  claimFolder,
+  FolderError,
+  isMounted,
+  MARKER,
+  mountedFrom,
+  placeOf,
+} from '../src/companion/folder.js';
 import {
   askStatus,
   askStop,
@@ -588,6 +598,69 @@ describe('the program running unattended', () => {
     expect(moved.codes).toEqual([]);
     expect(moved.last).toMatchObject({ phase: 'saving', folder });
     expect(existsSync(join(folder, MARKER))).toBe(true);
+  });
+
+  it('writes down where the folder is only when the customer chooses it', async () => {
+    const context = await linked();
+    const home = await installed(context);
+    const place = () => (JSON.parse(settingsText(home)) as { place?: string }).place;
+    const first = await placeOf(context.folder);
+    expect(place()).toBe(first);
+
+    // Moved, with a link at the old place. A restart does not make that a choice.
+    const away = `${context.folder}-moved`;
+    folders.push(away);
+    renameSync(context.folder, away);
+    symlinkSync(away, context.folder, 'junction');
+    expect((await play(context, home, [() => {}])).last.phase).toBe('saving');
+    expect(place()).toBe(first);
+
+    // Setup does, with the same path or another one.
+    await play(context, home, [() => {}], { newFolder: true });
+    expect(place()).toBe(await placeOf(away));
+    const other = join(tempFolder(), 'other');
+    await play(context, home, [() => {}], { folder: other });
+    expect(place()).toBe(await placeOf(other));
+  });
+
+  it('writes it down later for an older setup, unless a link leads to the folder', async () => {
+    const context = await linked();
+    // Temporary folders are behind a link on a Mac, and have a short name on some PCs.
+    const folder = realpathSync.native(context.folder);
+    const home = await installed({ ...context, folder });
+    const forgetPlace = () => {
+      const { place, ...older } = JSON.parse(settingsText(home)) as { place?: string };
+      writeFileSync(join(home, 'companion.json'), JSON.stringify(older));
+      return place;
+    };
+    const place = forgetPlace();
+    await play({ ...context, folder }, home, [() => {}]);
+    expect(forgetPlace()).toBe(place);
+
+    const away = `${folder}-moved`;
+    folders.push(away);
+    renameSync(folder, away);
+    symlinkSync(away, folder, 'junction');
+    const { last } = await play({ ...context, folder }, home, [() => {}]);
+    expect(last.phase).toBe('saving');
+    expect(forgetPlace()).toBeUndefined();
+  });
+
+  it('reads from Linux which folder of the NAS a container has', () => {
+    const mounts = [
+      '21 1 0:20 / / rw - overlay overlay rw',
+      '22 21 8:1 /docker/everkeep/clips /clips rw - ext4 /dev/sda1 rw',
+      '23 21 8:1 /docker/my\\040config /my\\040config rw - ext4 /dev/sda1 rw',
+      '24 21 8:2 /old /again rw - ext4 /dev/sdb1 rw',
+      '25 24 8:2 /new /again rw - ext4 /dev/sdb1 rw',
+      '',
+    ].join('\n');
+    expect(mountedFrom(mounts, '/clips')).toBe('/docker/everkeep/clips');
+    expect(mountedFrom(mounts, '/clips/Front Door')).toBe('/docker/everkeep/clips');
+    expect(mountedFrom(mounts, '/clips-2')).toBe('/');
+    expect(mountedFrom(mounts, '/my config')).toBe('/docker/my\\040config');
+    expect(mountedFrom(mounts, '/again')).toBe('/new');
+    expect(() => mountedFrom('', '/clips')).toThrow('No mount');
   });
 
   it('waits longer while Everkeep is away, says so once, and recovers', async () => {

@@ -47,6 +47,7 @@ export function createFakeGoogle({ now = Date.now }: { now?: () => number } = {}
   let withdrawn = false;
   let storageFull = false;
   let trashFails = false;
+  let topHidden = false;
   let clock = now;
   let onTrash: ((id: string) => void | Promise<void>) | undefined;
   const deleted: string[] = [];
@@ -133,8 +134,12 @@ export function createFakeGoogle({ now = Date.now }: { now?: () => number } = {}
     if (url.pathname === '/drive/v3/files' && method === 'GET') {
       const [, key = '', value] =
         /key='([^']+)' and value='([^']+)'/.exec(url.searchParams.get('q') ?? '') ?? [];
+      const atTop = url.searchParams.get('q')?.includes("'root' in parents") === true;
       const found = [...files.values()].filter(
-        (file) => !file.trashed && file.appProperties[key] === value,
+        (file) =>
+          !file.trashed &&
+          file.appProperties[key] === value &&
+          (!atTop || (!file.parentId && !topHidden)),
       );
       return json(200, { files: found.map(({ id }) => ({ id })) });
     }
@@ -269,6 +274,10 @@ export function createFakeGoogle({ now = Date.now }: { now?: () => number } = {}
     },
     setTrashFails(fails: boolean) {
       trashFails = fails;
+    },
+    /** Google does not tell this app what is directly in My Drive. */
+    hideTop(hidden = true) {
+      topHidden = hidden;
     },
     /** What time it is for Google. */
     setClock(next: () => number) {

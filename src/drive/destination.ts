@@ -265,7 +265,8 @@ export function createDriveDestination(options: DriveDestinationOptions) {
     /**
      * Whether a saved clip's file is still exactly what we made, where we put it. "keep" for
      * anything that is different or not certain: moved, renamed, edited, somebody else's,
-     * or not found. Throws when our clock does not agree with Google's: then no clip is old.
+     * not found, or in an Everkeep folder that was itself moved or renamed. Throws when our
+     * clock does not agree with Google's: then no clip is old.
      */
     async checkClipFile(
       accountId: string,
@@ -288,13 +289,20 @@ export function createDriveDestination(options: DriveDestinationOptions) {
           found.sha256 === file.sha256.toLowerCase();
         if (!ours) return 'keep';
         let { parents } = found;
+        let top = { id: '', name: '' as string | undefined };
         for (const keys of [[ROOT.key], ...levels].reverse()) {
-          const parent = parents.length === 1 ? await api.entry(token, parents[0]!) : undefined;
+          const id = parents.length === 1 ? parents[0]! : undefined;
+          const parent = id === undefined ? undefined : await api.entry(token, id);
           const value = parent?.appProperties.everkeep_folder;
           if (!keys.some((key) => marker(accountId, key) === value)) return 'keep';
+          top = { id: id!, name: parent!.name };
           parents = parent!.parents;
         }
-        return 'ours';
+        // Asked last, so that a folder that moves meanwhile is noticed.
+        const inPlace =
+          top.name === ROOT.name &&
+          (await api.isAtTop(token, top.id, 'everkeep_folder', marker(accountId, ROOT.key)));
+        return inPlace ? 'ours' : 'keep';
       });
     },
 

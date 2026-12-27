@@ -4,8 +4,8 @@
  * marker file tells the two apart, so clips never go where the customer won't find them.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rm, stat, statfs, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, readdir, readFile, realpath, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
 
 export const MARKER = '.everkeep';
 /** Left free, so that Everkeep never fills the disk a computer runs from. */
@@ -70,6 +70,54 @@ export async function claimFolder(folder: string): Promise<string> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new FolderError('missing');
     throw error;
   }
+}
+
+/**
+ * Which folder on its disk is mounted where `path` is, from Linux's own list of mounts. For a
+ * container this is the only sign that its folder was moved on the NAS: inside, the path stays
+ * the same, but Linux shows here where the folder is now.
+ */
+export function mountedFrom(mounts: string, path: string): string {
+  let best = { point: '', root: '' };
+  for (const line of mounts.split('\n')) {
+    const [, , , root, escaped] = line.split(' ');
+    if (!root || !escaped) continue;
+    const point = escaped.replace(/\\([0-7]{3})/g, (_, code: string) =>
+      String.fromCharCode(parseInt(code, 8)),
+    );
+    const holds = point === '/' || path === point || path.startsWith(`${point}/`);
+    // Of two mounts at the same place, the later one is on top.
+    if (holds && point.length >= best.point.length) best = { point, root };
+  }
+  if (!best.root) throw new Error('No mount found for the folder');
+  return best.root;
+}
+
+/**
+ * Where the folder really is, past every link. Written down when the customer chooses the
+ * folder, so that it can be told later whether they moved it and left a link behind.
+ */
+export async function placeOf(folder: string): Promise<string> {
+  const path = await realpath(folder);
+  if (process.platform !== 'linux') return path;
+  return `${path} from ${mountedFrom(await readFile('/proc/self/mountinfo', 'utf8'), path)}`;
+}
+
+/** The same for a folder that was chosen before this was written down. Undefined if unsure. */
+export async function placeNow(folder: string): Promise<string | undefined> {
+  try {
+    return (await realpath(folder)) === folder ? await placeOf(folder) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a file is really inside the folder where we put it, and not behind a link. */
+export async function isInside(folder: string, names: string[]): Promise<boolean> {
+  // Some disks change the case or the accents of a name that they are asked for.
+  const plain = (path: string[]) => path.join('/').normalize('NFC').toLowerCase();
+  const found = relative(await realpath(folder), await realpath(join(folder, ...names)));
+  return plain(found.split(sep)) === plain(names);
 }
 
 /** Throws unless this is still the customer's folder, with room for another clip. */
