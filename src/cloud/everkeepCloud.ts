@@ -3,7 +3,8 @@
  * Drive or a computer. Every customer has a folder of their own with a random name, and every
  * file is checked against the account that asks for it before anything is read or linked.
  *
- * With the switch off nothing is saved, but what customers deleted still goes.
+ * With the switch off nothing is saved and no plan end is counted, but what customers deleted
+ * still goes.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { awaitingRenewal, type Billing } from '../billing/ring.js';
@@ -140,8 +141,11 @@ export function createEverkeepCloud(options: EverkeepCloudOptions) {
   const owned = (accountId: string, file: string) => stores.cloud.isStored(accountId, file);
   async function readable(accountId: string, file: string): Promise<boolean> {
     if (!enabled || !(await owned(accountId, file))) return false;
-    const { limitBytes, deletesAt: last } = await summary(accountId);
-    return last !== undefined ? now() < last : limitBytes > 0;
+    const place = await stores.cloud.get(accountId);
+    if (place?.planEndedAt !== undefined) return now() < deletesAt(place.planEndedAt, limits);
+    // The end of a plan is noted at the next look, hours later. The clips play meanwhile too.
+    const coverage = (await stores.billing.get(accountId))?.coverage ?? [];
+    return coverage.some(({ expiresAt }) => now() < deletesAt(expiresAt, limits));
   }
 
   const destination: Destination = {
@@ -179,6 +183,8 @@ export function createEverkeepCloud(options: EverkeepCloudOptions) {
   }
 
   async function check(accountId: string): Promise<void> {
+    // Nobody can download with the switch off, so no customer's days may run out then.
+    if (!enabled) return;
     const place = await stores.cloud.get(accountId);
     if (!place) return;
     const over = await planIsOver(accountId);
@@ -217,7 +223,7 @@ export function createEverkeepCloud(options: EverkeepCloudOptions) {
   /** Once a month, from 80% on. */
   async function warn(accountId: string, place: CloudPlace): Promise<void> {
     const month = monthOf(now());
-    if (!enabled || place.warnedMonth === month) return;
+    if (place.warnedMonth === month) return;
     const current = await summary(accountId);
     if (current.state !== 'almost_full' && current.state !== 'full') return;
     const user = await ownerOf(accountId);

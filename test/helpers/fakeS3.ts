@@ -106,7 +106,7 @@ export function createFakeS3(bucket = 'everkeep-clips', { versioned = false, pag
     const method = init.method ?? 'GET';
     calls.push(`${method} ${decodeURIComponent(url.pathname)}${url.search}`);
     const headers = Object.fromEntries(new Headers(init.headers));
-    const body = init.body ? Buffer.from(init.body as Uint8Array) : Buffer.alloc(0);
+    const body = Buffer.from(await new Response(init.body).arrayBuffer());
     return state.fail?.(method, url) ?? answer(method, url, headers, body);
   }) as typeof fetch;
 

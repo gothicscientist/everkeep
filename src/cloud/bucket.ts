@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { createAwsCredentials } from '../aws/credentials.js';
 import { presignS3Get, signAwsV4 } from '../aws/sign.js';
 import type { AwsConfig } from '../config.js';
+import { inPieces } from '../drive/api.js';
 import { parseRetryAfterMs } from '../ring/http.js';
 
 const TIMEOUT_MS = 2 * 60_000;
@@ -98,6 +99,7 @@ export function createClipBucket(
   async function request(method: string, path: string, ask: Ask = {}): Promise<Response> {
     const url = host + path;
     const body = ask.body ?? '';
+    const video = typeof ask.body === 'object' ? ask.body : undefined;
     const sha256 = createHash('sha256').update(body).digest('hex');
     for (let attempt = 1; ; attempt++) {
       const at = now();
@@ -119,8 +121,9 @@ export function createClipBucket(
               now: new Date(at),
             }),
             ...(ask.range ? { Range: ask.range } : {}),
+            ...(video && { 'Content-Length': String(video.length) }),
           },
-          body: ask.body === undefined ? undefined : new Uint8Array(Buffer.from(ask.body)),
+          ...(video ? { body: inPieces(video), duplex: 'half' } : { body: ask.body as string | undefined }),
           signal: ask.signal ? AbortSignal.any([ask.signal, timeout]) : timeout,
         });
       } catch (error) {

@@ -356,6 +356,35 @@ describe('monthly space and billing', () => {
     expect(c.mail).toHaveLength(1);
   });
 
+  it('plays clips in the hours before the end of a plan is noted', async () => {
+    const c = await saved();
+    c.fake.setSubscriptions(accountId, []);
+    await c.billing.reconcile(accountId);
+    expect((await c.cloud.summary(accountId)).limitBytes).toBe(0);
+    expect((await c.stores.cloud.get(accountId))?.planEndedAt).toBeUndefined();
+    await get(c, c.play).expect(302);
+    later(31 * DAY);
+    expect(await c.cloud.link(accountId, c.key)).toBeUndefined();
+  });
+
+  it('counts down no plan end and deletes nothing for it while the switch is off', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'everkeep-cloud-'));
+    folders.push(folder);
+    const path = join(folder, 'everkeep.db');
+    const c = await saved({ path });
+    c.fake.setSubscriptions(accountId, []);
+    await c.billing.reconcile(accountId);
+    await c.cloud.checkPlan(accountId);
+    c.stores.close();
+    open.delete(c.stores);
+    const off = world({ path, s3: c.s3, enabled: false });
+    later(60 * DAY);
+    await off.cloud.checkPlan(accountId);
+    await off.cloud.idle();
+    expect(c.s3.held()).toBe(1);
+    expect(off.mail).toHaveLength(0);
+  });
+
   it('checks Ring again before erasure and keeps files on renewal', async () => {
     const c = await saved();
     c.fake.setSubscriptions(accountId, []);

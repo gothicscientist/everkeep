@@ -98,7 +98,7 @@ async function failure(response: Response, now: number): Promise<DriveError> {
  * The video in small pieces. Given a whole buffer, fetch makes copies of it: measured on
  * Node 22 and 24, two to three times the video on top of the video itself.
  */
-function inPieces(data: Buffer): ReadableStream<Uint8Array> {
+export function inPieces(data: Buffer): ReadableStream<Uint8Array> {
   let at = 0;
   return new ReadableStream<Uint8Array>(
     {
