@@ -8,7 +8,16 @@ import { type DriveApi, DriveError, type DriveFileInfo, type FilePart } from './
 import { GoogleAuthError, type GoogleOAuth, type GoogleTokens } from './oauth.js';
 
 const REFRESH_EARLY_MS = 5 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
 const ROOT = { key: 'root', name: 'Everkeep' };
+
+/** Our clock and Google's are a day or more apart, or Google did not say what time it is. */
+export class ClockError extends Error {
+  constructor() {
+    super('The clock of this server cannot be trusted');
+    this.name = 'ClockError';
+  }
+}
 
 /** Drive markers are limited to 124 bytes, and Ring ids can be long. */
 const marker = (...parts: string[]) =>
@@ -251,6 +260,47 @@ export function createDriveDestination(options: DriveDestinationOptions) {
         const id = await api.find(token, 'everkeep_folder', marker(accountId, ROOT.key));
         if (id) await api.trash(token, id);
       });
+    },
+
+    /**
+     * Whether a saved clip's file is still exactly what we made, where we put it. "keep" for
+     * anything that is different or not certain: moved, renamed, edited, somebody else's,
+     * or not found. Throws when our clock does not agree with Google's: then no clip is old.
+     */
+    async checkClipFile(
+      accountId: string,
+      file: { id: string; name: string; bytes: number; sha256: string; happenedAt: number },
+      /** The folders it can be in, from the top. Each level lists the keys that are right. */
+      levels: string[][],
+    ): Promise<'ours' | 'trashed' | 'keep'> {
+      return withAccessToken(accountId, async (token) => {
+        const found = await api.entry(token, file.id);
+        if (!found) return 'keep';
+        if (!(Math.abs(found.answeredAt - now()) < DAY_MS)) throw new ClockError();
+        if (found.trashed) return 'trashed';
+        const ours =
+          found.createdAt > file.happenedAt - DAY_MS &&
+          found.createdAt < found.answeredAt + DAY_MS &&
+          found.ownedByMe &&
+          typeof found.appProperties.everkeep_clip === 'string' &&
+          found.name === file.name &&
+          found.bytes === file.bytes &&
+          found.sha256 === file.sha256.toLowerCase();
+        if (!ours) return 'keep';
+        let { parents } = found;
+        for (const keys of [[ROOT.key], ...levels].reverse()) {
+          const parent = parents.length === 1 ? await api.entry(token, parents[0]!) : undefined;
+          const value = parent?.appProperties.everkeep_folder;
+          if (!keys.some((key) => marker(accountId, key) === value)) return 'keep';
+          parents = parent!.parents;
+        }
+        return 'ours';
+      });
+    },
+
+    /** The customer can take it back for 30 days. Never deletes it for good. */
+    async trashClipFile(accountId: string, fileId: string): Promise<void> {
+      await withAccessToken(accountId, (token) => api.trash(token, fileId));
     },
 
     /** Withdraws our access after the account was erased. The files stay the customer's. */

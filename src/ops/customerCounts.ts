@@ -42,9 +42,10 @@ const CUSTOMERS = `
   WITH saved AS (
     SELECT account_id, min(at) AS first, max(at) AS last FROM (
       SELECT account_id, coalesce(json_extract(data, '$.saved.files[0].savedAt'), event_time) AS at
-      FROM clips WHERE status = 'saved'
+      FROM clips WHERE status IN ('saved', 'removed')
       UNION ALL
-      SELECT account_id, json_extract(data, '$.at') FROM local_copies WHERE status = 'saved')
+      SELECT account_id, json_extract(data, '$.at') FROM local_copies
+      WHERE status IN ('saved', 'removed'))
     GROUP BY account_id),
   plans AS (
     SELECT b.account_id, count(*) AS total, sum(

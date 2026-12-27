@@ -3,7 +3,13 @@
  * another one. Clips with the same status that would touch become one block with a count.
  * Blocks with different statuses that would overlap go on separate rows.
  */
+import type { ClipRecord } from '../store/types.js';
+
 export type LaneStatus = 'gap' | 'not_saved' | 'waiting' | 'saved' | 'owner';
+
+/** A clip in an incident is never removed, so there is no block of its own for that. */
+export const laneStatus = ({ status }: Pick<ClipRecord, 'status'>): LaneStatus =>
+  status === 'removed' ? 'not_saved' : status;
 
 export interface LaneItem<T> {
   status: LaneStatus;

@@ -26,10 +26,12 @@ import type {
   OfflineGap,
   Pairing,
   PendingLink,
+  RemovedClip,
   RingConnection,
   Stores,
   User,
 } from './types.js';
+import { KEEP_MONTHS } from './types.js';
 
 /** Ring retries for about an hour, then keeps failed webhooks 72 hours for replay. */
 const INBOX_MEMORY_MS = 96 * 60 * 60_000;
@@ -182,6 +184,13 @@ const MIGRATIONS = [
   `,
   // Off for customers from before, who linked while every clip was silent. New ones start with it on.
   'ALTER TABLE users ADD COLUMN save_sound INTEGER NOT NULL DEFAULT 0',
+  // No number means Forever. `removals` holds a clip still while one of its files goes.
+  `
+  ALTER TABLE users ADD COLUMN keep_months INTEGER;
+  CREATE TABLE removals (
+    clip_id TEXT NOT NULL, place TEXT NOT NULL, account_id TEXT NOT NULL,
+    until INTEGER NOT NULL, PRIMARY KEY (clip_id, place));
+  `,
 ];
 
 /** Clips this new are saved before any backlog. */
@@ -231,7 +240,28 @@ const SHOW_CLIPS = {
   drive: "json_extract(data, '$.saved') IS NOT NULL",
   copying: "status = 'waiting'",
   not_saved: "status = 'not_saved'",
+  removed: "status = 'removed'",
 };
+
+/**
+ * A clip whose files may go when it is older than the customer keeps clips. Never one in an
+ * incident, and never one whose date makes no sense: Ring keeps recordings for 180 days, so
+ * we cannot have heard of a clip much later than that, or before it happened.
+ */
+const OLD_CLIP = `c.status = 'saved'
+  AND c.event_time BETWEEN json_extract(c.data, '$.createdAt') - ${200 * DAY_MS}
+    AND json_extract(c.data, '$.createdAt') + ${DAY_MS}
+  AND NOT EXISTS (SELECT 1 FROM incident_clips i WHERE i.clip_id = c.id)`;
+
+/**
+ * We know the name and the fingerprint of every file, so we can tell if one was changed. A
+ * clip that is still being worked on waits.
+ */
+const KNOWN_IN_DRIVE = `c.next_attempt_at IS NULL
+  AND json_array_length(c.data, '$.saved.fileIds') > 0
+  AND json_array_length(c.data, '$.saved.fileIds') = json_array_length(c.data, '$.saved.files')`;
+
+const NO_LONGER_CONNECTED = 'l.companion_id NOT IN (SELECT id FROM companions)';
 
 /** Every email is on until the customer says otherwise. */
 function readAlertPrefs(db: DatabaseSync, userId: string): AlertPreferences {
@@ -360,6 +390,19 @@ export function openSqliteStores(
       db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  /** Once no copy is left, wherever it was. */
+  function noteRemoved(clipId: string, removed: RemovedClip): void {
+    run(
+      `UPDATE clips SET next_attempt_at = NULL, data = json_remove(
+         json_set(data, '$.status', 'removed', '$.removed', json(?)), '$.nextAttemptAt')
+       WHERE id = ? AND status = 'saved' AND json_extract(data, '$.saved') IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM local_copies l WHERE l.clip_id = clips.id AND l.status = 'saved')`,
+      JSON.stringify(removed),
+      clipId,
+    );
   }
 
   /** The tables that are just one JSON record per Ring account. */
@@ -569,6 +612,7 @@ export function openSqliteStores(
       ...(row.time_zone === null ? {} : { timeZone: String(row.time_zone) }),
       tourSeen: Number(row.tour_seen) === 1,
       saveSound: Number(row.save_sound) === 1,
+      keepMonths: KEEP_MONTHS.find((months) => months === row.keep_months),
     };
   }
 
@@ -732,6 +776,9 @@ export function openSqliteStores(
       },
       async setSaveSound(id, on) {
         run('UPDATE users SET save_sound = ? WHERE id = ?', on ? 1 : 0, id);
+      },
+      async setKeepMonths(id, months) {
+        run('UPDATE users SET keep_months = ? WHERE id = ?', months ?? null, id);
       },
     },
 
@@ -1054,14 +1101,98 @@ export function openSqliteStores(
           run('DELETE FROM incident_clips WHERE clip_id = ?', id);
           run('DELETE FROM clips WHERE id = ?', id);
           run('DELETE FROM local_copies WHERE clip_id = ?', id);
+          run('DELETE FROM removals WHERE clip_id = ?', id);
         });
+      },
+      async countOld(accountId, { before, drive }) {
+        return db
+          .prepare(
+            `SELECT c.device_id, max(json_extract(c.data, '$.locationId')) AS location_id,
+               count(*) AS clips
+             FROM clips c
+             WHERE c.account_id = ?1 AND c.event_time < ?2 AND ${OLD_CLIP}
+               AND ((?3 AND ${KNOWN_IN_DRIVE}) OR EXISTS (
+                 SELECT 1 FROM local_copies l JOIN companions p ON p.account_id = c.account_id
+                 WHERE l.clip_id = c.id AND l.status = 'saved'
+                   AND json_extract(p.data, '$.canRemove')
+                   AND (l.companion_id = p.id OR ${NO_LONGER_CONNECTED})))
+             GROUP BY c.device_id`,
+          )
+          .all(accountId, before, drive ? 1 : 0)
+          .map((row) => ({
+            deviceId: String(row.device_id),
+            ...(row.location_id === null ? {} : { locationId: String(row.location_id) }),
+            clips: Number(row.clips),
+          }));
+      },
+      async listOldInDrive(accountId, { before, keptBefore, limit, deviceIds }) {
+        return many<ClipRecord>(
+          `SELECT c.data FROM clips c
+           WHERE c.account_id = ? AND c.event_time < ? AND ${OLD_CLIP} AND ${KNOWN_IN_DRIVE}
+             AND coalesce(json_extract(c.data, '$.driveKeptAt'), 0) < ?
+             AND c.device_id IN (SELECT value FROM json_each(?))
+           ORDER BY c.event_time LIMIT ?`,
+          accountId,
+          before,
+          keptBefore,
+          JSON.stringify(deviceIds),
+          limit,
+        );
+      },
+      async claimRemoval({ clipId, accountId, place, months, before, now, until }) {
+        // One step with the check of the customer's choice and of the incidents.
+        return (
+          run(
+            `INSERT INTO removals (clip_id, place, account_id, until)
+             SELECT c.id, ?1, c.account_id, ?2 FROM clips c
+             JOIN connections k ON k.account_id = c.account_id
+             JOIN users u ON u.id = k.user_id
+             WHERE c.id = ?3 AND c.account_id = ?4 AND c.event_time < ?5 AND u.keep_months = ?6
+               AND json_extract(k.data, '$.status') = 'active' AND ?2 > ?7 AND ${OLD_CLIP}
+               AND (?1 <> 'drive' OR (${KNOWN_IN_DRIVE}))
+             ON CONFLICT (clip_id, place) DO UPDATE SET until = excluded.until`,
+            place,
+            until,
+            clipId,
+            accountId,
+            before,
+            months,
+            now,
+          ) === 1
+        );
+      },
+      async releaseRemoval(clipId, place) {
+        run('DELETE FROM removals WHERE clip_id = ? AND place = ?', clipId, place);
+      },
+      async brokenRemovals(accountId, now) {
+        return many<ClipRecord>(
+          `SELECT c.data FROM removals r JOIN clips c ON c.id = r.clip_id
+           WHERE r.account_id = ? AND r.place = 'drive' AND r.until <= ?`,
+          accountId,
+          now,
+        );
+      },
+      async removedFromDrive(clipId, fileId, removed) {
+        atomically(() => {
+          const clip = one<ClipRecord>('SELECT data FROM clips WHERE id = ?', clipId);
+          if (!clip?.saved) return;
+          const { fileIds, files, ...rest } = clip.saved;
+          const left = fileIds.filter((id) => id !== fileId);
+          clip.saved = { ...rest, fileIds: left, files: files?.filter(({ id }) => id !== fileId) };
+          if (left.length === 0) delete clip.saved;
+          run('UPDATE clips SET data = ? WHERE id = ?', JSON.stringify(clip), clipId);
+          noteRemoved(clipId, removed);
+        });
+      },
+      async keptInDrive(clipId, at) {
+        run("UPDATE clips SET data = json_set(data, '$.driveKeptAt', ?) WHERE id = ?", at, clipId);
       },
       async cancel(id, reason) {
         // In one step: the worker can save the clip between a read and a write here.
         return (
           run(
             `UPDATE clips SET next_attempt_at = NULL, data = json_remove(
-               iif(status = 'saved', data,
+               iif(status IN ('saved', 'removed'), data,
                  json_set(data, '$.status', 'not_saved', '$.reason', ?2)),
                '$.nextAttemptAt')
              WHERE id = ?1 AND next_attempt_at IS NOT NULL`,
@@ -1487,7 +1618,9 @@ export function openSqliteStores(
             `INSERT INTO incident_clips (incident_id, clip_id, account_id, added_at)
              SELECT ?1, ?2, ?3, ?4
              WHERE EXISTS (SELECT 1 FROM incidents WHERE id = ?1 AND account_id = ?3)
-               AND EXISTS (SELECT 1 FROM clips WHERE id = ?2 AND account_id = ?3)
+               AND EXISTS (
+                 SELECT 1 FROM clips WHERE id = ?2 AND account_id = ?3 AND status <> 'removed')
+               AND NOT EXISTS (SELECT 1 FROM removals WHERE clip_id = ?2 AND until > ?4)
              ON CONFLICT (incident_id, clip_id) DO NOTHING`,
             incidentId,
             clipId,
@@ -1596,8 +1729,14 @@ export function openSqliteStores(
           ) === 1
         );
       },
-      async setLastSeen(id, at) {
-        run("UPDATE companions SET data = json_set(data, '$.lastSeenAt', ?) WHERE id = ?", at, id);
+      async setLastSeen(id, at, canRemove = false) {
+        run(
+          `UPDATE companions SET data = json_set(
+             data, '$.lastSeenAt', ?, '$.canRemove', json(?)) WHERE id = ?`,
+          at,
+          String(canRemove),
+          id,
+        );
       },
       async findByTokenHash(tokenHash) {
         return one<Companion>('SELECT data FROM companions WHERE token_hash = ?', tokenHash);
@@ -1641,6 +1780,51 @@ export function openSqliteStores(
           copy.status,
           JSON.stringify(copy),
           copy.clipId,
+        );
+      },
+      async listOld(companion, { before, keptBefore, limit }) {
+        const copies = `l.status = 'saved' AND json_array_length(l.data, '$.files') > 0
+          AND coalesce(json_extract(l.data, '$.keptAt'), 0) < ?2
+          AND (l.companion_id = ?1 OR ${NO_LONGER_CONNECTED})`;
+        const clips = many<ClipRecord>(
+          `SELECT c.data FROM clips c
+           WHERE c.account_id = ?3 AND c.event_time < ?4 AND ${OLD_CLIP}
+             AND EXISTS (SELECT 1 FROM local_copies l WHERE l.clip_id = c.id AND ${copies})
+           ORDER BY c.event_time LIMIT ?5`,
+          companion.id,
+          keptBefore,
+          companion.accountId,
+          before,
+          limit,
+        );
+        return clips.map((clip) => ({
+          clip,
+          copies: many<LocalCopy>(
+            `SELECT l.data FROM local_copies l WHERE l.clip_id = ?3 AND ${copies}`,
+            companion.id,
+            keptBefore,
+            clip.id,
+          ),
+        }));
+      },
+      async removedCopies(clipId, companionIds, removed) {
+        atomically(() => {
+          run(
+            `UPDATE local_copies SET status = 'removed', data = json_set(data, '$.status', 'removed')
+             WHERE clip_id = ? AND companion_id IN (SELECT value FROM json_each(?))`,
+            clipId,
+            JSON.stringify(companionIds),
+          );
+          noteRemoved(clipId, removed);
+        });
+      },
+      async keptCopies(clipId, companionIds, at) {
+        run(
+          `UPDATE local_copies SET data = json_set(data, '$.keptAt', ?)
+           WHERE clip_id = ? AND companion_id IN (SELECT value FROM json_each(?))`,
+          at,
+          clipId,
+          JSON.stringify(companionIds),
         );
       },
       async hasSavedCopy(clipId) {
@@ -1727,6 +1911,8 @@ export function openSqliteStores(
         forgetChallenges(now);
         forgetPairings(now);
         forgetWebhooks(now);
+        // One in Google Drive stays until the job has looked what became of the file.
+        run("DELETE FROM removals WHERE until < ? AND place <> 'drive'", now);
         run(
           "DELETE FROM pending_links WHERE json_extract(data, '$.createdAt') < ?",
           now - PENDING_LINK_MEMORY_MS,

@@ -47,6 +47,21 @@ export interface DriveFileInfo {
   sha256?: string;
 }
 
+/** What Google says about a file or folder that we made, to check it before it goes. */
+export interface DriveEntry {
+  name?: string;
+  bytes?: number;
+  sha256?: string;
+  trashed: boolean;
+  ownedByMe: boolean;
+  parents: string[];
+  appProperties: Record<string, unknown>;
+  /** NaN when Google did not say. */
+  createdAt: number;
+  /** What time it is for Google. NaN when it did not say. */
+  answeredAt: number;
+}
+
 /** Runs a call with a working access token. */
 export type WithToken = <T>(call: (token: string) => Promise<T>) => Promise<T>;
 
@@ -463,6 +478,35 @@ export function createDriveApi(
       return {
         bytes,
         ...(typeof sha256Checksum === 'string' && { sha256: sha256Checksum.toLowerCase() }),
+      };
+    },
+
+    /** Undefined when Google does not show it to us. */
+    async entry(accessToken: string, fileId: string): Promise<DriveEntry | undefined> {
+      const fields =
+        'name,size,sha256Checksum,trashed,ownedByMe,parents,appProperties,createdTime';
+      const response = await request(
+        accessToken,
+        `${apiBaseUrl}/drive/v3/files/${encodeURIComponent(fileId)}?fields=${fields}`,
+        {},
+        { accept404: true },
+      );
+      if (response.status === 404) {
+        await response.body?.cancel();
+        return undefined;
+      }
+      const found = (await response.json()) as Record<string, unknown>;
+      const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+      return {
+        name: text(found.name),
+        bytes: found.size === undefined ? undefined : Number(found.size),
+        sha256: text(found.sha256Checksum)?.toLowerCase(),
+        trashed: found.trashed === true,
+        ownedByMe: found.ownedByMe === true,
+        parents: Array.isArray(found.parents) ? found.parents.map(String) : [],
+        appProperties: { ...(found.appProperties as Record<string, unknown> | undefined) },
+        createdAt: Date.parse(text(found.createdTime) ?? ''),
+        answeredAt: Date.parse(response.headers.get('date') ?? ''),
       };
     },
 

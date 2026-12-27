@@ -19,7 +19,7 @@ import { frontPage, howItWorksPage, howItWorksSteps } from '../ui/front.js';
 import { tour } from '../ui/tour.js';
 import type { Sessions } from '../session.js';
 import type { CameraRecord, Stores } from '../store/types.js';
-import { dateAndTime, timeRanges } from '../time.js';
+import { dateAndTime, DEFAULT_TIME_ZONE, timeRanges } from '../time.js';
 import { GOOGLE_STORAGE, isPaid, motionOff } from '../ui/nextStep.js';
 import {
   checkButton,
@@ -46,11 +46,11 @@ import {
 } from '../ui/ringSettings.js';
 import {
   CANCEL_STEPS,
-  DEFAULT_TIME_ZONE,
   RING_SIGNED_OUT,
   SIGN_IN,
   timeZoneSelect,
 } from './account.js';
+import { keepSelect, keepWords } from './keep.js';
 import { type AccountState, type PlanState, readAccounts, readPlace, savedPlaces } from './accountState.js';
 import { clipStatus, clipTick, clipType, gapTimes } from './archive.js';
 
@@ -412,9 +412,15 @@ export function uiRouter(deps: UiRouterDeps): Router {
             ? '<p class="sub">Could not load cameras. Try again shortly.</p>'
             : noCameras(status.planActive ? '/settings' : undefined);
 
-    const tzSaved = req.query.tz === '1' ? '<p class="notice" role="status">Time zone updated.</p>' : '';
+    const kept = user.keepMonths ? `for ${keepWords(user.keepMonths)}` : 'forever';
+    const saved =
+      req.query.tz === '1'
+        ? '<p class="notice" role="status">Time zone updated.</p>'
+        : req.query.keep === '1'
+          ? `<p class="notice" role="status">Clips are kept ${kept}.</p>`
+          : '';
 
-    const body = `${signedOut ? RING_SIGNED_OUT : ''}${tzSaved}
+    const body = `${signedOut ? RING_SIGNED_OUT : ''}${saved}
 <section class="panel">
   <div class="spread"><h2>Plan</h2>${planNamed ? `<span class="muted">${PLAN_NAME}</span>` : ''}</div>
   ${notice}
@@ -449,6 +455,15 @@ export function uiRouter(deps: UiRouterDeps): Router {
       <button class="switch" type="submit" role="switch" aria-checked="${user.saveSound}" name="sound" value="${user.saveSound ? 'off' : 'on'}"${req.query.sound === '1' ? ' autofocus' : ''}><strong>Save sound</strong><span aria-hidden="true"></span></button>
     </form></li>
   </ul>
+  <details class="panel inc-disclosure">
+    <summary><span>Keep clips</span><span class="inc-summary-hint">${keepWords(user.keepMonths)}</span></summary>
+    <div class="inc-disclosure-body">
+      <form class="stack-sm" method="post" action="/api/settings/keep">
+        ${keepSelect(user.keepMonths)}
+        <button class="btn sm" type="submit"><span>Save</span></button>
+      </form>
+    </div>
+  </details>
   <details class="panel inc-disclosure">
     <summary><span>Time zone</span><span class="inc-summary-hint">${escapeHtml(timeZone)}</span></summary>
     <div class="inc-disclosure-body">

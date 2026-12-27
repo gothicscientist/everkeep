@@ -17,8 +17,40 @@ export interface ClipJob {
   files: { part: number; folders: string[]; name: string }[];
 }
 
+/**
+ * A recording that is older than the customer keeps clips. The program removes its files only
+ * when they are still as it wrote them, and asks the server again right before.
+ */
+export interface ClipRemoval {
+  clipId: string;
+  /** When it happened, and the moment before which clips can go, in epoch milliseconds. */
+  eventTime: number;
+  before: number;
+  /** What the server knows about each file, in order. One list for each copy it has on record. */
+  copies: string[][];
+}
+
 export interface JobList {
   jobs: ClipJob[];
+  /** Only for a program that says it can do this. An older one keeps everything. */
+  remove?: ClipRemoval[];
+}
+
+/** Added to the question for jobs by a program that can remove old clips. */
+export const CAN_REMOVE = 'remove';
+
+/** The server's yes, for this one recording and only for a moment. */
+export interface RemovalAnswer {
+  remove: true;
+  /** What time it is for the server. */
+  now: number;
+}
+
+export interface RemovalResult {
+  /** "kept": a file was moved, changed or not found, so everything stayed. */
+  result: 'removed' | 'kept';
+  /** The fingerprints of the files that went. */
+  files: string[];
 }
 
 export interface CopiedFile {

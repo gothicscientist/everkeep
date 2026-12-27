@@ -111,7 +111,7 @@ export function createBackup(options: BackupOptions) {
     if (
       !record.saved &&
       record.status !== 'saved' &&
-      live.status === 'not_saved' &&
+      (live.status === 'not_saved' || live.status === 'removed') &&
       live.nextAttemptAt === undefined
     ) {
       return;

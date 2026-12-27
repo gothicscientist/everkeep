@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { crc32 } from 'node:zlib';
-import express, { type Request, Router } from 'express';
+import express, { type Request, type Response, Router } from 'express';
 import type { Coverage } from '../backup/coverage.js';
 import { NoDestinationError } from '../backup/destination.js';
 import { safeName } from '../backup/naming.js';
@@ -16,7 +16,7 @@ import { DriveError } from '../drive/api.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml } from '../html.js';
 import { bundleVideos } from '../incidents/bundle.js';
-import { layoutLane, type LaneItem, type LaneStatus } from '../incidents/lanes.js';
+import { laneStatus, layoutLane, type LaneItem, type LaneStatus } from '../incidents/lanes.js';
 import { renderCaseSummaryPdf } from '../incidents/pdf.js';
 import {
   buildIncidentTimeline,
@@ -42,9 +42,9 @@ import type {
   RingConnection,
   Stores,
 } from '../store/types.js';
-import { dateAndTime, timeRanges } from '../time.js';
-import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
-import { clipTick, clipType, gapTimes, RING_KEEPS_MS } from './archive.js';
+import { dateAndTime, DEFAULT_TIME_ZONE, timeRanges } from '../time.js';
+import { send, SIGN_IN } from './account.js';
+import { clipTick, clipType, gapTimes, KEEP_WORDS, RING_KEEPS_MS } from './archive.js';
 
 const DEFAULT_MAX_UPLOAD_BYTES = 250 * 1024 * 1024;
 /** Each holds a part of 8 MB, and for a moment the next one. The rest wait their turn. */
@@ -59,6 +59,7 @@ const CLIP_OPTION_STATUS: Record<ClipRecord['status'], string> = {
   saved: 'Saved',
   waiting: 'Copying',
   not_saved: 'Not saved',
+  removed: 'Removed',
 };
 
 /** CSS class and plain word for each kind of block on the timeline. */
@@ -134,6 +135,15 @@ function megabytes(bytes: number): string {
   return `${Math.round(bytes / (1024 * 1024))} MB`;
 }
 
+/** The clip is older than the customer keeps clips, and "Keep clips" got there first. */
+const clipIsGoing = (res: Response, incidentId: string) =>
+  send(
+    res,
+    409,
+    'Clip not added',
+    `<p>Keep clips is removing this clip.</p><p><a href="/incidents/${encodeURIComponent(incidentId)}">Back to incident</a></p>`,
+  );
+
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
@@ -142,6 +152,7 @@ function plural(count: number, one: string, many: string): string {
 function hasClipPicture(clip: ClipRecord, camera: CameraRecord | undefined, at: number): boolean {
   return (
     clip.status !== 'not_saved' &&
+    clip.status !== 'removed' &&
     clip.eventTime > at - RING_KEEPS_MS &&
     camera !== undefined &&
     !camera.removedAt &&
@@ -325,7 +336,11 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       return;
     }
     if (clip && clip.accountId === connection.accountId) {
-      await stores.incidents.addClip(id, clip.id, connection.accountId, at);
+      const added = await stores.incidents.addClip(id, clip.id, connection.accountId, at);
+      if (!added) {
+        clipIsGoing(res, id);
+        return;
+      }
     }
     res.redirect(303, `/incidents/${encodeURIComponent(id)}`);
   });
@@ -350,7 +365,9 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     const cameraById = new Map<string, CameraRecord>(allCameras.map((c) => [c.deviceId, c]));
     const recentClips = await stores.clips.listByAccount(incident.accountId, { limit: 50 });
     const attachedIds = new Set(timeline.ringClips.map((c) => c.clip.id));
-    const availableClips = recentClips.filter((c) => !attachedIds.has(c.id));
+    const availableClips = recentClips.filter(
+      (c) => !attachedIds.has(c.id) && c.status !== 'removed',
+    );
     const driveReady = drive ? await drive.ready(incident.accountId) : false;
 
     const totalClips = timeline.ringClips.length + timeline.manualClips.length;
@@ -503,7 +520,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
             if (c.cameraName !== lane) continue;
             const when = dateAndTime(c.eventTime, timeZone).time;
             items.push({
-              status: c.clip.status,
+              status: laneStatus(c.clip),
               from: share(c.eventTime),
               to: share(c.eventTime + (c.durationSec ?? 30) * 1000),
               item: {
@@ -749,9 +766,10 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   </div>
 </details>`;
 
-    const keepCopy = pcEnabled
-      ? 'Removes this incident and its notes. Saved clips stay in your Google Drive and on your computer.'
-      : 'Removes this incident and its notes. Saved clips stay in your Google Drive.';
+    const clipsAfter = user.keepMonths
+      ? `Clips older than ${KEEP_WORDS[user.keepMonths]} are then removed too.`
+      : `Saved clips stay in your Google Drive${pcEnabled ? ' and on your computer' : ''}.`;
+    const keepCopy = `Removes this incident and its notes. ${clipsAfter}`;
 
     const deleteSection = `<details class="panel inc-danger" data-delete-incident>
   <summary><span>Delete incident</span></summary>
@@ -848,6 +866,10 @@ ${notesPreviewHtml}
       clipId.length > 0 &&
       (await stores.incidents.addClip(found.incident.id, clipId, found.incident.accountId, now()));
     if (!ok) {
+      if ((await stores.clips.get(clipId))?.accountId === found.incident.accountId) {
+        clipIsGoing(res, found.incident.id);
+        return;
+      }
       send(res, 400, 'Clip not found', '<p>That clip does not belong to this account.</p>');
       return;
     }

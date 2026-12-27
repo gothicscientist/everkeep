@@ -14,6 +14,9 @@ export interface FakeFile {
   refused?: boolean;
   /** Google starts to answer and then says nothing more. */
   silent?: boolean;
+  /** Shared with the customer by somebody else. */
+  notOwned?: boolean;
+  createdAt?: number;
 }
 
 /** One request for the content of a file. */
@@ -35,7 +38,7 @@ interface Upload {
   parts: number[];
 }
 
-export function createFakeGoogle() {
+export function createFakeGoogle({ now = Date.now }: { now?: () => number } = {}) {
   const files = new Map<string, FakeFile>();
   const uploads = new Map<string, Upload>();
   const codes = new Map<string, string>();
@@ -44,6 +47,10 @@ export function createFakeGoogle() {
   let withdrawn = false;
   let storageFull = false;
   let trashFails = false;
+  let clock = now;
+  let onTrash: ((id: string) => void | Promise<void>) | undefined;
+  const deleted: string[] = [];
+  const lookedUp: string[] = [];
   let cutUploadAfter: number | undefined;
   const cutDownloadsAfter: number[] = [];
   const downloads: FakeDownload[] = [];
@@ -138,11 +145,34 @@ export function createFakeGoogle() {
         appProperties: Record<string, string>;
       };
       const id = `folder-${(serial += 1)}`;
-      files.set(id, { id, ...body, parentId: body.parents?.[0] });
+      files.set(id, { id, ...body, parentId: body.parents?.[0], createdAt: clock() });
       return json(200, { id });
     }
     if (url.pathname.startsWith('/drive/v3/files/') && method === 'GET') {
       const file = files.get(url.pathname.split('/').pop()!);
+      const fields = url.searchParams.get('fields') ?? '';
+      if (file && fields.includes('ownedByMe')) {
+        lookedUp.push(file.id);
+        const inTrash = (at?: FakeFile): boolean =>
+          at !== undefined && (at.trashed === true || inTrash(files.get(at.parentId ?? '')));
+        return json(
+          200,
+          {
+            name: file.name,
+            trashed: inTrash(file),
+            ownedByMe: !file.notOwned,
+            parents: file.parentId ? [file.parentId] : [],
+            appProperties: file.appProperties,
+            createdTime: new Date(file.createdAt ?? clock()).toISOString(),
+            ...(file.data && { size: String(file.data.length) }),
+            ...(file.data &&
+              !file.noHash && {
+                sha256Checksum: createHash('sha256').update(file.data).digest('hex'),
+              }),
+          },
+          { Date: new Date(clock()).toUTCString() },
+        );
+      }
       if (!file || file.trashed || !file.data) return json(404, {});
       if (url.searchParams.get('alt') === 'media') {
         if (file.refused) {
@@ -161,10 +191,12 @@ export function createFakeGoogle() {
       if (trashFails) return json(503, {});
       const file = files.get(url.pathname.split('/').pop()!);
       if (!file) return json(404, {});
+      await onTrash?.(file.id);
       Object.assign(file, JSON.parse(init.body as string));
       return json(200, { id: file.id });
     }
     if (url.pathname.startsWith('/drive/v3/files/') && method === 'DELETE') {
+      deleted.push(url.pathname);
       return new Response(null, {
         status: files.delete(url.pathname.split('/').pop()!) ? 204 : 404,
       });
@@ -211,7 +243,7 @@ export function createFakeGoogle() {
       }
       upload.received = Buffer.concat([upload.received, chunk]);
       if (upload.received.length !== upload.total) return resumeFrom(upload);
-      files.set(upload.file.id, { ...upload.file, data: upload.received });
+      files.set(upload.file.id, { ...upload.file, data: upload.received, createdAt: clock() });
       return json(200, { id: upload.file.id });
     }
     return json(404, {});
@@ -238,6 +270,19 @@ export function createFakeGoogle() {
     setTrashFails(fails: boolean) {
       trashFails = fails;
     },
+    /** What time it is for Google. */
+    setClock(next: () => number) {
+      clock = next;
+    },
+    /** Runs while a file is on its way to the trash. Throw to lose the connection there. */
+    onTrash(action: typeof onTrash) {
+      onTrash = action;
+    },
+    /** What was deleted for good. */
+    deleted,
+    /** What was looked at closely before a removal. */
+    lookedUp,
+    file: (id: string) => files.get(id),
     /** Paths of what was moved to the trash itself; Google takes the contents along. */
     trashed() {
       return [...files.values()].filter((file) => file.trashed).map(pathOf);

@@ -34,6 +34,7 @@ These Terms govern your use of Everkeep, provided by **[Company legal name]**, [
 
 - **You own your footage:** you keep full ownership of clips stored in your own Google Drive. You grant us only the limited permission needed to copy, index, and export clips at your direction.
 - **Storage space:** you are responsible for keeping enough free space and an active connection in your Google Drive.
+- **Keep clips:** Everkeep keeps your saved clips unless you choose a shorter time under **Keep clips** in Settings. Then it moves older clips to the trash in your Google Drive. Clips in an incident, and files that you moved, renamed or changed, stay.
 - **Lawful use and notice:** you must own or have authorization for every camera you link. If you use cameras in a workplace, rental, or shared space, you are responsible for giving any notices and obtaining any consents required by local, state, or federal law. This includes laws on recording sound.
 - **Acceptable use:** you may not use Everkeep for unlawful surveillance, harassment, fraud, or any illegal activity, or attempt to disrupt Everkeep or Ring services. We may suspend or terminate accounts that violate these rules. Anyone may report abuse at `abuse@[domain]`.
 

@@ -238,6 +238,8 @@ describe('after a restart', () => {
       DROP INDEX incident_clips_clip;
       ALTER TABLE users DROP COLUMN tour_seen;
       ALTER TABLE users DROP COLUMN save_sound;
+      ALTER TABLE users DROP COLUMN keep_months;
+      DROP TABLE removals;
       PRAGMA user_version = 8;`);
     db.close();
 
@@ -247,6 +249,7 @@ describe('after a restart', () => {
       tourSeen: false,
       saveSound: false, // they linked while every clip was silent, so it stays that way until they choose
     });
+    expect((await upgraded.users.findById(user.id))!.keepMonths).toBeUndefined(); // Forever
     expect((await upgraded.alerts.getPrefs(user.id)).offlineEvery).toBe('week');
     await upgraded.users.setTourSeen(user.id);
     await upgraded.users.setSaveSound(user.id, true);

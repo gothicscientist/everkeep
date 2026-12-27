@@ -138,7 +138,7 @@ describe('companion sync hardening', () => {
       const fetcher = (async (input: string | URL | Request) => {
         const url = String(input);
         calls.push(url);
-        if (url.endsWith('/api/companion/jobs')) return Response.json({ jobs: [job] });
+        if (url.endsWith('/api/companion/jobs?can=remove')) return Response.json({ jobs: [job] });
         if (url.includes('/parts/1')) return badResponse();
         return new Response('', { status: 204 });
       }) as typeof fetch;
@@ -179,7 +179,7 @@ describe('companion sync hardening', () => {
 
     const fetcher = (async (input: string | URL | Request) => {
       const url = String(input);
-      if (url.endsWith('/api/companion/jobs')) {
+      if (url.endsWith('/api/companion/jobs?can=remove')) {
         return Response.json({
           jobs: [
             {
@@ -302,6 +302,7 @@ describe('companion server route hardening', () => {
                 client: context.client,
                 connections: context.connections,
                 billing: context.billing,
+                keep: context.keep,
                 logger: silentLogger,
                 publicBaseUrl: ORIGIN,
                 maxClipBytes,

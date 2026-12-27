@@ -36,6 +36,10 @@ Ring adds it (its logo, the camera's ID, the app's name and the time) to every c
 
 Everkeep pauses saving, shows a notice in the app, and emails you unless you turned that email off. Once you free up space or reconnect Drive, new clips start saving again.
 
+### Can Everkeep remove old clips for me?
+
+Yes. Choose 1 year, 6 months or 3 months under Keep clips in Settings. Older clips then go to the trash in Google Drive. Clips in an incident stay. Google empties the trash after 30 days, and only then is the space free. To free it sooner, empty the trash in Google Drive.
+
 ### Where do my videos live?
 
 Directly in your own Google Drive as plain playable MP4 files. Everkeep does not keep a video library on our servers.

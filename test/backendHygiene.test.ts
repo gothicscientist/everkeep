@@ -469,7 +469,7 @@ describe('Companion sync in-memory state rollback on saveState failure', () => {
 
     const fakeFetch: typeof fetch = async (input) => {
       const url = String(input);
-      if (url.endsWith('/api/companion/jobs')) {
+      if (url.endsWith('/api/companion/jobs?can=remove')) {
         return Response.json({
           jobs: [
             {

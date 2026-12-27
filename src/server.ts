@@ -144,6 +144,8 @@ async function start() {
     every(60 * 60_000, backUpDatabase, 'database backup failed'),
     every(15_000, storeDeletions, 'deletion record not stored'),
     every(5 * 60_000, services.alerts.runDue, 'alert pass failed'),
+    // Each customer once a day.
+    every(60 * 60_000, services.keep.runDue, 'removal of old clips failed'),
     every(5_000, work, 'backup pass failed'),
   ];
 
@@ -153,6 +155,7 @@ async function start() {
     begin: () => {
       stopping = true;
       services.historyCheck.stop();
+      services.keep.stop();
       timers.forEach(clearInterval);
     },
     clips: services.backup.stop,
@@ -162,6 +165,7 @@ async function start() {
         services.connections.idle(),
         services.maintainIdle(),
         services.alerts.idle(),
+        services.keep.idle(),
         databaseBackup?.idle(),
       ]);
       // Flush deletion records last so any in-flight removal or deletion above is persisted off-machine.

@@ -14,7 +14,7 @@ import { type Font, openSync } from 'fontkit';
 import PDFDocument from 'pdfkit';
 import { gapTimes } from '../routes/archive.js';
 import { dateAndTime } from '../time.js';
-import { layoutLane, type LaneItem } from './lanes.js';
+import { laneStatus, layoutLane, type LaneItem } from './lanes.js';
 import { endNotKnown, type IncidentTimeline, type TimelineRingClip } from './timeline.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -354,7 +354,7 @@ export async function renderCaseSummaryPdf(timeline: IncidentTimeline): Promise<
       }
       for (const c of timeline.ringClips) {
         if (c.cameraName !== lane) continue;
-        add(c.clip.status, c.eventTime, c.eventTime + (c.durationSec ?? 30) * 1000);
+        add(laneStatus(c.clip), c.eventTime, c.eventTime + (c.durationSec ?? 30) * 1000);
       }
       for (const m of timeline.manualClips) {
         if (m.cameraName !== lane) continue;

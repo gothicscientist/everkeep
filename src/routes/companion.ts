@@ -10,15 +10,20 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import express, { type Request, type Response, Router } from 'express';
+import { type Keep, type KeepRule, LOOK_AGAIN_MS } from '../backup/keep.js';
 import { clipPath, clipRanges } from '../backup/naming.js';
 import type { Billing } from '../billing/ring.js';
 import { createPackageStore } from '../companion/packages.js';
 import {
+  CAN_REMOVE,
   type ClipDone,
   type ClipJob,
+  type ClipRemoval,
   type JobList,
   PARTIAL_HEADER,
   type PairStart,
+  type RemovalAnswer,
+  type RemovalResult,
 } from '../companion/protocol.js';
 import { escapeHtml } from '../html.js';
 import type { Logger } from '../log.js';
@@ -27,7 +32,14 @@ import type { RingClient } from '../ring/client.js';
 import { NeedsRelinkError, type RingConnections } from '../ring/connections.js';
 import { RingApiError } from '../ring/http.js';
 import type { Sessions } from '../session.js';
-import type { ClipRecord, Companion, NotSavedReason, RingConnection, Stores } from '../store/types.js';
+import type {
+  ClipRecord,
+  Companion,
+  LocalCopy,
+  NotSavedReason,
+  RingConnection,
+  Stores,
+} from '../store/types.js';
 import { isTimeZone, send, SIGN_IN, timeZoneHidden } from './account.js';
 
 const PAIRING_LIFETIME_MS = 10 * 60_000;
@@ -69,6 +81,7 @@ export interface CompanionDeps {
   client: RingClient;
   connections: RingConnections;
   billing: Billing;
+  keep: Pick<Keep, 'rule' | 'claim'>;
   logger: Logger;
   publicBaseUrl: string;
   /** Optional directory containing built companion saver zips and `manifest.json`. */
@@ -97,7 +110,8 @@ function computerName(value: unknown): string {
 }
 
 export function companionRouter(deps: CompanionDeps) {
-  const { sessions, stores, client, connections, billing, logger, publicBaseUrl, packagesDir } = deps;
+  const { sessions, stores, client, connections, billing, keep, logger, publicBaseUrl } = deps;
+  const { packagesDir } = deps;
   const maxClipBytes = deps.maxClipBytes ?? DEFAULT_MAX_CLIP_BYTES;
   const now = deps.now ?? Date.now;
   const router = Router();
@@ -341,15 +355,19 @@ ${pair('soft')}`;
   router.get('/api/companion/jobs', async (req, res) => {
     const companion = await computer(req, res);
     if (!companion) return;
-    await stores.companions.setLastSeen(companion.id, now());
+    const canRemove = req.query.can === CAN_REMOVE;
+    await stores.companions.setLastSeen(companion.id, now(), canRemove);
 
     const connection = await stores.connections.get(companion.accountId);
     const user = connection && (await stores.users.findById(connection.userId));
     const jobs: ClipJob[] = [];
+    const rule = await keep.rule(companion.accountId);
+    // What would go again tomorrow is not copied today.
+    const since = Math.max(now() - OLDEST_MS, rule?.before ?? 0);
     // Extra rows, so clips outside the plan do not crowd out the rest.
     for (const record of await stores.companions.pending(
       companion,
-      now() - OLDEST_MS,
+      since,
       JOB_LIMIT * 5,
     )) {
       if (jobs.length === JOB_LIMIT) break;
@@ -369,7 +387,86 @@ ${pair('soft')}`;
       });
     }
     const body: JobList = { jobs };
+    if (rule && canRemove) body.remove = await removals(companion, rule);
     res.json(body);
+  });
+
+  /** Old clips whose files this computer may have. It still has to ask for each one. */
+  async function removals(companion: Companion, rule: KeepRule): Promise<ClipRemoval[]> {
+    const found = await stores.companions.listOld(companion, {
+      before: rule.before,
+      keptBefore: now() - LOOK_AGAIN_MS,
+      limit: JOB_LIMIT * 5,
+    });
+    const remove: ClipRemoval[] = [];
+    for (const { clip, copies } of found) {
+      if (remove.length === JOB_LIMIT) break;
+      if (!(await entitled(clip))) continue;
+      remove.push({
+        clipId: clip.id,
+        eventTime: clip.eventTime,
+        before: rule.before,
+        copies: copies.map(({ files }) => files!.map(({ sha256 }) => sha256)),
+      });
+    }
+    return remove;
+  }
+
+  /** Asked by the program right before it deletes the files of one recording. */
+  router.post('/api/companion/clips/:clipId/remove', async (req, res) => {
+    const companion = await computer(req, res);
+    if (!companion) return;
+    const clip = await stores.clips.get(req.params.clipId);
+    const rule = await keep.rule(companion.accountId);
+    if (
+      !rule ||
+      clip?.accountId !== companion.accountId ||
+      !(await keep.claim(clip, companion.id, rule))
+    ) {
+      res.status(409).json({ error: 'keep' });
+      return;
+    }
+    const answer: RemovalAnswer = { remove: true, now: now() };
+    res.json(answer);
+  });
+
+  router.post('/api/companion/clips/:clipId/removed', json, async (req, res) => {
+    const companion = await computer(req, res);
+    if (!companion) return;
+    const { result, files } = (req.body ?? {}) as Partial<RemovalResult>;
+    const clip = await stores.clips.get(req.params.clipId);
+    if (clip?.accountId !== companion.accountId) {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    if ((result !== 'removed' && result !== 'kept') || !Array.isArray(files)) {
+      res.status(400).json({ error: 'bad_request' });
+      return;
+    }
+    const connected = await stores.companions.listByAccount(companion.accountId);
+    const copies = ((await stores.companions.listCopies([clip.id])).get(clip.id) ?? []).filter(
+      ({ companionId, status }) =>
+        status === 'saved' &&
+        (companionId === companion.id || !connected.some(({ id }) => id === companionId)),
+    );
+    const went = (copy: LocalCopy) =>
+      copy.files?.map(({ sha256 }) => sha256).join() === files.map(String).join();
+    // Only the copies that these files were. Any other is somewhere we cannot look.
+    const gone = result === 'removed' ? copies.filter(went) : [];
+    const rest = copies.filter((copy) => !gone.includes(copy));
+    const ids = (list: LocalCopy[]) => list.map(({ companionId }) => companionId);
+    if (gone.length > 0) {
+      const user = await stores.users.findById(
+        (await stores.connections.get(companion.accountId))?.userId ?? '',
+      );
+      await stores.companions.removedCopies(clip.id, ids(gone), {
+        at: now(),
+        months: user?.keepMonths,
+      });
+    }
+    if (rest.length > 0) await stores.companions.keptCopies(clip.id, ids(rest), now());
+    await stores.clips.releaseRemoval(clip.id, companion.id);
+    res.status(204).end();
   });
 
   /** This computer can never have this recording version, so stop offering it. */
@@ -559,6 +656,7 @@ ${pair('soft')}`;
       await stores.clips.update({
         ...latest,
         status: 'saved',
+        removed: undefined,
         reason:
           latest.reason === 'waiting_for_pc' || latest.reason === 'no_destination'
             ? undefined

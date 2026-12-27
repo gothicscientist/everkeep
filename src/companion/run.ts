@@ -204,7 +204,10 @@ export async function run(options: RunOptions): Promise<boolean> {
   while (!signal.aborted) {
     try {
       const { folderId } = settings;
-      await checkFolder(folder, folderId);
+      await checkFolder(folder, folderId).catch((error: unknown) => {
+        // `syncOnce` can make room first, and then says so when there is still none.
+        if (!(error instanceof FolderError && error.issue === 'full')) throw error;
+      });
       if (!swept) await removeUnfinished(folder);
       swept = true;
       await syncOnce({
