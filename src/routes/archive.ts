@@ -78,7 +78,7 @@ const NOT_SAVED: Record<NotSavedReason, string> = {
   encrypted: 'video encryption was on',
   no_destination: 'no place to save it was connected',
   waiting_for_pc: 'your PC or NAS did not copy it',
-  no_recording: 'Ring had no recording',
+  no_recording: 'Ring had no video ready',
   storage_full: 'Google Drive was full',
   relink_needed: 'Ring was not linked',
   not_authorized: 'Ring did not allow it',

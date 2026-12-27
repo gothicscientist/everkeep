@@ -116,6 +116,8 @@ export type AlertKind =
   | 'offline_gap'
   | 'back_online'
   | 'monthly_digest'
+  /** Not an email: a month that gets no summary, because the plan had ended before it. */
+  | 'month_without_plan'
   | 'first_clip_saved'
   /** Not an email: when an account with a plan first had this camera. */
   | 'camera_seen'

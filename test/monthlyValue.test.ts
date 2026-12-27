@@ -69,6 +69,7 @@ async function home({ places = ['drive'] as Place[] } = {}) {
   };
   return {
     ...context,
+    emails,
     async saved(at: number, place: Place = 'drive') {
       const id = await add(at, {
         status: 'saved',
@@ -103,7 +104,7 @@ describe('the monthly email', () => {
   it.each<[string, NotSavedReason, string[], string]>([
     ['one camera outside the plan', 'not_subscribed', ['d2'], "2 clips weren't saved. Garage wasn't in your plan."],
     ['two cameras outside the plan', 'not_subscribed', ['d2', 'd3'], "4 clips weren't saved. 2 cameras weren't in your plan."],
-    ['a home that does not record', 'no_recording', ['d1'], "2 clips weren't saved. Ring had no recording."],
+    ['a home that does not record', 'no_recording', ['d1'], "2 clips weren't saved. Ring had no video ready."],
   ])('gives the reason for %s', async (_, reason, devices, words) => {
     const customer = await home();
     await customer.saved(NOVEMBER);
@@ -144,6 +145,76 @@ describe('the monthly email', () => {
     expect(subject).toBe('No clips saved in December');
     expect(text).toContain("New clips aren't saved.");
     expect(text).not.toContain("wasn't in your plan");
+  });
+
+  describe('month after month', () => {
+    const MONTHS = ['2027-01', '2027-02', '2027-03', '2027-04'];
+    /** The subject of the summary that goes out early in each month, or nothing. */
+    const summaries = async (customer: Awaited<ReturnType<typeof home>>, months = MONTHS) => {
+      const subjects: (string | undefined)[] = [];
+      for (const month of months) {
+        vi.setSystemTime(Date.parse(`${month}-02T17:00:00Z`));
+        const before = customer.emails.length;
+        await customer.maintain();
+        await customer.alerts.runDue();
+        await customer.alerts.runDue();
+        const sent = customer.emails.slice(before).filter(({ subject }) => / in [A-Z][a-z]+$/.test(subject));
+        expect(sent.length, month).toBeLessThanOrEqual(1);
+        subjects.push(sent[0]?.subject);
+      }
+      return subjects;
+    };
+
+    it('ends with the last month of the plan', async () => {
+      const customer = await home();
+      await customer.saved(NOVEMBER);
+      await customer.endPlan();
+      // Ring still reports what happens. Nothing of it is saved, and nobody is told so each month.
+      await customer.missed(Date.parse('2027-01-10T17:00:00Z'), 'not_subscribed');
+      expect(await summaries(customer)).toEqual(['No clips saved in December', undefined, undefined, undefined]);
+    });
+
+    it('still comes for a month with a saved clip after the plan ended', async () => {
+      const customer = await home();
+      await customer.endPlan();
+      await customer.saved(Date.parse('2027-01-10T17:00:00Z'));
+      expect(await summaries(customer)).toEqual([
+        'No clips saved in December', '1 clip saved in January', undefined, undefined,
+      ]);
+    });
+
+    it('starts again with the plan, and leaves out the months without one', async () => {
+      const customer = await home();
+      await customer.saved(NOVEMBER);
+      await customer.endPlan();
+      expect(await summaries(customer, MONTHS.slice(0, 2))).toEqual(['No clips saved in December', undefined]);
+      vi.setSystemTime(Date.parse('2027-02-10T17:00:00Z'));
+      customer.fake.setSubscriptions(mia.accountId, [
+        { devices: ['d1'], expiresAt: Date.parse('2027-06-10T17:00:00Z') },
+      ]);
+      const before = customer.emails.length;
+      await customer.maintain();
+      await customer.alerts.runDue();
+      expect(customer.emails.slice(before).map(({ subject }) => subject)).not.toContainEqual(
+        expect.stringContaining('in January'),
+      );
+      await customer.saved(Date.parse('2027-02-12T17:00:00Z'));
+      expect(await summaries(customer, MONTHS.slice(2))).toEqual([
+        '1 clip saved in February', 'No new clips in March',
+      ]);
+    });
+
+    it('comes every month while the plan never ended', async () => {
+      const customer = await home();
+      customer.fake.setSubscriptions(mia.accountId, [
+        { devices: ['d1'], expiresAt: Date.parse('2027-06-10T17:00:00Z') },
+      ]);
+      await customer.saved(NOVEMBER);
+      await customer.missed(Date.parse('2027-01-10T17:00:00Z'), 'no_recording');
+      expect(await summaries(customer)).toEqual([
+        'No new clips in December', 'No clips saved in January', 'No new clips in February', 'No new clips in March',
+      ]);
+    });
   });
 });
 
