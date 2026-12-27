@@ -729,16 +729,6 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
       expect(body).not.toContain('Restart plan');
       expect(body).toContain('Open Everkeep');
     }
-    // The last subscription ended on June 1 in New York, June 2 UTC.
-    await ctx.stores.billing.put({
-      accountId: 'acct-dig',
-      coverage: [
-        { deviceIds: ['cam-a'], locationIds: [], expiresAt: Date.parse('2027-05-20T12:00:00Z') },
-        { deviceIds: ['cam-b'], locationIds: [], expiresAt: Date.parse('2027-06-02T01:00:00Z') },
-      ],
-      updatedAt: clock,
-    });
-
     // Five offline times in November: three are named, the rest are counted.
     const nov10 = Date.parse('2027-11-10T15:00:00Z');
     for (let day = 0; day < 5; day++) {
@@ -748,11 +738,20 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
       await ctx.stores.cameras.observe({ ...event, at: at + 3600_000, state: 'online' });
     }
     clock = Date.parse('2027-12-02T14:00:00Z');
+    // The last subscription ended on November 30 in New York, December 1 UTC.
+    await ctx.stores.billing.put({
+      accountId: 'acct-dig',
+      coverage: [
+        { deviceIds: ['cam-a'], locationIds: [], expiresAt: Date.parse('2027-11-20T12:00:00Z') },
+        { deviceIds: ['cam-b'], locationIds: [], expiresAt: Date.parse('2027-12-01T01:00:00Z') },
+      ],
+      updatedAt: clock,
+    });
     await ctx.alerts.runDue();
     const november = mail.sent.at(-1)!;
     expect(november.subject).toBe('No clips saved in November');
     for (const body of [november.html, november.text]) {
-      expect(body.replaceAll('&#39;', "'")).toContain("Plan ended Jun 1, 2027. New clips aren't saved.");
+      expect(body.replaceAll('&#39;', "'")).toContain("Plan ended Nov 30, 2027. New clips aren't saved.");
       expect(body).toContain('Restart plan');
       expect(body).toMatch(/https:[^"\s]+\/ring\/linked/);
       expect(body).not.toContain('Open Everkeep');
@@ -760,6 +759,13 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     }
     expect(november.text.match(/Front Door was offline for/g)).toHaveLength(3);
     expect(november.text).toContain('There were 2 more offline times.');
+
+    // The plan is back, so the summaries go on.
+    await ctx.stores.billing.put({
+      accountId: 'acct-dig',
+      coverage: [{ deviceIds: ['cam-a'], locationIds: [], expiresAt: Date.parse('2029-06-01T12:00:00Z') }],
+      updatedAt: clock,
+    });
 
     // Several times on one day are one line, and only days that are not shown are counted.
     const dec9 = Date.parse('2027-12-09T15:00:00Z');
@@ -773,7 +779,7 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     clock = Date.parse('2028-01-02T15:00:00Z');
     await ctx.alerts.runDue();
     const december = mail.sent.at(-1)!;
-    expect(december.subject).toBe('No clips saved in December');
+    expect(december.subject).toBe('No new clips in December');
     for (const body of [december.html, december.text]) {
       expect(body.split('Front Door was offline')).toHaveLength(3);
       expect(body).toContain('Front Door was offline 4 times on Dec 9, 2027, 2 hr in total.');
@@ -787,11 +793,11 @@ describe('calm email alert engine, preferences, and one-click unsubscribe', () =
     clock = Date.parse('2028-12-02T15:00:00Z');
     await ctx.alerts.runDue();
     const before = mail.sent.at(-1)!;
-    expect(before.subject).toBe('No clips saved in November');
+    expect(before.subject).toBe('No new clips in November');
     clock = Date.parse('2029-01-02T15:00:00Z');
     await ctx.alerts.runDue();
     const after = mail.sent.at(-1)!;
-    expect(after.subject).toBe('No clips saved in December');
+    expect(after.subject).toBe('No new clips in December');
     for (const kind of ['html', 'text'] as const) {
       expect(before[kind].split('Front Door was offline')).toHaveLength(2);
       expect(before[kind]).toContain('Front Door was offline 2 times on Nov 30, 2028, 18 hr in total.');
