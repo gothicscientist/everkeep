@@ -11,12 +11,13 @@ export const MARKER = '.everkeep';
 /** Left free, so that Everkeep never fills the disk a computer runs from. */
 export const RESERVE_BYTES = 500 * 1024 * 1024;
 
-export type FolderIssue = 'missing' | 'full' | 'read_only';
+export type FolderIssue = 'missing' | 'full' | 'read_only' | 'failing';
 
 const MESSAGES: Record<FolderIssue, string> = {
   missing: 'The Everkeep folder is not there. Is the drive or share connected?',
   full: 'The disk is almost full. Free up some space and saving starts again.',
   read_only: 'Everkeep is not allowed to save in this folder.',
+  failing: 'Clips cannot be written to this drive. Check the drive or choose another folder.',
 };
 
 export class FolderError extends Error {
@@ -143,10 +144,11 @@ export async function checkWritable(folder: string): Promise<void> {
   // The name of an unfinished download, so that one left behind is cleared like any other.
   const path = join(folder, `.${randomBytes(6).toString('hex')}.part`);
   try {
-    await writeFile(path, 'Everkeep');
+    // On the drive itself, not only in memory: a failing one can look fine until then.
+    await writeFile(path, 'Everkeep', { flush: true });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new FolderError('missing');
-    throw folderError(error) ?? error;
+    throw folderError(error) ?? new FolderError('failing');
   } finally {
     await rm(path, { force: true }).catch(() => {});
   }

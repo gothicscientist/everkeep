@@ -1,7 +1,7 @@
 /** The signed-in first screen and Google Drive connection. */
 import express, { type Request, type Response, Router } from 'express';
 import type { Camera, Coverage } from '../backup/coverage.js';
-import { pcStatus, placeStatus } from '../companion/status.js';
+import { pcStatus, type PcStatus, placeStatus } from '../companion/status.js';
 import type { TokenCipher } from '../crypto.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { NoDestinationError } from '../backup/destination.js';
@@ -214,8 +214,8 @@ export function accountRouter(deps: AccountRouterDeps): Router {
     next: boolean,
     afterPlan: boolean,
     label: string,
-    /** Clips can go to a computer already, so Google Drive is a choice and not a step. */
-    pcOk: boolean,
+    /** Clips go to a computer already, so Google Drive is a choice and not a step. */
+    pc: PcStatus | undefined,
   ): Promise<{ html: string; todo: boolean; isNew: boolean }> {
     if (!deps.drive) return { html: '', todo: false, isNew: false };
     const status = await deps.drive.destination.status(accountId);
@@ -229,15 +229,17 @@ export function accountRouter(deps: AccountRouterDeps): Router {
       }${disconnectForm(accountId)}`;
       return { html, todo: full, isNew: false };
     }
-    // Before a plan this is only what comes after it: one quiet row, so the plan stays the one thing to do.
-    if (status === 'none' && afterPlan) {
+    // Before a plan this is only what comes after it: one quiet row, so the plan stays the one thing
+    // to do. The same while a computer saves the clips.
+    const pcSaves = pc?.bad === false;
+    if (status === 'none' && (afterPlan || pcSaves)) {
       const html = `<form class="next-row" method="post" action="/api/drive/connect">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
 ${timeZoneHidden(savedZone)}
-<div class="grow"><h2>${pcOk ? 'Google Drive' : 'Then connect Google Drive'}</h2>${label}</div>
+<div class="grow"><h2>${pc ? 'Google Drive' : 'Then connect Google Drive'}</h2>${label}</div>
 <button class="btn soft sm" type="submit"><span>Connect<span class="sr-only"> Google Drive</span></span></button>
 </form>`;
-      return { html, todo: true, isNew: true };
+      return { html, todo: afterPlan, isNew: true };
     }
     const heading = status === 'needs_reconnect' ? 'Reconnect Google Drive' : 'Connect Google Drive';
     const sub =
@@ -446,6 +448,8 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
     // The page says that something is wrong, so nothing on it may say that all is well.
     let trouble = connections.length === 0;
     let allSaving = true;
+    /** Drive or a computer takes clips right now. One that is only off does not. */
+    let placesSave = true;
     const answers: PlanAnswer[] = [];
     // Two Ring accounts can both need Google Drive. Only the first is the next thing to do.
     let marked = false;
@@ -467,10 +471,12 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
         : [];
       const pc = placeStatus(computers, now());
       trouble ||= computers.some((computer) => pcStatus(computer, now()).bad);
+      const saves = driveOk || (pc !== undefined && !pc.problem);
+      placesSave &&= saves;
       read.push({
         connection,
         pc,
-        cameras: await cameraSection(connection.accountId, timeZone, driveOk || (pc !== undefined && !pc.problem)),
+        cameras: await cameraSection(connection.accountId, timeZone, saves),
       });
     }
     const labels = accountLabels(
@@ -525,7 +531,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
         next && !noSavableCamera,
         needsPlan && !unknown,
         several ? `<p class="sub">For the ${escapeHtml(label)}.</p>` : '',
-        pc !== undefined,
+        pc,
       );
       const todo: string = next && (noSavableCamera || drive.todo) ? ' todo' : '';
       marked ||= todo !== '';
@@ -610,7 +616,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
       200,
       ['Your cameras', 'One step left', 'Two steps left'][left]!,
       `${signedOut ? RING_SIGNED_OUT : ''}
-${showChecked ? checkedNotice(answer, goToClips && !trouble, answers.length) : ''}
+${showChecked ? checkedNotice(answer, goToClips && !trouble && placesSave, answers.length) : ''}
 ${showChecked && answer === 'no_answer' ? checkButton('/ring/linked', true, 'soft') : ''}
 ${showChecked && goToClips ? clipsButton : ''}
 ${done}

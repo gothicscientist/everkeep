@@ -243,6 +243,12 @@ const STOPPED: Record<
     fix: 'Let Everkeep write in that folder again, before Ring deletes your clips.',
     button: PC_BUTTON,
   },
+  pc_drive_failing: {
+    subject: "Everkeep: Your PC or NAS can't save clips, saving has stopped",
+    headline: "{computer} can't save to its drive",
+    fix: 'Check the drive or choose another folder, before Ring deletes your clips.',
+    button: PC_BUTTON,
+  },
   drive_disconnected: {
     subject: 'Everkeep: Reconnect Google Drive to keep saving clips',
     headline: 'Google Drive disconnected',

@@ -35,12 +35,14 @@ export interface PcStatus {
 /**
  * "Can't save to folder", not "Read only": the folder is there and has room, but the computer
  * does not let Everkeep write in it. The way out is a permission, not a cable or a tidy-up.
+ * "Can't save to drive": writing fails for any other reason, as when the drive is dying.
  */
 const LABELS: Record<PcProblem, string> = {
   off: 'Off',
   folder_missing: 'Folder missing',
   disk_full: 'Disk full',
   read_only: "Can't save to folder",
+  drive_failing: "Can't save to drive",
 };
 
 /** The last time this computer could save. Older records only know when it was last there. */

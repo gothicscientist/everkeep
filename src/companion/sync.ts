@@ -13,7 +13,14 @@ import { dirname, extname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as wait } from 'node:timers/promises';
-import { FolderError, folderError, isInside, placeOf, readMarker } from './folder.js';
+import {
+  checkWritable,
+  FolderError,
+  folderError,
+  isInside,
+  placeOf,
+  readMarker,
+} from './folder.js';
 import {
   CAN_REMOVE,
   type ClipDone,
@@ -61,7 +68,7 @@ export interface State {
    * Writing failed although the folder looks fine. Kept here, so that a restart does not tell
    * Everkeep that all is well.
    */
-  unwritable?: 'disk_full' | 'read_only';
+  unwritable?: 'disk_full' | 'read_only' | 'drive_failing';
 }
 
 /** The customer removed this computer on the Everkeep page. */
@@ -71,6 +78,18 @@ export class NotPairedError extends Error {
     this.name = 'NotPairedError';
   }
 }
+
+/** The computer could not write a clip, for no reason that we know. Not about the download. */
+class DiskError extends Error {}
+
+/** Marks what goes wrong on the disk, so that nothing takes it for a broken download. */
+const diskError = (cause: unknown): Error =>
+  folderError(cause) ?? new DiskError('Writing failed', { cause });
+
+const onDisk = <T>(work: Promise<T>): Promise<T> =>
+  work.catch((error: unknown) => {
+    throw diskError(error);
+  });
 
 /** Nobody typed the pairing code in time. */
 export class CodeExpiredError extends Error {
@@ -231,6 +250,16 @@ async function move(from: string, to: string): Promise<void> {
   }
 }
 
+/** Waits until a file is on the disk, and not only on its way there. */
+async function settle(path: string): Promise<void> {
+  const file = await open(path, 'r+');
+  try {
+    await file.sync();
+  } finally {
+    await file.close();
+  }
+}
+
 /** Writes the body to `path`, and reports what arrived. */
 async function receive(response: Response, path: string, signal?: AbortSignal) {
   if (!response.body) throw new Error('Empty response body');
@@ -249,17 +278,21 @@ async function receive(response: Response, path: string, signal?: AbortSignal) {
       done(null, chunk);
     },
   });
-  await pipeline(Readable.fromWeb(response.body), measure, createWriteStream(path), { signal });
+  const arriving = Readable.fromWeb(response.body);
+  const file = createWriteStream(path);
+  // When one of the two breaks, both end with an error. Only the first one is the cause.
+  let fault: unknown;
+  file.once('error', (error) => {
+    if (!arriving.errored) fault = error;
+  });
+  await pipeline(arriving, measure, file, { signal }).catch((error: unknown) => {
+    throw fault === undefined ? error : diskError(fault);
+  });
   if (declared !== undefined && Number.isFinite(declared) && declared >= 0 && bytes !== declared) {
     throw new Error('Incomplete download');
   }
   if (bytes === 0) throw new Error('Empty download');
-  const file = await open(path, 'r+');
-  try {
-    await file.sync(); // on disk before we tell the server it is saved
-  } finally {
-    await file.close();
-  }
+  await onDisk(settle(path)); // on disk before we tell the server it is saved
   return { bytes, sha256: digest.digest('hex'), isMp4: head.toString('latin1', 4, 8) === 'ftyp' };
 }
 
@@ -288,6 +321,8 @@ export interface SyncOptions {
   checkFolder?: () => Promise<void>;
   /** The server answered, and the folder can take clips. `waiting`: how many it offers. */
   onContact?: (waiting: number) => void;
+  /** A file was written, so the folder works. */
+  onWritten?: () => void;
   onSaved?: () => void;
   now?: () => number;
 }
@@ -337,6 +372,9 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
     }
   }
 
+  /** Clips that are in the folder now, also when Everkeep has not heard it yet. */
+  let written = 0;
+
   async function copy(job: ClipJob): Promise<boolean> {
     const clip = `${server}/api/companion/clips/${encodeURIComponent(job.clipId)}`;
     const received: { temporary: string; names: string[]; bytes: number; sha256: string }[] = [];
@@ -363,7 +401,7 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
           ...names.slice(0, -1),
           `.${randomBytes(6).toString('hex')}.part`,
         );
-        await mkdir(dirname(temporary), { recursive: true });
+        await onDisk(mkdir(dirname(temporary), { recursive: true }));
         const entry = { temporary, names, bytes: 0, sha256: '' };
         received.push(entry);
         const { bytes, sha256, isMp4 } = await receive(response, temporary, options.signal);
@@ -382,21 +420,23 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
       const previous = options.state.clips[job.clipId] ?? [];
       const saved: SavedFile[] = [];
       for (const { temporary, names, sha256 } of received) {
-        const path = await target(names, sha256, previous);
-        await move(temporary, join(options.folder, ...path));
+        const path = await onDisk(target(names, sha256, previous));
+        await onDisk(move(temporary, join(options.folder, ...path)));
         saved.push({ path, sha256 });
       }
       forgetRemoval(job.clipId);
       const hadPrevious = Object.hasOwn(options.state.clips, job.clipId);
       options.state.clips[job.clipId] = saved;
       try {
-        await options.saveState(options.state);
+        await onDisk(options.saveState(options.state));
       } catch (error) {
         // Keep in-memory state aligned with disk if persisting state fails.
         if (hadPrevious) options.state.clips[job.clipId] = previous;
         else delete options.state.clips[job.clipId];
         throw error;
       }
+      written += 1;
+      options.onWritten?.();
       // Only now remove what Ring's revision replaced, and only if still as we wrote it.
       // Best effort: the new revision is already saved and tracked.
       for (const old of previous) {
@@ -421,7 +461,8 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
       for (const file of saved) log(`Saved ${file.path.join('/')}`);
       return true;
     } finally {
-      for (const { temporary } of received) await rm(temporary, { force: true });
+      // One that stays goes at the next start. It must not hide what went wrong above.
+      for (const { temporary } of received) await rm(temporary, { force: true }).catch(() => {});
     }
   }
 
@@ -663,6 +704,7 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
   options.onContact?.(jobs.length);
 
   let count = 0;
+  let unwritten = 0;
   for (const job of jobs) {
     try {
       await options.checkFolder?.();
@@ -674,10 +716,19 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
       if (signal?.aborted || error instanceof NotPairedError || error instanceof FolderError) {
         throw error;
       }
-      const problem = folderError(error);
-      if (problem) throw problem;
-      log('A download was interrupted. It will be tried again.');
+      if (!(error instanceof DiskError)) {
+        log('A download was interrupted. It will be tried again.');
+        continue;
+      }
+      // Is it the drive, or only this clip? These throw when it is the drive.
+      await options.checkFolder?.();
+      await checkWritable(options.folder);
+      options.onWritten?.();
+      unwritten += 1;
+      log('A clip could not be written. It will be tried again.');
     }
   }
+  // A small file fits, but no clip does. One clip alone can be the clip's own fault.
+  if (written === 0 && unwritten > 1) throw new FolderError('failing');
   return count;
 }

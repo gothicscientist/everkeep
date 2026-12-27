@@ -216,8 +216,9 @@ The server keeps the Ring download URL private. Local saves use server bandwidth
 The customer can remove a computer from `/ring/linked`. This revokes the token and leaves existing files on disk.
 
 **When a PC or NAS stops saving** (`src/companion/status.ts`)
-- With each question for jobs the saver sends one word: `ok`, `folder_missing`, `disk_full` or `read_only`. No path, file name or error text. A saver from before this sends none, which counts as `ok`; with a missing folder it does not ask at all, so it shows as Off.
-- The page shows Working, Off, Folder missing, Disk full or Can't save to folder. Off means that nothing was heard for 35 minutes, because one large download can take 30. It turns red only after three days, since computers sleep. The other three are red at once.
+- With each question for jobs the saver sends one word: `ok`, `folder_missing`, `disk_full`, `read_only` or `drive_failing`. No path, file name or error text. A saver from before this sends none, which counts as `ok`, and so does a word that the server does not know; with a missing folder it does not ask at all, so it shows as Off.
+- The page shows Working, Off, Folder missing, Disk full, Can't save to folder or Can't save to drive. Off means that nothing was heard for 35 minutes, because one large download can take 30. It turns red only after three days, since computers sleep. The other four are red at once.
+- **Failing drive (`drive_failing`):** writing fails for a reason other than room or permission. A broken download never counts. After a clip that could not be written, the saver writes a small file through to the drive: if that fails too, it is the drive. If it works, one clip alone says nothing, but two or more with none written do. The next write that works clears it.
 - One email goes out when none of the customer's computers could save for three days and a clip at least that old is saved nowhere, also not in Google Drive. No second one until a computer has worked again. None without an active plan or after the computer was removed.
 - **Why three days:** a weekend off is about 63 hours. Ring keeps clips for 1 to 180 days, as the customer set there, and does not tell us which. With 7 days, four are left to fix it. With 1 or 3 days the email is too late.
 
