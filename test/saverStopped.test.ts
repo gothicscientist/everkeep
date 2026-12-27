@@ -1,5 +1,5 @@
 /** What a customer hears when the PC or NAS that saves their clips no longer does. */
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -18,19 +18,26 @@ import { fakeMp4 } from './helpers/fakeRing.js';
 import { link, ORIGIN, setup } from './helpers/setup.js';
 import { deliver, ringPayload } from './helpers/webhooks.js';
 
-/** The customer's disk. `fault`: what Windows or the NAS answers when a file is written. */
+/**
+ * The customer's disk. `fault`: what Windows or the NAS answers when a file is written.
+ * `where`: only for files with this in their path.
+ */
 const disk = vi.hoisted(() => ({
   full: false,
-  fault: undefined as 'ENOSPC' | 'EACCES' | 'EROFS' | undefined,
+  fault: undefined as 'ENOSPC' | 'EACCES' | 'EROFS' | 'EIO' | 'ENAMETOOLONG' | undefined,
+  where: '',
 }));
-const refused = () => Object.assign(new Error(`${disk.fault}: no`), { code: disk.fault });
+const fails = vi.hoisted(() => (path: unknown) =>
+  disk.fault !== undefined && String(path).endsWith('.part') && String(path).includes(disk.where));
+const refusedBy = (code?: string) => Object.assign(new Error(`${code}: no`), { code });
+const refused = () => refusedBy(disk.fault);
 
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>();
   return {
     ...fs,
     createWriteStream: ((path: string) =>
-      disk.fault
+      fails(path)
         ? new Writable({ write: (_chunk, _encoding, done) => done(refused()) })
         : fs.createWriteStream(path)) as typeof fs.createWriteStream,
   };
@@ -44,9 +51,13 @@ vi.mock('node:fs/promises', async (original) => {
       return disk.full ? { ...found, blocks: 1000, bavail: 0, bsize: 4096 } : found;
     }) as typeof fs.statfs,
     writeFile: (async (...given: Parameters<typeof fs.writeFile>) => {
-      if (disk.fault && String(given[0]).endsWith('.part')) throw refused();
+      if (fails(given[0])) throw refused();
       return fs.writeFile(...given);
     }) as typeof fs.writeFile,
+    rm: (async (...given: Parameters<typeof fs.rm>) => {
+      if (disk.fault === 'EIO' && fails(given[0])) throw refused(); // it cannot tidy up either
+      return fs.rm(...given);
+    }) as typeof fs.rm,
   };
 });
 
@@ -67,7 +78,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
-  Object.assign(disk, { full: false, fault: undefined });
+  Object.assign(disk, { full: false, fault: undefined, where: '' });
   for (const server of servers.splice(0)) {
     server.closeAllConnections();
     server.close();
@@ -98,9 +109,12 @@ async function linked() {
   const response = await link(context, account);
   vi.setSystemTime(NOW);
   const cookie = response.headers['set-cookie']![0]!.split(';')[0]!;
-  context.fake.setDevices(account.accountId, [{ id: 'd1', name: 'Front Door' }]);
+  context.fake.setDevices(account.accountId, [
+    { id: 'd1', name: 'Front Door' },
+    { id: 'd2', name: 'Garage' },
+  ]);
   context.fake.setSubscriptions(account.accountId, [
-    { devices: ['d1'], expiresAt: NOW + 90 * DAY },
+    { devices: ['d1', 'd2'], expiresAt: NOW + 90 * DAY },
   ]);
 
   const server = context.app.listen(0);
@@ -165,7 +179,7 @@ const ask = (context: Context, token: string, state?: string) =>
 
 let events = 0;
 /** Someone walks past the camera. */
-async function motion(context: Context) {
+async function motion(context: Context, camera = 'd1') {
   const start = Date.now() - 30 * SECOND;
   const event = {
     id: `event-${(events += 1)}`,
@@ -174,21 +188,24 @@ async function motion(context: Context) {
     end: start + 25 * SECOND,
     preroll: 0,
   };
-  context.fake.setEvents('d1', [event]);
+  context.fake.setEvents(camera, [event]);
   const body = ringPayload({
     accountId: account.accountId,
     type: 'motion_detected',
-    attributes: { source: 'd1', timestamp: start + 5 * SECOND, sub_type: 'human' },
+    attributes: { source: camera, timestamp: start + 5 * SECOND, sub_type: 'human' },
   });
   await deliver(context.app, body).expect(200);
   await context.queue.idle();
   await context.backup.runDue();
   const clips = await context.stores.clips.listByAccount(account.accountId);
-  expect(clips.find(({ eventTime }) => Math.abs(eventTime - start) < MINUTE)).toMatchObject({
+  const clip = clips.find(
+    ({ deviceId, eventTime }) => deviceId === camera && Math.abs(eventTime - start) < MINUTE,
+  );
+  expect(clip).toMatchObject({
     status: 'waiting',
     reason: 'waiting_for_pc',
   });
-  return fakeMp4(`d1|${event.start}|${event.end - event.start}`);
+  return fakeMp4(`${camera}|${event.start}|${event.end - event.start}`);
 }
 
 describe('what Everkeep says about a PC or NAS', () => {
@@ -291,6 +308,7 @@ describe('what Everkeep says about a PC or NAS', () => {
     ['folder_missing', 'Folder missing', 'Folder missing on Home PC'],
     ['disk_full', 'Disk full', 'Disk full on Home PC'],
     ['read_only', "Can't save to folder", "Home PC can't save to its folder"],
+    ['drive_failing', "Can't save to drive", "Home PC can't save to its drive"],
   ])('shows %s at once, and writes when it lasts', async (state, label, headline) => {
     const context = await linked();
     const token = await pairAs(context, 'Home PC');
@@ -339,6 +357,33 @@ describe('what Everkeep says about a PC or NAS', () => {
     expect((await context.stopped()).map(({ subject }) => subject)).toEqual([
       'Everkeep: Your PC or NAS is off, saving has stopped',
     ]);
+  });
+
+  it('makes Google Drive a quiet choice while a computer saves, and the gold step when none does', async () => {
+    const context = await linked();
+    /** Gold or not, and before the cameras or after them. */
+    const drive = async () => {
+      const text = await context.page('/ring/linked');
+      const [, look] = /action="\/api\/drive\/connect">[\s\S]*?<button class="btn ([^"]+)"/.exec(text)!;
+      const place = text.indexOf('action="/api/drive/connect"') < text.indexOf('<h2>Cameras</h2>');
+      expect(text.split('btn gold')).toHaveLength(look!.startsWith('gold') ? 2 : 1);
+      expect(text.includes('class="panel todo"')).toBe(look!.startsWith('gold'));
+      return `${look} ${place ? 'first' : 'later'}`;
+    };
+    expect(await drive()).toBe('gold first');
+    const token = await pairAs(context, 'Home PC');
+    await ask(context, token, 'ok');
+    expect(await drive()).toBe('soft sm later');
+    expect(await context.page('/ring/linked')).toContain('All set');
+    later(10 * HOUR); // asleep, which is nothing to fix
+    expect(await drive()).toBe('soft sm later');
+    expect(await context.page('/ring/linked')).not.toContain('All set');
+    await ask(context, token, 'drive_failing');
+    expect(await drive()).toBe('gold first');
+    await ask(context, token, 'ok');
+    expect(await drive()).toBe('soft sm later');
+    later(STOPPED_AFTER_MS);
+    expect(await drive()).toBe('gold first');
   });
 
   it('reads computers from before this was written down', async () => {
@@ -548,6 +593,99 @@ describe('what the program tells Everkeep', () => {
     expect(await context.computers()).toEqual(['Home NAS: sub Working']);
   });
 
+  it('says that a failing drive cannot be written, until a write works again', async () => {
+    const context = await linked();
+    const place = await installed(context);
+    const content = await motion(context);
+    disk.fault = 'EIO';
+    const first = await play(context, place, [() => {}, () => {}]);
+    expect(await context.computers()).toEqual(["Home NAS: gap bad Can't save to drive"]);
+    expect(first.asked).toEqual(['ok', 'drive_failing', 'drive_failing'].map(say));
+    expect(first.statuses.at(-1)).toMatchObject({ phase: 'folder_failing' });
+    expect(await context.page('/clips')).toContain('PC or NAS: Can&#39;t save to drive');
+
+    const second = await play(context, place, [() => {}, () => (disk.fault = undefined), () => {}, () => {}]);
+    expect(second.asked).toEqual(['drive_failing', 'drive_failing', 'drive_failing', 'ok'].map(say));
+    const [clip] = saved(place.folder);
+    expect(readFileSync(join(clip!.parentPath, clip!.name))).toEqual(content);
+    expect(await context.computers()).toEqual(['Home NAS: sub Working']);
+  });
+
+  it('does not blame the drive for one clip that cannot be written', async () => {
+    const context = await linked();
+    const place = await installed(context);
+    await motion(context, 'd1');
+    // The only clip there is, and the drive takes everything else.
+    Object.assign(disk, { fault: 'EIO', where: 'Front Door' });
+    const alone = await play(context, place, [() => {}, () => {}]);
+    expect(alone.asked).toEqual([say('ok'), say('ok')]);
+    expect(saved(place.folder)).toEqual([]);
+
+    // Two of them do not keep the clip of another camera from being saved.
+    later(5 * MINUTE);
+    await motion(context, 'd1');
+    await motion(context, 'd2');
+    disk.fault = 'ENAMETOOLONG';
+    const { asked, statuses } = await play(context, place, [() => {}]);
+    expect(asked).toEqual([say('ok')]);
+    expect(statuses.at(-1)).toMatchObject({ phase: 'saving', saved: 1 });
+    expect(saved(place.folder).map(({ parentPath }) => parentPath.includes('Garage'))).toEqual([true]);
+    expect(await context.computers()).toEqual(['Home NAS: sub Working']);
+  });
+
+  it('knows a drive that takes a small file but no clip', async () => {
+    const context = await linked();
+    const place = await installed(context);
+    await motion(context, 'd1');
+    await motion(context, 'd2');
+    Object.assign(disk, { fault: 'EIO', where: `${new Date(NOW).getUTCFullYear()}-` }); // the date folders
+    const { asked } = await play(context, place, [() => {}, () => {}, () => (disk.fault = undefined), () => {}, () => {}]);
+    expect(asked).toEqual([say('ok'), ...Array(4).fill(say('drive_failing')), say('ok')]);
+    expect(saved(place.folder)).toHaveLength(2);
+    expect(await context.computers()).toEqual(['Home NAS: sub Working']);
+  });
+
+  it.each([
+    ['never starts', () => Promise.reject(new TypeError('fetch failed', { cause: refusedBy('ECONNREFUSED') }))],
+    ['breaks off', () => {
+      const body = new ReadableStream<Uint8Array>({
+        start: (stream) => stream.enqueue(new Uint8Array(1000)),
+        pull: (stream) => stream.error(refusedBy('EIO')), // whatever it calls itself
+      });
+      return Promise.resolve(new Response(body));
+    }],
+    ['is cut short', () =>
+      Promise.resolve(new Response(new Uint8Array(1000), { headers: { 'content-length': '2000' } }))],
+  ])('does not blame the drive for a download that %s', async (_how, broken) => {
+    const context = await linked();
+    const place = await installed(context);
+    await motion(context, 'd1');
+    await motion(context, 'd2');
+    let down = true;
+    const asked: string[] = [];
+    const { statuses } = await play(context, place, [() => {}, () => (down = false), () => {}], {
+      fetch: (...given) => {
+        const { pathname, search } = new URL(String(given[0]));
+        if (pathname.endsWith('/jobs')) asked.push(search);
+        return down && pathname.includes('/parts/') ? broken() : fetch(...given);
+      },
+    });
+    expect(asked).toEqual([say('ok'), say('ok'), say('ok')]);
+    expect(statuses.map(({ phase }) => phase)).not.toContain('folder_failing');
+    expect(saved(place.folder)).toHaveLength(2);
+    expect(await context.computers()).toEqual(['Home NAS: sub Working']);
+  });
+
+  it('starts on a drive that cannot tidy up, and says what is wrong with it', async () => {
+    const context = await linked();
+    const place = await installed(context);
+    await motion(context);
+    writeFileSync(join(place.folder, '.0123456789ab.part'), 'left by a power cut');
+    disk.fault = 'EIO';
+    const { asked } = await play(context, place, [() => {}, () => {}]);
+    expect(asked).toEqual(['ok', 'drive_failing', 'drive_failing'].map(say));
+  });
+
   it('tries the folder again when there is no clip left to save', async () => {
     const context = await linked();
     const place = await installed(context);
@@ -577,6 +715,6 @@ describe('what the program tells Everkeep', () => {
   });
 
   it('knows no other words', () => {
-    expect(SAVER_STATES).toEqual(['ok', 'folder_missing', 'disk_full', 'read_only']);
+    expect(SAVER_STATES).toEqual(['ok', 'folder_missing', 'disk_full', 'read_only', 'drive_failing']);
   });
 });

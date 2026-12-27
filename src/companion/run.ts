@@ -34,6 +34,7 @@ const TOLD = {
   missing: 'folder_missing',
   full: 'disk_full',
   read_only: 'read_only',
+  failing: 'drive_failing',
 } as const satisfies Record<FolderIssue, SaverState>;
 
 export type Phase =
@@ -49,7 +50,8 @@ export type Phase =
   | 'offline'
   | 'folder_missing'
   | 'folder_full'
-  | 'folder_read_only';
+  | 'folder_read_only'
+  | 'folder_failing';
 
 export interface Status {
   phase: Phase;
@@ -253,7 +255,12 @@ export async function run(options: RunOptions): Promise<boolean> {
         if (!(error instanceof FolderError && error.issue === 'full')) throw error;
         health = 'disk_full';
       });
-      if (!swept) await removeUnfinished(folder);
+      if (!swept) {
+        await removeUnfinished(folder).catch((error: unknown) => {
+          // A drive that cannot tidy up may still save clips. If not, the next clip shows it.
+          if (folderError(error)) throw error;
+        });
+      }
       swept = true;
       if (!settings.place) {
         // Chosen before places were written down.
@@ -265,7 +272,8 @@ export async function run(options: RunOptions): Promise<boolean> {
       }
       told = health;
       let waiting = 0;
-      const saved = await syncOnce({
+      let wrote = false;
+      await syncOnce({
         server,
         token,
         folder,
@@ -282,15 +290,16 @@ export async function run(options: RunOptions): Promise<boolean> {
           status.lastContactAt = Date.now();
           enter('saving', `Saving new clips in ${folder}`);
         },
+        onWritten: () => (wrote = true),
         onSaved: () => {
           status.saved += 1;
           status.lastSavedAt = Date.now();
           options.onStatus?.({ ...status });
         },
       });
-      // A clip that was saved shows that writing works again. With none to save, try it.
-      if (state.unwritable && (saved > 0 || waiting === 0)) {
-        if (saved === 0) await checkWritable(folder);
+      // Something that was written shows that it works again. With no clip to save, try it.
+      if (state.unwritable && (wrote || waiting === 0)) {
+        if (!wrote) await checkWritable(folder);
         delete state.unwritable;
         await store.saveState(state).catch(() => {});
       }

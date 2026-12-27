@@ -44,7 +44,13 @@ export const CAN_REMOVE = 'remove';
  * nothing else: no path, no file name and no text of an error leaves the computer. An older
  * program sends none.
  */
-export const SAVER_STATES = ['ok', 'folder_missing', 'disk_full', 'read_only'] as const;
+export const SAVER_STATES = [
+  'ok',
+  'folder_missing',
+  'disk_full',
+  'read_only',
+  'drive_failing',
+] as const;
 export type SaverState = (typeof SAVER_STATES)[number];
 
 /** The server's yes, for this one recording and only for a moment. */
