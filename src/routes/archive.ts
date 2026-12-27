@@ -406,7 +406,7 @@ ${active}
       open.length > 0
         ? `<div class="clip-menu-head">Add to incident</div><form method="post"><input type="hidden" name="clipId" value="${escapeHtml(clip.id)}">${open.join('')}${more ? '<a href="/incidents">All incidents</a>' : ''}</form>`
         : '';
-    const remove = held ? `<form method="post" action="/api/clips/${encodeURIComponent(clip.id)}/delete"><button type="submit">Delete from Everkeep cloud</button></form>` : '';
+    const remove = held ? `<details class="clip-remove"><summary>Delete from Everkeep cloud</summary><form method="post" action="/api/clips/${encodeURIComponent(clip.id)}/delete"><button type="submit">Yes, delete clip</button></form></details>` : '';
     const items = `${parts}${held}${remove}${inside.join('')}${incidentItems}`;
     if (!items) return '';
     return `<details class="clip-more" name="clip-actions"><summary aria-label="More options for ${escapeHtml(what)}"><span aria-hidden="true">⋯</span></summary><div class="clip-menu">${items}</div></details>`;

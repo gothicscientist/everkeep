@@ -2,6 +2,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Window } from 'happy-dom';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SECOND_LOOK_MS } from '../src/cloud/deletions.js';
@@ -111,6 +112,12 @@ async function record(c: Customer, type: 'motion' | 'ding' = 'motion') {
   later(6 * MINUTE);
   await c.backup.runDue(); // Ring may have revised it. There must still be only one file.
   return (await c.stores.clips.listByAccount(accountId)).find((r) => r.eventTime === start + 5000)!;
+}
+
+function pageOf(html: string) {
+  const { document } = new Window();
+  document.write(html);
+  return document;
 }
 
 async function saved(options?: Parameters<typeof world>[0]) {
@@ -417,7 +424,40 @@ describe('monthly space and billing', () => {
   });
 });
 
+describe('the download page', () => {
+  it('lists each clip as a row in the app, with every part of it', async () => {
+    const c = await saved();
+    const next = await record(c);
+    await c.stores.clips.update({
+      ...next, cloud: { ...next.cloud!, fileIds: [next.cloud!.fileIds[0]!, `${next.cloud!.fileIds[0]!}-2`] },
+    });
+    const document = pageOf((await get(c, '/cloud/download').expect(200)).text);
+    expect(document.querySelector('.side-nav [aria-current="page"]')!.textContent).toBe('Clips');
+    const rows = [...document.querySelectorAll('main .rows > li')].map((row) => ({
+      camera: row.querySelector('.grow > strong')!.textContent,
+      links: [...row.querySelectorAll('a')].map((a) => [a.firstChild!.textContent, a.getAttribute('href')]),
+    }));
+    expect(rows).toEqual([
+      { camera: 'Front Door', links: [
+        ['Download part 1', `/clips/${next.id}/video?download=1&part=1`],
+        ['Download part 2', `/clips/${next.id}/video?download=1&part=2`],
+      ] },
+      { camera: 'Front Door', links: [['Download', `/clips/${c.clip.id}/video?download=1&part=1`]] },
+    ]);
+  });
+});
+
 describe('durable deletion', () => {
+  it('asks once more before it deletes a clip', async () => {
+    const c = await saved();
+    const document = pageOf((await get(c, '/clips').expect(200)).text);
+    const form = document.querySelector(`form[action="/api/clips/${c.clip.id}/delete"]`)!;
+    const ask = form.closest('details')!;
+    expect(ask.hasAttribute('open')).toBe(false);
+    expect(ask.querySelector('summary')!.textContent).toBe('Delete from Everkeep cloud');
+    expect(form.querySelector('button')!.textContent).toBe('Yes, delete clip');
+  });
+
   it('deletes one clip, preserving the next clip and the anonymous confirmation', async () => {
     const c = await saved();
     const next = await record(c);

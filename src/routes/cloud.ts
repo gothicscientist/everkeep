@@ -26,6 +26,8 @@ export interface CloudRouterDeps {
 }
 
 const TO_CLIPS = '<p><a href="/clips">Back to clips</a></p>';
+/** Inside the app, where the tabs lead back to the clips. */
+const IN_APP = { nav: 'clips' } as const;
 
 export function cloudRouter(deps: CloudRouterDeps): Router {
   const { sessions, stores, cloud, logger, publicBaseUrl } = deps;
@@ -93,15 +95,20 @@ export function cloudRouter(deps: CloudRouterDeps): Router {
       const links = manual
         ? [`/cloud/manual/${encodeURIComponent(manual.incidentId)}/${encodeURIComponent(manual.id)}?download=1`]
         : clip!.cloud!.fileIds.map((_, i) => `/clips/${encodeURIComponent(clip!.id)}/video?download=1&amp;part=${i + 1}`);
-      return `<li class="stack-sm"><strong>${title}</strong><span class="sub">${when.date}, ${when.time}</span><div class="row">${links.map((url, i) =>
-        `<a href="${url}">Download${links.length > 1 ? ' part ' + (i + 1) : ''}</a>`).join('')}</div></li>`;
+      const about = `<span class="sr-only"> ${title}, ${when.date}, ${when.time}</span>`;
+      const get = links.map((url, i) =>
+        `<a href="${url}">Download${links.length > 1 ? ` part ${i + 1}` : ''}${about}</a>`).join('');
+      const what = `<strong>${title}</strong><div class="sub">${when.date}, ${when.time}</div>`;
+      return links.length > 1
+        ? `<li><div class="grow">${what}<div class="row">${get}</div></div></li>`
+        : `<li><div class="grow">${what}</div>${get}</li>`;
     });
     const last = page.at(-1);
     const next = files.length > 50 && last
-      ? `<a href="/cloud/download?after=${last.time}_${encodeURIComponent(last.id)}">Older clips</a>` : '';
+      ? `<p><a href="/cloud/download?after=${last.time}_${encodeURIComponent(last.id)}">Older clips</a></p>` : '';
     send(res, 200, 'Download clips', rows.length
-      ? `<ul class="panel rows">${rows.join('')}</ul>${next}${TO_CLIPS}`
-      : `<p>No clips in Everkeep cloud.</p>${TO_CLIPS}`);
+      ? `<ul class="rows">${rows.join('')}</ul>${next}`
+      : '<section class="panel"><p>No clips in Everkeep cloud.</p></section>', IN_APP);
   });
 
   router.get('/cloud/manual/:incident/:id', async (req, res) => {
@@ -157,22 +164,21 @@ export function cloudRouter(deps: CloudRouterDeps): Router {
       return `${date}, ${time}`;
     };
     const files = `${found.objects.toLocaleString('en-US')} ${found.objects === 1 ? 'file' : 'files'}`;
-    const back = user ? TO_CLIPS : '';
+    // Whoever deleted their account has no app to go back to.
+    const show = (title: string, body: string) => user
+      ? send(res, 200, title, `<section class="panel stack-sm">${body}</section>`, IN_APP)
+      : send(res, 200, title, body);
     if (found.doneAt === undefined) {
-      return send(
-        res,
-        200,
+      return show(
         'Deleting your video',
-        `<section class="panel stack-sm"><p>You asked on ${day(found.requestedAt)}. We are deleting the video from Everkeep cloud now, with every copy.</p>
-<p>Open this page again later to see that it is done.</p></section>${back}`,
+        `<p>You asked on ${day(found.requestedAt)}. We are deleting the video from Everkeep cloud now, with every copy.</p>
+<p>Open this page again later to see that it is done.</p>`,
       );
     }
-    send(
-      res,
-      200,
+    show(
       'Your video is deleted',
-      `<section class="panel stack-sm"><p>Deleted from Everkeep cloud on ${day(found.doneAt)}, with every copy: ${files}.</p>
-<p>You asked on ${day(found.requestedAt)}. This cannot be undone.</p></section>${back}`,
+      `<p>Deleted from Everkeep cloud on ${day(found.doneAt)}, with every copy: ${files}.</p>
+<p>You asked on ${day(found.requestedAt)}. This cannot be undone.</p>`,
     );
   });
 
