@@ -247,6 +247,7 @@ describe('after a restart', () => {
       DROP TRIGGER cloud_manual_gone;
       DROP TABLE cloud;
       DROP TABLE cloud_uploads;
+      DROP TABLE cloud_usage;
       DROP TABLE cloud_deletions;
       PRAGMA user_version = 8;`);
     db.close();
