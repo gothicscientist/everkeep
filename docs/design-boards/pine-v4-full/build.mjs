@@ -29,7 +29,7 @@ const top = (h, options = {}) => `<div class="top" style="height:${h}px">${sky(h
 const state = ({ h = 236, title, line, body = '', main, link, linkBad = false, ...options }) => `${top(h, options)}<div class="pad" style="padding-top:24px"><h1>${title}</h1>${line ? `<p class="sub" style="margin-top:6px">${line}</p>` : ''}<div style="margin-top:20px">${body}</div></div>
 <div class="end">${main ? btn(main) : ''}${link ? `<span class="txt"${linkBad ? ' style="color:var(--ember)"' : ''}>${link}</span>` : ''}</div>`;
 
-// Screens marked (pc) are drawn twice: with a PC or NAS, and for Google Drive alone. Google Drive alone is what ships until Ring approves the PC program.
+// Screens marked (pc) are drawn twice, with local saving and for the Drive-only fallback.
 
 // ---- Settings ----
 const ALERTS = [

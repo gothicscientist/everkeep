@@ -135,6 +135,12 @@ for (const [tag, , max] of blocks) {
   check(`printed count portal:${tag}`, printed === real, `${printed} printed, ${real} real`);
 }
 
+for (const tag of ['short-pc', 'long-pc', 'features', 'requirements', 'latest-release', 'reviewer-e2e']) {
+  const copy = extractBlock(tag) ?? '';
+  check(`portal:${tag} names each destination`, ['PC', 'NAS', 'Drive'].every((word) => copy.includes(word)));
+}
+check('active listing names both local descriptions', certMd.split('---')[0].includes('`short-pc` and `long-pc`'));
+check('local saving is disclosed to reviewers', /pinned|exact official Node image/.test(extractBlock('reviewer-e2e') ?? ''));
 const shortDrive = extractBlock('short-drive') ?? '';
 const shortPc = extractBlock('short-pc') ?? '';
 check('portal:short-drive is one sentence', (shortDrive.match(/[.!?]+/g) ?? []).length === 1);

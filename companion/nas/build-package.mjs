@@ -22,11 +22,14 @@ const template = text('docker-compose.yml');
 const compose = template.replace('https://everkeep.invalid', serverUrl(values.server));
 if (compose === template) throw new Error('docker-compose.yml has no address to fill in');
 
+const image = compose.match(/^ *image: (node:\S+@sha256:[a-f0-9]{64})$/m)?.[1];
+if (!image) throw new Error('Missing pinned Node image');
+const instructions = text('Read me first.txt').replace('{{NODE_IMAGE}}', image);
 const program = join(root, 'dist', 'companion');
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const entries = [
   ['docker-compose.yml', compose],
-  ['Read me first.txt', text('Read me first.txt').replaceAll('\n', '\r\n')],
+  ['Read me first.txt', instructions.replaceAll('\n', '\r\n')],
   // Synology does not make missing folders. Unpacked, they belong to the customer.
   ['clips/', ''],
   ['config/', ''],

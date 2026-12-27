@@ -832,7 +832,8 @@ async function publishSavers(deps: StagingDeps, server: string): Promise<void> {
       '  SKIP_BACKUP=1 /usr/local/bin/everkeep-release $commit',
       'fi',
       // The disk is small. The commit that is live needs only its own folder.
-      'find $all -mindepth 1 -maxdepth 1 ! -name $commit -exec rm -rf {} +',
+      'find "$all" -regextype posix-extended -mindepth 1 -maxdepth 1 -type d ' +
+        '-regex ".*/[0-9a-f]{40}" ! -name "$commit" -exec rm -rf -- {} +',
       ') >"$log" 2>&1',
       'code=$?',
       'tail -n 15 "$log"',

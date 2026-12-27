@@ -30,8 +30,8 @@ Copy `.env.example` to `.env` for local settings. Never commit real values.
 `/healthz` says that the process answers. `/readyz` says that it can take customers, or why not.
 
 ## PC and NAS program
-Saves clips to a folder on the customer's own computer or NAS. It is off on the server unless
-`COMPANION_ENABLED=true`, and must stay off in the certified app until Ring confirms it is allowed.
+The submission includes Google Drive and the [local saver](docs/SAVER_REVIEW.md) for Windows, Mac and NAS.
+Set `COMPANION_ENABLED=true` and [publish the packages](deploy/README.md#saver-downloads-and-smoke-checks). Set it to `false` for Drive only if Ring objects.
 
 ```bash
 npm run build

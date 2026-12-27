@@ -236,7 +236,7 @@ Confirmed through the `ring-appstore-knowledge` MCP and consistent with the Core
 
 - One server with a fixed internet address for linking, events, the archive index and subscription status.
 - **No video library on our servers.** We keep the index (camera, time, event type, where it was saved) and incident notes, encrypted. Video goes to the customer.
-- **PC/NAS path:** the companion program fetches clips through short-lived Ring links. A PC that was off catches up when it returns, while Ring still holds the clips. This path is unproven and needs Ring's confirmation.
+- PC and NAS savers receive clips through Everkeep. When the computer comes back, it can catch up while Ring retains the clips.
 - **Google Drive path:** clips pass through our server's memory and are not kept. Google lists this narrow permission (`drive.file`) as [non-sensitive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth), needing only basic app verification.
 - **Subscription status** comes from Ring's activated and deactivated notices, checked against its Subscriptions API. If the customer's Ring plan is cancelled, Ring ends our subscription too. No card data ever reaches us.
 
@@ -260,7 +260,7 @@ The last row would remove our strongest difference and the feature owners asked 
 
 ### Top risks
 
-**1. Companion program.** Ring has not confirmed that a program on the customer's PC or NAS may download clips. Response: ask now (section 7), build Google Drive alongside it, and use the fallback in section 5 if there is no approval when the build is ready.
+**1. Companion program.** Submit local saving alongside Drive, disclose the separate installers and use the fallback in section 5 if Ring objects.
 
 **2. TAKE encryption.** Ring began rolling out [TAKE](https://ring.com/support/articles/m508l/Using-TAKE-Throw-Away-the-Key-Encryption) in September 2026 and plans to make it the [default](https://techcrunch.com/2026/08/26/ring-introduces-a-new-encryption-standard-makes-it-the-default-for-cloud-features/).
 
@@ -308,7 +308,7 @@ None of these holds up engineering. The full Official Rules text was not found o
 
 Steps come from [Ring's billing guide](https://developer.amazon.com/docs/ring/billing.html). The console pages need a sign-in, so we have not seen them ourselves. The Client ID, Client Secret and HMAC key are shown only once: put them straight into the secrets manager, never in chat or the repo. Problems go to [Ring developer support](https://developer.amazon.com/support/cases/new).
 
-**Ready-to-send request to Ring Developer Support** (not sent; goes through the Chief of Staff)
+**Archived questions, never sent.** Local saving is in the submission. See the [current review notes](../SAVER_REVIEW.md).
 
 > Subject: Four questions before we submit our Ring Appstore app
 >
@@ -319,4 +319,4 @@ Steps come from [Ring's billing guide](https://developer.amazon.com/docs/ring/bi
 > 3. **Reviewer access:** Our app has no free trial. How should your reviewers get past the subscription step during certification?
 > 4. **Waitlist page:** Before the app is approved, may we publish a page that describes it and collects email addresses, with nothing for sale?
 
-If there is no reply, raise question 1 first at Ring's office hours on January 8 and 13, and still ask for the answer in writing.
+No outreach is required for the local saver.

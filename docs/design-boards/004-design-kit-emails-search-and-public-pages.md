@@ -5,7 +5,7 @@
 - **Last Updated:** 2026-12-25
 - **Builds on:** [Board 001](001-everkeep-mvp-and-pricing.md), [Board 002](002-visual-design-board-pine-v4.md) (Pine v4 Aurora), [Board 003](003-app-states-identity-and-video.md) (everyday screens, coverage, PDF, video)
 
-Everything in this pack uses **Pine v4 Aurora**, zero gamification, zero caveat walls, and defaults to **Google Drive only** (`DEC-005`) until Ring confirms the PC/NAS companion in writing. Counts, clips, dates, and company placeholders are sample data.
+This pack uses **Pine v4 Aurora**. Submit with local saving and Google Drive enabled (DEC-005). Counts, clips, dates and company placeholders are samples.
 
 ---
 
@@ -84,7 +84,7 @@ Now served by the app from one source, [`src/publicPages.ts`](../../src/publicPa
 | `/delete-data` | [`delete-data.md`](../public-pages/delete-data.md) | Ring Content Policy 4.1.3 & Program Requirements 2.11, in-app deletion steps, explicit "does not cancel billing" warning, email fallback, backups gone within 14 days |
 | `/support` | [`support.md`](../public-pages/support.md) | Ring SLA (`24 hours` urgent / `1 to 5 business days` general), public `abuse@` channel (Program Requirements 2.14), zero-JS `<details>` FAQ |
 
-**Drive-only default:** the pages mention the PC/NAS saver only when the server's `COMPANION_ENABLED` setting is on, which waits for Ring's written answer. A test rejects any `PC`, `NAS`, or `companion` string in the Drive-only pages.
+**Public pages.** Set `COMPANION_ENABLED=true` for the submission. A test rejects references to local saving when the flag is off for the Drive-only fallback.
 
 ---
 

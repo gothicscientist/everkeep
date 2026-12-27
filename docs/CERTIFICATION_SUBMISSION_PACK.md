@@ -1,9 +1,9 @@
 # Everkeep — Ring Developer Portal & Certification Submission Pack
 
 - **Owner:** Product & Design Lead
-- **Last Updated:** 2026-12-25
+- **Last Updated:** 2026-12-26
 - **Hard External Deadline:** Submit for certification **by Feb 15, 2027 latest** (ship earlier to unlock Beta Rollout before the **March 1, 2027** launch)
-- **Active Submission Mode:** **Google Drive only** (`COMPANION_ENABLED=false` per `DEC-005`) until Ring Developer Support confirms the PC/NAS companion program in writing (Question #1 in `docs/CONNECTORS_AND_INFRA.md`).
+- **Submit PC, NAS and Google Drive** with `COMPANION_ENABLED=true` and a matching `COMPANION_PACKAGES_DIR`. Use `short-pc` and `long-pc` below (DEC-005). If Ring objects, set `COMPANION_ENABLED=false`, use `short-drive` and `long-drive`, replace the main image and omit local saving from the remaining fields and reviewer steps.
 - **Bracketed Placeholders:** Fill `[Company legal name]`, `[Postal address]`, `[Year]` and `[domain]` once Founder completes items 7–9 in `docs/CONNECTORS_AND_INFRA.md`. The public pages take the same values from the server's settings.
 - **Code baseline:** Verified against `main` at `0ebf219`, where all 6 former certification build gaps are closed (#55, #56/#65, #57/#67, #58/#67, #59/#65, #60/#69), along with 44 px mobile touch targets (#70), security hardening (#72), and reliability/clarity fixes (#61, #62, #63, #66, #68, and #71). The listing pictures (section 1.2) are captured from the app code of #95 (`2a84be4`), after the Clean UI (#89, #91), and the button and status names in section 4 were read again in that code; the listing set remains **DO NOT SUBMIT** until frame 2 is retaken with watermarked stills from our own test cameras. Compare everything with the deployed app before submitting (section 5).
 
@@ -24,19 +24,19 @@ Everkeep
 #### Icon
 - Upload: `docs/design-boards/pine-v4-full/png/app-icon.png` (Pine v4 Aurora, `1024×1024` PNG, ~0.5 MB, square corners — store rounds corners automatically).
 
-#### Short Description — Drive-Only Default *(1 sentence, max 125 characters; no "Ring" or "Amazon")*
+#### Short description for the Drive-only fallback (125 characters maximum)
 ```portal:short-drive
 Keep camera clips past 180 days as plain MP4 files in your own Google Drive.
 ```
 *(76 / 125 characters, 1 sentence.)*
 
-#### Short Description — PC/NAS + Drive Variant *(use ONLY after Ring Q#1 written approval)*
+#### Short description to submit (125 characters maximum)
 ```portal:short-pc
-Keep camera clips past 180 days as plain MP4 files on your own PC and in Google Drive.
+Keep new camera clips past 180 days as plain MP4 files on your PC, NAS or Google Drive.
 ```
-*(86 / 125 characters, 1 sentence.)*
+*(87 / 125 characters, 1 sentence.)*
 
-#### Detailed Description — Drive-Only Default *(max 500 characters; no "Ring" or "Amazon")*
+#### Detailed description for the Drive-only fallback (500 characters maximum)
 ```portal:long-drive
 Everkeep copies new motion and doorbell clips to your own Google Drive. Plain MP4 files. Yours, even if you cancel.
 
@@ -48,26 +48,26 @@ Good to know: Everkeep starts with new clips and saves them without sound. It ca
 ```
 *(428 / 500 characters.)*
 
-#### Detailed Description — PC/NAS + Drive Variant *(use ONLY after Ring Q#1 written approval)*
+#### Detailed description to submit (500 characters maximum)
 ```portal:long-pc
-Everkeep copies new motion and doorbell clips to your own PC or NAS and Google Drive. Plain MP4 files. Yours, even if you cancel.
+Everkeep saves new motion and doorbell clips to your PC, NAS or Google Drive. Install the saver for local copies. Keep the MP4 files even if you cancel.
 
-Something happened? Group clips with offline gaps and download a clear record (MP4s + summary PDF) in one tap.
+Search by camera and date. Group clips and offline gaps in a PDF. Include MP4s from Google Drive in a ZIP.
 
 $2.99 per camera, per month. No free trial. Cancel any time.
 
-Good to know: Everkeep starts with new clips and saves them without sound. It cannot save cameras that use end-to-end or TAKE encryption.
+Saving starts when you link and excludes sound. Cameras using end-to-end or TAKE encryption cannot be saved.
 ```
-*(442 / 500 characters.)*
+*(432 / 500 characters.)*
 
 #### App Category
 - Select: **Home Security** / **Video Storage & Utilities** (choose the closest storage/security category available in the portal dropdown).
 
 #### Latest Release *(max 300 characters)*
 ```portal:latest-release
-Initial release: automatic plain-MP4 backup of new motion and doorbell clips to your own Google Drive, searchable clip archive with offline-gap tracking, incident folders with manual MP4 drop-in, and case bundle (ZIP) and summary PDF downloads.
+Save new camera clips to your PC, NAS or Google Drive. Find clips by date, see when a camera was offline and group related clips into an incident. Export a PDF or download a ZIP with MP4s from Google Drive.
 ```
-*(244 / 300 characters.)*
+*(206 / 300 characters.)*
 
 ---
 
@@ -79,16 +79,16 @@ One set, in this order. "Frame" is the number in the file name. All files are in
 
 | Portal Slot | File | What It Shows | Can It Be Submitted? |
 |---|---|---|---|
-| **Ring Appstore main image** (frame 1) | `1-plain-mp4.png` | "Plain MP4s. Yours to keep." The real Google Drive row in Settings | Yes, after the final review in section 5 |
+| **Ring Appstore main image** (frame 1) | `swap-1-pc-nas-plain-mp4.png` | "Plain MP4s. On your PC." The Clips page with both destinations connected | Compare with the deployed page first |
 | **Additional image 1** (frame 2) | `2-saves-itself.png` | "New clips save themselves." Two rows of the real Clips page | **DO NOT SUBMIT.** The clip pictures are samples, marked SAMPLE. Capture again with watermarked stills from our own test cameras, and whenever the Clips page changes |
 | **Additional image 2** (frame 3) | `3-past-180-days.png` | "Keep clips past 180 days." The real status card on the Clips page. 153 clips is sample data. No clip ages | Yes, after the final review in section 5 |
 | **Additional image 3** (frame 4) | `4-whole-case.png` | "One incident. One download." The real clip count, offline gap and download button on the incident page | Yes, after the final review in section 5. Capture again if the page changes |
 | **Additional image 4** (frame 5) | `5-price.png` | "$2.99 per camera, per month". No app picture | Yes, once Ring approves the billing plan at this price |
-| **Video *(optional)*** | 30s Drive-only cut (see `docs/VIDEO_PRODUCTION_GUIDE.md`) | MP4, `1280×720`, ≤ 30s, ≤ 5 MB | Not filmed yet |
+| **Video (optional)** | 30s PC/NAS cut (see `docs/VIDEO_PRODUCTION_GUIDE.md`) | MP4, 1280 x 720, up to 30s and 5 MB | Not filmed yet |
 | **Video thumbnail *(optional)*** | `1-plain-mp4.png` | Same file as the main image | Only together with the video |
 
 - **Four additional images, not five:** the main image is not repeated in the additional images, so every picture says something new.
-- **PC and NAS swaps: not part of this set.** `swap-1-pc-nas-plain-mp4.png` and `swap-2-pc-nas-saves.png` stay out while the listing is Google Drive only.
+- Use the individual PNGs above. The contact sheets show the earlier Drive-only layout. Reserve `1-plain-mp4.png` for that fallback. Keep the actual clip rows in frame 2.
 - **How to capture again:** one command photographs the app for frames 1 to 4 and the PC and NAS swaps: `node capture-app.mjs <app checkout> --pictures <folder>`. Then `node build.mjs`, `node render.mjs`, `node check.mjs` in `docs/design-boards/pine-v4-cert-pack/`. `captures/source.json` records which app commit was photographed (`2a84be4`) and whether the clip pictures are samples. The folder holds 320 × 180 JPEG stills from our own test cameras, with names that start with `front`, `drive` or `garage`. Without a folder, the pictures are marked SAMPLE.
 - **Sample data:** the captures run the real app code with stand-ins for Ring and Google, so the household, cameras and 153 clips are samples.
 - **Ring's watermark:** frame 2 shows clip pictures. The ones we submit must come from our own test cameras with Ring's watermark left in place. Do not submit stock or sample photos.
@@ -99,18 +99,18 @@ One set, in this order. "Frame" is the number in the file name. All files are in
 
 #### Features *(bullet-point form, max 400 characters)*
 ```portal:features
-- Automatic backup of new motion and doorbell clips as plain MP4 files in your Google Drive
+- Save new motion and doorbell clips as MP4s on your PC, NAS or Google Drive
 - Keep recordings past the 180-day limit with zero lock-in even if you cancel
 - Searchable archive by camera, event and date, with offline-gap markers
-- Incident folders with notes, your own MP4 files, and a case bundle (ZIP) with a summary PDF
+- Group clips and notes in a PDF and include MP4s from Google Drive in a ZIP
 ```
-*(336 / 400 characters.)*
+*(304 / 400 characters.)*
 
 #### Requirements *(max 500 characters)*
 ```portal:requirements
-Requires an active US account with at least one compatible camera or doorbell covered by a Ring Protect plan, plus a personal Google Drive account with available storage. Backup starts with new clips recorded after linking and saves video without audio. Cameras with end-to-end (E2EE) or TAKE encryption turned on cannot be saved. To save one, pause TAKE or turn off E2EE in the Ring app. Billing per camera is managed in Ring My Apps.
+Requires a US Ring account, a compatible camera or doorbell and Ring Protect recordings. Choose Google Drive with free space or install the saver on a Windows PC, Mac or NAS with Docker Compose and the specified Node image. Keep the saver running for local copies. Adding MP4s and exporting video in a ZIP require Drive. New clips only, without sound. Cameras with end-to-end or TAKE encryption are excluded. Manage billing in Ring My Apps.
 ```
-*(435 / 500 characters.)*
+*(440 / 500 characters.)*
 
 #### Multi-Select Dropdowns
 - **Customer types:** Homeowners, Renters, Small Business / Property Managers / Short-Term Rental Hosts.
@@ -176,7 +176,7 @@ Configure both **Staging settings** and **Production settings** tabs under `Conf
 - `GET /onboarding` (setup checklist), `/activity` (full 7-day saved and not-saved counts plus recent activity), `/help` (with replayable `Quick tour`), `/api/status` (`src/routes/ui.ts`)
 - **Plain error pages (`src/app.ts`):** browser requests to missing routes or server faults show plain-word HTML pages with a next step (and keep signed-in navigation when signed in), rather than raw JSON.
 - **Public pages:** `GET /privacy`, `/terms`, `/delete-data` and `/support` (`src/routes/publicPages.ts`, texts in `src/publicPages.ts`). On staging they answer 404 "This page is not published yet." until the six company settings are filled in (`.env.example`). The live server does not start without them.
-- `POST /api/companion/*`: not available (404) unless `COMPANION_ENABLED` is exactly `true` (`src/config.ts`, `DEC-005`)
+- `/api/companion/*` is enabled. Signed-in owners can list packages, download a ZIP, approve a pairing and remove a computer. The saver starts and polls for pairing, then uses a revocable token for jobs. With the switch off these routes return 404.
 
 ---
 
@@ -187,10 +187,10 @@ Every answer below reflects what is **actually built in `src/`** (and explicitly
 ### Tab 1 — General
 - **Company / Business Overview:** `[Company legal name]`, located at `[Postal address]`, operating since `[Year]`. Independent software developer building Everkeep, a privacy-first camera clip backup and incident record utility for US camera owners.
 - **Core Features Provided Through Ring:**
-  1. Automatic backup of new motion and doorbell recordings from the moment of linking (MP4, always without sound) to the customer's own Google Drive (`drive.file` scope).
+  1. New motion and doorbell recordings from linking onward, as silent MP4s in the customer's Google Drive (`drive.file`), on their own computer or NAS, or both.
   2. Searchable clip list that also shows when a camera was offline. Settings shows the plan ("Automatic backup", "Paid through <date>").
   3. Incident folders that put clips from several cameras on one timeline, with optional MP4 files the owner adds ("Added by you", up to 250 MB each, saved in the customer's Google Drive under `Everkeep/Added clips/<date>/`), and downloads: one case bundle (ZIP) and one summary (PDF).
-  4. *(Feature flag note)* The optional local PC/NAS companion module in our repository is **disabled (`COMPANION_ENABLED=false`)** for this submission and will not be enabled without written Ring approval.
+  4. Owners download the optional saver from `/ring/linked`. Windows and Mac include Node. The NAS requires the owner to install a pinned official Node image separately. The programs have no automatic updater. See [delivery, test evidence and policy 2.4](SAVER_REVIEW.md).
 - **Geographic Availability (Users Outside the US?):** **No.** Distributed exclusively in the **United States** via Ring Appstore geographic controls.
 - **Directed to Children Under 13 (COPPA)?** **No.** Everkeep is an adult homeowner/property utility, never markets to children, and does not knowingly collect data from anyone under 13.
 
@@ -207,10 +207,11 @@ Every answer below reflects what is **actually built in `src/`** (and explicitly
 | Ring OAuth access & refresh tokens + `hardwareId` | `POST oauth.ring.com/oauth/token` | `src/ring/connections.ts`, `src/crypto.ts` | Encrypted with **AES-256-GCM**, bound to the account (`v1.<iv>.<tag>.<data>`); tokens of an unfinished link stop working after 15 minutes; erased on deletion/removal |
 | Google OAuth tokens, and the IDs of the `Everkeep` folder and its files | Google, after the customer connects Drive | `src/drive/`, `src/crypto.ts` | Tokens encrypted the same way; erased on deletion/removal, and Everkeep asks Google to end its access |
 | Device metadata (`deviceId`, name, location ID, camera modules, whether it is online, whether video encryption is on, whether motion detection is off, last check) and the online/offline history | Devices API & device status webhooks | `src/ring/client.ts`, `src/backup/coverage.ts` (`cameras`, `camera_status`) | Used for names, plan coverage, offline gaps and camera guidance; erased on deletion/removal |
+| Computer name, pairing time, token digest and local copy status | Owner and paired saver | `src/routes/companion.ts`, `src/store/sqlite.ts` | Used to authorize transfers and track saved clips. Remove revokes access. Account erasure deletes server records. |
 | Motion & doorbell events: event ID, time, type (motion, doorbell, and person, vehicle or package when Ring sends it), camera module | Ring HMAC webhooks (`src/webhooks/ringEvent.ts`) and Ring's event history | `src/webhooks/processor.ts`, `src/backup/worker.ts` | Clip list entry (time, length, camera, saving status and reason, file name, size, Drive file ID, SHA-256); erased on deletion/removal |
 | How far each camera's event history was checked for missed clips (camera ID, times, Ring's page key) | Created by the server while it reads Ring's event history | `src/backup/historyCheck.ts`, `src/store/sqlite.ts` (`history_positions`) | Used only to go on from there; erased on deletion/removal |
 | Subscription status (`deviceIds`, `locationIds`, `expiresAt`) | Ring Subscriptions API & `subscription_activated`/`deactivated` webhooks | `src/billing/ring.ts` | Cached entitlement state reconciled against Ring; erased on deletion/removal |
-| Video recordings (MP4, always without sound) | Ring Media Download API | `src/backup/worker.ts`, `src/drive/destination.ts` | **No server-side video archive.** Passes through memory to the customer's Google Drive (`drive.file`); read back into memory only when the customer downloads a case bundle; never written to Everkeep disk |
+| Video recordings (silent MP4) | Ring Media Download API | `src/backup/worker.ts`, `src/drive/destination.ts`, `src/routes/companion.ts` | Streamed through memory to the owner's Drive or paired saver. No server video archive. Local MP4s stay on the owner's disk. |
 | Small clip pictures (one frame) | Ring image download, when the customer opens Clips or an incident | `src/routes/archive.ts` | Passed through memory, not stored on the server; the customer's own browser may keep a picture for up to 1 hour |
 | Webhook `meta.request_id` | Webhook envelope | `src/webhooks/queue.ts`, `src/store/sqlite.ts` | Kept 4 days so no event is handled twice; the payload is cleared as soon as the event is handled |
 | Deletion mark: a keyed code made from the account ID, the time, and who started it | Created when an account is deleted | `src/ops/deletionRecords.ts` | Kept with the backups for up to 14 days, so a restored backup deletes the account again; it does not show whose account it was |
@@ -246,7 +247,8 @@ Every answer below reflects what is **actually built in `src/`** (and explicitly
 - **Rights Management (Consent, Retention, DSARs, Deletion):**
   - Self-service in-app deletion (`Settings → Delete my account` / `POST /api/account/delete`) immediately erases the user profile, encrypted Ring and Google tokens, camera and clip lists, incident folders and notes, ends all sessions, and asks Google to end Everkeep's access. The customer can also choose to move the `Everkeep` folder to the Google Drive trash. The page says clearly that billing must be cancelled in Ring `My Apps` (one-way apps receive `403` on `DELETE app-integrations`).
   - Automatic erasure on Ring `app_integration_removed` webhook (`src/webhooks/processor.ts`).
-  - Withdrawing consent for Google only: "Disconnect Google Drive" on the cameras page, `/ring/linked` (`POST /api/drive/disconnect`).
+  - On `/ring/linked`, use **Remove** to revoke a computer. Deleting the account also revokes all computers. Local files remain under the owner's control.
+  - Use **Disconnect Google Drive** on the same page to revoke Drive only (`POST /api/drive/disconnect`).
   - Deletion by email at `privacy@[domain]`: the public page promises a confirmation within 5 business days once ownership is checked. Encrypted database backups are gone within 14 days.
 
 ### Tab 5 — Third-Parties
@@ -275,9 +277,9 @@ When a Ring reviewer selects Everkeep in the Ring Appstore and starts linking, R
 
 Coming back later: after linking, the reviewer can also sign in at https://[domain]/auth/sign-in with the email on their Ring account (or the one they confirmed while linking). We email a 6-digit code and a one-time link, both valid for 10 minutes. There is no password. This works only for an account that is already linked, so please link Ring first.
 
-Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($2.99/camera/month, no free trial). Please confirm whether Ring reviewers use an internal Ring test subscription/sandbox payment method during production review, or provide the reviewer's Ring accountId if staging allowlisting is needed (see open Ring Support Question #4). For the Google Drive backup step, reviewers can sign into any personal or test Google account; our Google OAuth app requests only the narrow drive.file scope.
+Use an active test subscription for paid features. For Drive tests use a Google account with free space. Only drive.file access is requested. Local backup also works without Google Drive.
 ```
-*(1,516 / 4,000 characters.)*
+*(1,192 / 4,000 characters.)*
 
 ### Field 2 — How can a Ring reviewer perform account linking?
 ```portal:reviewer-linking
@@ -286,22 +288,27 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
 3. Ring calls our Token Exchange URL (POST https://[domain]/ring/token) with form-encoded code and client_id; Everkeep exchanges the code at oauth.ring.com within 60 seconds, fetches the accountId, seals the tokens with AES-256-GCM, and returns HTTP 200.
 4. Ring redirects the reviewer's browser to our Account Link URL (GET https://[domain]/ring/link?nonce=<nonce>&time=<time_ms>). The page is titled "Finish linking Ring". Press the "Finish linking" button.
 5. The button posts to /api/link. If Ring does not share an email, the page asks for one and confirms it with an emailed 6-digit code. Everkeep checks the timestamp (<= 600s) and the HMAC-SHA256 nonce against pending unclaimed tokens in constant time, verifies and completes the integration (POST + PATCH {"status":"completed"} on /v1/accounts/me/app-integrations), starts the signed session cookie, and redirects to our App Homepage URL (GET https://[domain]/ring/linked).
-6. On /ring/linked, a three-step tour opens the first time. Press "Skip" or read it. Then check the listed cameras and connect Google Drive through standard Google OAuth (drive.file scope, returns to /api/drive/callback). The time zone for folder and file names comes from the browser and can be changed in /settings. Everkeep then opens /clips.
+6. At /ring/linked, check your cameras. For local storage, download the saver under PC or NAS and follow the steps below. To test both destinations, also connect Google Drive and return from /api/drive/callback. Change the time zone for file names in /settings.
 ```
-*(1,697 / 4,000 characters.)*
+*(1,613 / 4,000 characters.)*
 
 ### Field 3 — How can a Ring reviewer test the end-to-end integration with your app?
 ```portal:reviewer-e2e
 1. Subscription enforcement (0-day hard paywall):
-   - With an active "Automatic backup" subscription: /clips shows "Saving" and "Google Drive"; /settings shows "Active" and "Paid through <date>".
+   - With an active subscription, check the plan in /settings and each connected destination in /clips.
    - Without a plan, nothing is saved. /clips shows "No plan", "Start your plan" and the price. /ring/linked shows the steps and a "Check my plan" button.
-   - After cancelling in Ring My Apps, saving continues to the end of the paid period. Once the plan has ended, /clips shows "Restart plan" and /settings shows "Ended <date>". Files already in Google Drive stay untouched.
+   - After cancellation, saving continues to the end of the paid period. Files already on disk or in Drive stay there.
 
 2. Automatic plain-MP4 backup to Google Drive:
    - Trigger a motion event or doorbell press on a linked standard-encryption camera.
    - Ring sends a signed webhook to POST /webhooks/ring (verified via X-Signature HMAC-SHA256 over raw body; returns HTTP 200 within 5 seconds).
    - Once the recording finishes processing, Everkeep saves the MP4 (without audio) to the reviewer's Google Drive as "Everkeep/<Camera>/<YYYY-MM-DD>/HH-MM-SS Motion.mp4" (or "Doorbell.mp4") and records its SHA-256 hash.
    - Verify the new clip appears in /clips under its date with camera name and time, then use "Open in Google Drive" to confirm it plays without Everkeep. The picture carries the standard Ring overlay added by Ring.
+
+2a. Local backup, with or without Drive:
+   - On /ring/linked choose Windows, Mac or NAS under PC or NAS. Extract the ZIP and follow Read me first. On Windows or Mac the download includes Node. If the OS warns or blocks setup, stop and report it. For NAS, install the exact official Node image separately before starting Compose. The saver never downloads updates. Owners replace it manually.
+   - Choose a folder or mount the NAS clips folder. Enter the code from setup or the container log on /ring/linked. Trigger a new motion and play the MP4 from the dated folder. Stop and restart the saver to test catch-up while the clip is available.
+   - Press Remove beside the computer. Verify a later event does not reach it and earlier files remain. Uninstall locally.
 
 3. Encrypted camera handling (optional check):
    - A camera with video encryption on is shown with an "Encrypted" chip, and "How to enable encrypted cameras" opens the steps to change that. A camera with end-to-end encryption may not be listed at all.
@@ -317,7 +324,7 @@ Note on 0-day hard paywall (no free trial): Everkeep uses Native Ring Billing ($
    - Tick "Delete my Everkeep account", leave the Google Drive trash box unticked, and confirm. The session ends, Everkeep's server data (tokens, clip index, incidents) is erased, the Google Drive files remain, and signed-in pages no longer open.
    - Finally, remove Everkeep in Ring My Apps to verify billing cancellation and app_integration_removed webhook cleanup.
 ```
-*(2,846 / 4,000 characters.)*
+*(3,467 / 4,000 characters.)*
 
 ---
 
@@ -327,12 +334,12 @@ Complete every row before clicking **Start review process** in the Ring Develope
 
 - [ ] **Code Deployed:** `main` with #95 merged, or later, is deployed. The pictures show its app code (`2a84be4`).
 - [ ] **Screenshots Match The Product:** Compare every frame with the deployed app, side by side:
-  - [ ] **Main image (frame 1):** matches the Google Drive row in the deployed Settings page. One real save from the deployed app plays as a plain MP4. **Not checked yet.**
+  - [ ] **Main image (frame 1)** matches the deployed Clips page with both destinations connected. Verify a real local MP4 plays.
   - [ ] **Frame 2:** matches the deployed Clips page. **DO NOT SUBMIT yet:** retake it with watermarked stills from our own test cameras, and check that no picture says SAMPLE. Event names and times look like a real day.
   - [ ] **Frame 3:** matches the status card on the deployed Clips page. No clip ages, and nothing that suggests a customer already has clips past 180 days.
   - [ ] **Frame 4:** matches the deployed incident page: the clip count, the offline gap, and a button that reads "Download ZIP".
   - [ ] **Frame 5:** price matches the approved billing plan. **Not checked yet:** needs the plan approved by Ring.
-  - [ ] **PC and NAS swaps:** not uploaded.
+  - [ ] Use the PC main image exactly once and omit the alternative storage frame.
   - [ ] **Any clip picture:** comes from our own test camera and still has Ring's watermark.
 - [ ] **Email Sign-In & Already-Linked Ring Deep-Link Verified For Real:** Amazon SES is out of its sandbox, and a test account received a code and signed in. Also confirm on a real Ring account what URL Ring opens when an already-linked customer launches Everkeep from Ring `My Apps` (the fallback named on `/auth/sign-in` when email sending is off). If SES is not live, remove the "Coming back later" paragraph from Reviewer Field 1.
 - [ ] **Planned Controls Confirmed:** Every "PLANNED" answer in section 3 is true in production, or removed.
@@ -340,7 +347,7 @@ Complete every row before clicking **Start review process** in the Ring Develope
 - [ ] **Preflight Checklist Run:** All 6 former build gaps from the earlier review of Ring's checklist (version 2.16.2) are closed on `main` (`0ebf219`; see section 6.1). Run the checklist again in full on the final live build: `https://developer.amazon.com/docs/ring/certify.html#preflight-checklist`.
 - [ ] **Founder External Setup (`docs/CONNECTORS_AND_INFRA.md`):** Domain + TLS active, `support@`/`privacy@`/`abuse@` forwarding live, Google OAuth consent screen **In production** (`drive.file` only), AWS VM static IP live, Billing plan `Automatic backup` (`$2.99`, 0-day, Native Ring Billing) submitted, and Identity Verification (**IVV**) green.
 - [ ] **Placeholder Sweep:** Zero remaining `[Company legal name]`, `[Postal address]`, `[Year]` or `[domain]` brackets in the portal text. (The server never shows brackets on the public pages.)
-- [ ] **Drive-Only Flag Verified:** `COMPANION_ENABLED` is unset / `false` in production unless Ring Support confirmed Question #1 in writing.
+- [ ] **PC and NAS enabled.** Confirm `COMPANION_ENABLED=true`, all four authenticated downloads and the release manifest. Review [policy 2.4, installer warnings and remaining device tests](SAVER_REVIEW.md) against the exact release.
 - [ ] **Production Settings Validated:** Run `Test → Validate account linking → Validate production settings` and confirm green **Validated** checkmark on the **Certify** page.
 - [ ] **Real-Device End-to-End Smoke Test:** Verified on a live US Ring camera + real Google Drive account (including one-way linking, live MP4 save, incident ZIP/PDF export, and deletion).
 

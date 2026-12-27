@@ -82,9 +82,9 @@ Detailed description (500 characters allowed):
 >
 > Good to know: Everkeep starts with new clips and saves them without sound. It can't save cameras that use end-to-end or TAKE encryption.
 
-### Google Drive only: use this until Ring confirms the PC and NAS program
+### Google Drive only if Ring objects
 
-The PC and NAS program stays switched off until Ring confirms it in writing, so this is the text to submit today. It replaces both descriptions above.
+Use the following fallback text only with `COMPANION_ENABLED=false`.
 
 Short description:
 
@@ -163,7 +163,7 @@ Full size: [linked](pine-v4/png/first-run-1-linked.png), [encrypted camera](pine
 
 | Item | What has to happen |
 |---|---|
-| **PC and NAS** | Ring has not confirmed the companion program is allowed. Until it does, use the Google Drive only text in section 3 and the screens in [Board 003, section 9](003-app-states-identity-and-video.md#9-google-drive-only) |
+| **PC and NAS** | Submit with local saving enabled. The [submission pack](../CERTIFICATION_SUBMISSION_PACK.md) specifies the listing and fallback. |
 | **Listing pictures** | Rebuild them from the working app. Ring requires accurate images, so the pine, counter and live status must ship before they appear in the store |
 | **"Ring" in pictures** | Frames 1 and 3 use the name to describe whose clips they are. If Ring's reviewer objects, they become "Own your footage." and "180-day limit" |
 | **Glow** | The Founder picks A, B, C or D |

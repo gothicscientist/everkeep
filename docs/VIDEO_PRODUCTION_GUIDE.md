@@ -4,7 +4,7 @@
 - **Last Updated:** 2026-12-25
 - **Hard External Deadline:** **Submit PR Cut by Feb 10, 2027** (Ring PR review requires **10–12 business days** before the **March 1, 2027** launch)
 - **PR Review Contact:** `rbks-pr-team@amazon.com` (and your primary Ring Appstore contact) — include exact target publication date (`March 1, 2027`).
-- **Active Submission Mode:** **Google Drive only** (`DEC-005`) unless Ring confirms the PC/NAS companion in writing before Feb 10. Swap lines for the PC/NAS variant are clearly marked below.
+- Use the PC/NAS shots and lines below for the submission. Keep the Drive-only cut as the fallback.
 - **Screens checked against:** `main` at `0ebf219` (all 6 certification build gaps closed, including the first-visit tour on `/ring/linked`). Film the deployed app at `0ebf219` or later; filming requires a live deployed server, a real US Ring test account with 3 cameras, a real Google Drive account, and the six production company details, so it cannot be filmed before live infrastructure is up.
 - **Storyboards & Captions:** Captions are ready to upload in `docs/design-boards/pine-v4-full/` (`everkeep-video-drive-only.srt`, `everkeep-video-30s-drive-only.srt`, and the PC/NAS versions `everkeep-video.srt`, `everkeep-video-30s.srt`). They match the scripts below. The storyboard picture (`png/video-storyboard.png`) shows older headlines, sample photos and older screens: use it only for the order of shots. **The scripts in sections 4 and 5 win.**
 
@@ -92,9 +92,9 @@ ffmpeg -y -i everkeep-48s-master.mov -vf "scale=1920:1080:flags=lanczos,fps=30" 
 
 ## 4. 48-Second PR & Launch Cut — Second-by-Second Script
 
-**Active Default: Google Drive Only (`DEC-005`, 91 spoken words).** Caption file: `docs/design-boards/pine-v4-full/everkeep-video-drive-only.srt`.
+**Use the PC/NAS choices** with `docs/design-boards/pine-v4-full/everkeep-video.srt`. The Drive-only lines are the fallback.
 
-| Time | Shot & Visual Action | On-Screen Title (Pine v4) | Spoken Voiceover (Drive-Only Default) |
+| Time | Shot & Visual Action | On-Screen Title (Pine v4) | Spoken Voiceover (use PC/NAS choices) |
 |---|---|---|---|
 | **0:00–0:05** | Real Ring doorbell at porch; hand sets down plain brown parcel and presses doorbell. Official **Ring Appstore badge** sits calmly in lower-right corner (static, unmodified). | `Own your footage.` | *"It happened at your door. The footage should be yours."* |
 | **0:05–0:13** | Capture 2: Clips with `Saving new clips` and `✓ Google Drive`; the new Front Door row appears at the top of Today and reads `Saved on Google Drive`. *(PC/NAS swap if Ring approves Q#1: also show the PC or NAS pill.)* | `New clips save themselves.` | *"Everkeep saves new clips by itself, straight to your own Google Drive."*<br>*(PC/NAS swap: "Everkeep saves new clips by itself. To your own PC, and your Google Drive.")* |
@@ -108,9 +108,9 @@ ffmpeg -y -i everkeep-48s-master.mov -vf "scale=1920:1080:flags=lanczos,fps=30" 
 
 ## 5. 30-Second Ring Appstore Listing Cut — Second-by-Second Shot List
 
-**Designed to work 100% muted** with still screens and minimal motion so 720p stays razor-sharp under **5.0 MB**. Caption file: `docs/design-boards/pine-v4-full/everkeep-video-30s-drive-only.srt`.
+Use the PC/NAS choices and `docs/design-boards/pine-v4-full/everkeep-video-30s.srt`. Keep the muted cut legible at 720p under 5 MB.
 
-| Time | On-Screen Headline (Large 96px+ Pine v4) | Visual Action (Drive-Only Default) |
+| Time | On-Screen Headline (Large 96px+ Pine v4) | Visual Action (use PC/NAS choices) |
 |---|---|---|
 | **0:00–0:04** | `Own your footage.` | Real Ring doorbell press + parcel drop + static Ring Appstore badge in corner |
 | **0:04–0:09** | `Link your cameras.` | Capture 1: press **Finish linking**, then the camera list (`Front Door`, `Driveway`, `Garage`), each `In your plan.` Cameras are chosen earlier, in the Ring Appstore |
