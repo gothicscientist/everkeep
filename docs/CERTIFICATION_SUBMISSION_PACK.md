@@ -185,6 +185,23 @@ Configure both **Staging settings** and **Production settings** tabs under `Conf
 
 Every answer below reflects what is **actually built in `src/`** (and explicitly notes deployment prerequisites to complete before flipping to live production).
 
+**The answers are true while Everkeep cloud is off** (`EVERKEEP_CLOUD_ENABLED` is not `true`), as it is today. Do not submit them with the switch on.
+
+#### If Everkeep cloud is switched on
+
+Then we hold video ourselves. Change these answers before you submit, or give Ring notice if the app is already certified:
+
+| Answer | What becomes true |
+|---|---|
+| Tab 1, features 1 and 3 | Clips, and MP4s the customer adds to an incident, can also be kept in Everkeep cloud, when the customer chooses it. |
+| Tab 2, video recordings and customer-entered data | For customers who choose Everkeep cloud, video is stored in our private S3 bucket in the US while the plan runs. After the plan ends they have 30 days to download it, then it is deleted. For all others nothing changes. |
+| Tab 4, "Zero Server Video Storage" | Remove it. Video in Everkeep cloud is encrypted in transit and at rest with our KMS key. It is **not** end-to-end encrypted. Only the server's role can read it, and links work for five minutes, after a check of owner and plan. |
+| Tab 4, deletion | Deleting a clip, all clips or the account, or removing the app in Ring, deletes every copy, version and unfinished upload in the bucket. The customer gets a page that confirms it, and a record without personal details stays (`src/cloud/deletions.ts`). |
+| Tab 5, AWS | Add: video of customers who choose Everkeep cloud. |
+| Store text and reviewer notes | Do not say that clips are the customer's "even if you cancel", or kept only in their own places, without naming the difference. |
+
+Setup and the full list before switching on: [CLOUD_STORAGE.md](CLOUD_STORAGE.md).
+
 ### Tab 1 — General
 - **Company / Business Overview:** `[Company legal name]`, located at `[Postal address]`, operating since `[Year]`. Independent software developer building Everkeep, a privacy-first camera clip backup and incident record utility for US camera owners.
 - **Core Features Provided Through Ring:**

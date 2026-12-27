@@ -4,7 +4,7 @@ import type { Logger } from '../log.js';
 import { createRateLimit } from '../rateLimit.js';
 import { refusedInExchange, RingApiError } from '../ring/http.js';
 import { minutesLeft } from '../email/templates.js';
-import { WHAT_YOU_GET } from '../ui/plan.js';
+import { whatYouGet } from '../ui/plan.js';
 import type { LinkResult, RingLinking } from '../ring/linking.js';
 import { isFreshTimestamp } from '../ring/nonce.js';
 import type { Sessions } from '../session.js';
@@ -16,6 +16,8 @@ export interface RingLinkingRouterDeps {
   /** Expected Ring OAuth client_id when Ring sends it with the authorization code. */
   clientId?: string;
   logger?: Logger;
+  /** Everkeep cloud is switched on. */
+  cloud?: boolean;
   now?: () => number;
 }
 
@@ -162,7 +164,7 @@ export function ringLinkingRouter(deps: RingLinkingRouterDeps): Router {
       res,
       200,
       'Finish linking Ring',
-      `<p>${WHAT_YOU_GET}</p>
+      `<p>${whatYouGet(deps.cloud ?? false)}</p>
 <form method="post" action="/api/link">
 <input type="hidden" name="nonce" value="${escapeHtml(nonce)}">
 <input type="hidden" name="time" value="${escapeHtml(time)}">

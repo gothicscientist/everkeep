@@ -133,6 +133,7 @@ flowchart LR
   S --> K
   B <--> S
   S -- upload, not stored --> G
+  S -. only if switched on and chosen .-> C[(Everkeep cloud: private S3 bucket)]
   A -- poll for jobs --> S
   S -- stream MP4 --> A
   A --> F
@@ -146,6 +147,7 @@ flowchart LR
 | Secrets and tokens | SSM Parameter Store for app secrets; Ring and Google tokens encrypted (AES-256-GCM) with a key that only KMS can unlock, at startup; machine IAM role, no stored AWS keys | Preflight TOK-01, AUTH-10. |
 | Dashboard | Vite + React + TypeScript, served by the same server | Same origin, so no cross-origin (CORS) risk. |
 | Google Drive backup | Narrow `drive.file` permission, resumable uploads | Ships alongside local saving. Works from a phone and is the fallback if Ring rejects a companion program. |
+| Everkeep cloud (off) | Private S3 bucket behind a small adapter (`src/cloud/`), our KMS key, five-minute signed links | For customers with no Google Drive and no computer. We hold this video, so it has its own [deletion steps and limits](CLOUD_STORAGE.md). |
 | Local saving | ZIP with Node.js for Windows and Mac. NAS uses Docker Compose with a separately installed, pinned Node.js image. | [Package delivery and review risks](SAVER_REVIEW.md) |
 | Email | Amazon SES (sign-in codes, lifecycle mail) | Keeps Ring-derived data with one processor. |
 | Marketing site | Static host chosen by Growth (see `GROWTH_PLAN.md`), no Ring data | Separate from the app. |
@@ -157,7 +159,7 @@ flowchart LR
 |---|---|
 | Lambda + API Gateway exactly like Watchtower | No fixed outbound IP without extra networking (NAT gateway) and its monthly cost. Revisit after launch. |
 | Small VPS with its own Postgres | Cheaper, but we would own database encryption, backups and recovery. |
-| Store video in our cloud | Storage and transfer cost, larger deletion and breach duties. |
+| Store video in our cloud **for everyone** | Storage and transfer cost, larger deletion and breach duties. It is built as an optional third place, [Everkeep cloud](CLOUD_STORAGE.md), and stays off until the Founder accepts [the cost](CLOUD_COSTS.md). |
 | Go for the companion | Smaller program, but packet and naming code would be written twice. |
 
 **Known trade-off:** one machine is a single point of failure, and we own the backups. Ring retries webhooks for over an hour and dead-letters for 72 h; automatic instance recovery, database copies in S3 and an uptime alarm are enough for launch. The alarm checks from the same AWS Region, so it stays silent if the whole Region is down. A restore brings back older Ring tokens, so customers whose token has rotated since would have to link again. It repeats the account deletions made since that copy by itself. Copies are gone within 14 days, as the privacy page promises, so there are no disk snapshots.

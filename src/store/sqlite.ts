@@ -16,6 +16,8 @@ import type {
   BillingRecord,
   CameraRecord,
   ClipRecord,
+  CloudDeletionReason,
+  CloudPlace,
   Companion,
   DriveConnection,
   Erased,
@@ -191,6 +193,76 @@ const MIGRATIONS = [
     clip_id TEXT NOT NULL, place TEXT NOT NULL, account_id TEXT NOT NULL,
     until INTEGER NOT NULL, PRIMARY KEY (clip_id, place));
   `,
+  // Everkeep cloud. The triggers make every way of forgetting a file also ask for its deletion,
+  // in the same transaction. `cloud_deletions` names no customer, so it survives them: it is the
+  // audit log. A target is a folder or one file in it, and is forgotten once nothing is left there.
+  `
+  CREATE TABLE cloud (account_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+  CREATE TABLE cloud_uploads (
+    file TEXT PRIMARY KEY, account_id TEXT NOT NULL, month TEXT NOT NULL, bytes INTEGER NOT NULL,
+    begun_at INTEGER NOT NULL, in_use INTEGER NOT NULL DEFAULT 0);
+  CREATE INDEX cloud_uploads_month ON cloud_uploads (account_id, month);
+  CREATE INDEX cloud_pending ON cloud_uploads (begun_at) WHERE in_use = 0;
+  -- Monthly intake survives removing a clip or starting again with an empty folder.
+  CREATE TABLE cloud_usage (
+    account_id TEXT PRIMARY KEY, month TEXT NOT NULL, bytes INTEGER NOT NULL);
+  CREATE TRIGGER charge_saved_file AFTER UPDATE OF in_use ON cloud_uploads
+  WHEN NEW.in_use = 1 AND OLD.in_use = 0 BEGIN
+    INSERT INTO cloud_usage VALUES (NEW.account_id, NEW.month, NEW.bytes)
+    ON CONFLICT(account_id) DO UPDATE SET month = NEW.month,
+      bytes = NEW.bytes + CASE WHEN month = NEW.month THEN bytes ELSE 0 END
+    WHERE month <= NEW.month;
+  END;
+  CREATE TABLE cloud_deletions (
+    id INTEGER PRIMARY KEY, target TEXT, receipt TEXT, reason TEXT,
+    requested_at INTEGER NOT NULL, due_at INTEGER NOT NULL DEFAULT 0, emptied_at INTEGER,
+    done_at INTEGER, objects INTEGER NOT NULL DEFAULT 0, uploads INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0);
+  CREATE INDEX cloud_deletions_target ON cloud_deletions (target) WHERE target IS NOT NULL;
+  CREATE INDEX cloud_deletions_receipt ON cloud_deletions (receipt) WHERE receipt IS NOT NULL;
+  CREATE INDEX cloud_deletions_due ON cloud_deletions (due_at) WHERE done_at IS NULL;
+
+  CREATE TRIGGER cloud_folder_gone AFTER DELETE ON cloud BEGIN
+    INSERT INTO cloud_deletions (target, requested_at)
+    VALUES (json_extract(OLD.data, '$.folder'), CAST(unixepoch('subsec') * 1000 AS INTEGER));
+    DELETE FROM cloud_uploads WHERE account_id = OLD.account_id;
+  END;
+  CREATE TRIGGER cloud_file_gone AFTER INSERT ON cloud_deletions BEGIN
+    DELETE FROM cloud_uploads WHERE file = NEW.target;
+  END;
+  CREATE TRIGGER cloud_clip_saved AFTER UPDATE OF data ON clips
+  WHEN json_type(NEW.data, '$.cloud') IS NOT NULL BEGIN
+    UPDATE cloud_uploads SET in_use = 1
+    WHERE in_use = 0 AND file IN (SELECT value FROM json_each(NEW.data, '$.cloud.fileIds'));
+  END;
+  CREATE TRIGGER cloud_manual_saved AFTER INSERT ON manual_clips
+  WHEN json_type(NEW.data, '$.cloudFileId') IS NOT NULL BEGIN
+    UPDATE cloud_uploads SET in_use = 1 WHERE file = json_extract(NEW.data, '$.cloudFileId');
+  END;
+  CREATE TRIGGER cloud_clip_gone AFTER DELETE ON clips
+  WHEN json_type(OLD.data, '$.cloud') IS NOT NULL BEGIN
+    INSERT INTO cloud_deletions (target, requested_at)
+    SELECT value, CAST(unixepoch('subsec') * 1000 AS INTEGER)
+    FROM json_each(OLD.data, '$.cloud.fileIds')
+    WHERE NOT EXISTS (SELECT 1 FROM cloud_deletions WHERE target = substr(value, 1, 43));
+  END;
+  CREATE TRIGGER cloud_clip_changed AFTER UPDATE OF data ON clips
+  WHEN json_type(OLD.data, '$.cloud') IS NOT NULL BEGIN
+    INSERT INTO cloud_deletions (target, requested_at)
+    SELECT value, CAST(unixepoch('subsec') * 1000 AS INTEGER)
+    FROM json_each(OLD.data, '$.cloud.fileIds')
+    WHERE value NOT IN (SELECT value FROM json_each(NEW.data, '$.cloud.fileIds'))
+      AND NOT EXISTS (SELECT 1 FROM cloud_deletions WHERE target = substr(value, 1, 43));
+  END;
+  CREATE TRIGGER cloud_manual_gone AFTER DELETE ON manual_clips
+  WHEN json_type(OLD.data, '$.cloudFileId') IS NOT NULL BEGIN
+    INSERT INTO cloud_deletions (target, requested_at)
+    SELECT json_extract(OLD.data, '$.cloudFileId'), CAST(unixepoch('subsec') * 1000 AS INTEGER)
+    WHERE NOT EXISTS (
+      SELECT 1 FROM cloud_deletions
+      WHERE target = substr(json_extract(OLD.data, '$.cloudFileId'), 1, 43));
+  END;
+  `,
 ];
 
 /** Clips this new are saved before any backlog. */
@@ -218,6 +290,9 @@ const OF_THIS_LINK: Record<string, string> = {
     (SELECT json_extract(c.data, '$.createdAt') FROM clips c WHERE c.id = clip_id), 0) >= ?2`,
   companions: "json_extract(data, '$.pairedAt') >= ?2",
   drive: "json_extract(data, '$.connectedAt') >= ?2",
+  cloud: "json_extract(data, '$.connectedAt') >= ?2",
+  cloud_uploads: 'begun_at >= ?2 AND EXISTS (SELECT 1 FROM cloud WHERE account_id = ?1)',
+  cloud_usage: 'EXISTS (SELECT 1 FROM cloud WHERE account_id = ?1)',
   cameras: `linked_at >= ?2 OR ${HEARD_SINCE('cameras')}`,
   camera_status: `CASE source WHEN 'event' THEN at >= ?3
     ELSE linked_at >= ?2 OR (state = 'removed' AND at >= ?2 AND ${HEARD_SINCE('camera_status')}) END`,
@@ -238,6 +313,7 @@ const SHOW_CLIPS = {
   kept: "status = 'saved'",
   pc: ON_PC,
   drive: "json_extract(data, '$.saved') IS NOT NULL",
+  cloud: "json_extract(data, '$.cloud') IS NOT NULL",
   copying: "status = 'waiting'",
   not_saved: "status = 'not_saved'",
   removed: "status = 'removed'",
@@ -260,6 +336,9 @@ const OLD_CLIP = `c.status = 'saved'
 const KNOWN_IN_DRIVE = `c.next_attempt_at IS NULL
   AND json_array_length(c.data, '$.saved.fileIds') > 0
   AND json_array_length(c.data, '$.saved.fileIds') = json_array_length(c.data, '$.saved.files')`;
+
+/** The files in Everkeep cloud are ours alone, so nobody can have changed them. */
+const IN_CLOUD = `c.next_attempt_at IS NULL AND json_type(c.data, '$.cloud') IS NOT NULL`;
 
 const NO_LONGER_CONNECTED = 'l.companion_id NOT IN (SELECT id FROM companions)';
 
@@ -398,6 +477,7 @@ export function openSqliteStores(
       `UPDATE clips SET next_attempt_at = NULL, data = json_remove(
          json_set(data, '$.status', 'removed', '$.removed', json(?)), '$.nextAttemptAt')
        WHERE id = ? AND status = 'saved' AND json_extract(data, '$.saved') IS NULL
+         AND json_extract(data, '$.cloud') IS NULL
          AND NOT EXISTS (
            SELECT 1 FROM local_copies l WHERE l.clip_id = clips.id AND l.status = 'saved')`,
       JSON.stringify(removed),
@@ -423,6 +503,50 @@ export function openSqliteStores(
         );
       },
     };
+  }
+
+  /** The clips stay on the list as removed, unless there is another copy. */
+  function forgetCloudFiles(accountId: string, folder: string, removed: RemovedClip): void {
+    run(
+      `DELETE FROM manual_clips WHERE account_id = ?
+         AND substr(json_extract(data, '$.cloudFileId'), 1, ${folder.length}) = ?`,
+      accountId,
+      folder,
+    );
+    const clips = db
+      .prepare(
+        `UPDATE clips SET data = json_remove(data, '$.cloud') WHERE account_id = ?
+           AND substr(json_extract(data, '$.cloud.fileIds[0]'), 1, ${folder.length}) = ?
+         RETURNING id`,
+      )
+      .all(accountId, folder);
+    for (const { id } of clips) noteRemoved(String(id), removed);
+  }
+
+  const lastCloudDeletion = () =>
+    Number(db.prepare('SELECT coalesce(max(id), 0) AS id FROM cloud_deletions').get()!.id);
+
+  /**
+   * Names what the triggers noted since `after`, in the same transaction. Undefined if that
+   * was nothing.
+   */
+  function giveReceipt(after: number, reason: CloudDeletionReason): string | undefined {
+    const receipt = randomUUID();
+    const count = run(
+      'UPDATE cloud_deletions SET receipt = ?, reason = ? WHERE id > ?',
+      receipt,
+      reason,
+      after,
+    );
+    return count > 0 ? receipt : undefined;
+  }
+
+  function deletingFromCloud(reason: CloudDeletionReason, work: () => void): string | undefined {
+    return atomically(() => {
+      const last = lastCloudDeletion();
+      work();
+      return giveReceipt(last, reason);
+    });
   }
 
   // Read from the schema, so erasing cannot miss a table that is added later.
@@ -534,6 +658,12 @@ export function openSqliteStores(
       upTo,
     );
     let rows = 0;
+    // The folder first: then its files need not be deleted one by one.
+    const cloud = one<CloudPlace>('SELECT data FROM cloud WHERE account_id = ?', accountId);
+    if (cloud && !(kept && cloud.connectedAt >= kept.linkedAt)) {
+      rows += run('DELETE FROM cloud WHERE account_id = ?', accountId);
+      if (kept) forgetCloudFiles(accountId, cloud.folder, { at: upTo });
+    }
     for (const table of accountTables) {
       if (table === 'pending_links') continue;
       if (!kept) {
@@ -682,7 +812,9 @@ export function openSqliteStores(
 
     async erase(accountId, at, removedAt = Number.MAX_SAFE_INTEGER) {
       const { drive } = atomically(() => {
+        const last = lastCloudDeletion();
         const erased = eraseAccount(accountId, removedAt);
+        giveReceipt(last, 'ring_removed');
         if (erased.rows > 0) {
           recordDeletion(at, 'ring');
           recordForRestore(accountId, {
@@ -701,7 +833,9 @@ export function openSqliteStores(
     async eraseCustomer(userId, at) {
       const everything = Number.MAX_SAFE_INTEGER;
       const email = user('id', userId)?.email;
+      let receipt: string | undefined;
       const erased = atomically(() => {
+        const last = lastCloudDeletion();
         const accounts = many<RingConnection>(
           'SELECT data FROM connections WHERE user_id = ?',
           userId,
@@ -712,8 +846,10 @@ export function openSqliteStores(
         });
         deleteUnlinkedUser(userId);
         if (email) recordDeletion(at, 'customer');
+        receipt = giveReceipt(last, 'account_deleted');
         return new Map<string, Erased>(accounts);
       });
+      if (receipt) for (const account of erased.values()) account.receipt = receipt;
       for (const accountId of erased.keys()) tellWatches(accountId, everything);
       if (email) tellWatches(email, everything);
       checkpoint();
@@ -1066,6 +1202,216 @@ export function openSqliteStores(
       },
     },
 
+    cloud: {
+      async get(accountId) {
+        return one<CloudPlace>('SELECT data FROM cloud WHERE account_id = ?', accountId);
+      },
+      async list() {
+        return many<CloudPlace>('SELECT data FROM cloud');
+      },
+      async connect(accountId, now) {
+        const place: CloudPlace = {
+          accountId,
+          folder: `clips/${randomUUID()}/`,
+          connectedAt: now,
+          saving: true,
+        };
+        return (
+          run(
+            `INSERT INTO cloud (account_id, data) SELECT ?, ? WHERE ${STILL_LINKED}
+             ON CONFLICT (account_id) DO UPDATE SET data = CASE
+               WHEN json_extract(cloud.data, '$.saving') THEN cloud.data
+               ELSE json_set(cloud.data, '$.saving', json('true'),
+                 '$.connectedAt', json_extract(excluded.data, '$.connectedAt')) END`,
+            accountId,
+            JSON.stringify(place),
+            accountId,
+          ) === 1
+        );
+      },
+      async stop(accountId) {
+        run(
+          "UPDATE cloud SET data = json_set(data, '$.saving', json('false')) WHERE account_id = ?",
+          accountId,
+        );
+      },
+      async note(accountId, facts) {
+        // Null takes a fact away.
+        run(
+          'UPDATE cloud SET data = json_patch(data, ?) WHERE account_id = ?',
+          JSON.stringify(facts),
+          accountId,
+        );
+      },
+      async remove(accountId, reason, removed) {
+        return deletingFromCloud(reason, () => {
+          const place = one<CloudPlace>(
+            'DELETE FROM cloud WHERE account_id = ? RETURNING data',
+            accountId,
+          );
+          if (place) forgetCloudFiles(accountId, place.folder, removed);
+        });
+      },
+      async removeClip(clipId, removed) {
+        return deletingFromCloud('clip_deleted', () => {
+          run("UPDATE clips SET data = json_remove(data, '$.cloud') WHERE id = ?", clipId);
+          noteRemoved(clipId, removed);
+        });
+      },
+      async removeOld(accountId, { before, months, deviceIds, limit, now }) {
+        let count = 0;
+        deletingFromCloud('kept_long_enough', () => {
+          const old = db
+            .prepare(
+              `SELECT c.id FROM clips c
+               JOIN connections k ON k.account_id = c.account_id
+               JOIN users u ON u.id = k.user_id
+               WHERE c.account_id = ? AND c.event_time < ? AND u.keep_months = ?
+                 AND json_extract(k.data, '$.status') = 'active' AND ${OLD_CLIP} AND ${IN_CLOUD}
+                 AND c.device_id IN (SELECT value FROM json_each(?))
+               ORDER BY c.event_time LIMIT ?`,
+            )
+            .all(accountId, before, months, JSON.stringify(deviceIds), limit);
+          for (const id of old.map((row) => String(row.id))) {
+            run("UPDATE clips SET data = json_remove(data, '$.cloud') WHERE id = ?", id);
+            noteRemoved(id, { at: now, months });
+          }
+          count = old.length;
+        });
+        return count;
+      },
+      async beginUpload({ accountId, file, month, bytes, now }) {
+        return (
+          run(
+            `INSERT INTO cloud_uploads (file, account_id, month, bytes, begun_at)
+             SELECT ?1, ?2, ?3, ?4, ?5
+             WHERE EXISTS (SELECT 1 FROM cloud WHERE account_id = ?2
+                 AND json_extract(data, '$.folder') = substr(?1, 1, 43))
+               AND NOT EXISTS (SELECT 1 FROM cloud_deletions WHERE target = ?1)
+             ON CONFLICT (file) DO UPDATE SET bytes = excluded.bytes, begun_at = excluded.begun_at`,
+            file,
+            accountId,
+            month,
+            bytes,
+            now,
+          ) === 1
+        );
+      },
+      async isStored(accountId, file) {
+        return (
+          one(
+            `SELECT json(1) AS data FROM cloud_uploads WHERE file = ? AND account_id = ?`,
+            file,
+            accountId,
+          ) !== undefined
+        );
+      },
+      async usedBytes(accountId, month) {
+        const row = db
+          .prepare(
+            `SELECT coalesce(sum(bytes), 0) AS bytes FROM cloud_usage
+             WHERE account_id = ? AND month = ?`,
+          )
+          .get(accountId, month);
+        return Number(row!.bytes);
+      },
+
+      async downloads(accountIds, after, limit) {
+        const rows = db.prepare(`
+          SELECT * FROM (
+            SELECT id, event_time AS time, data, 0 AS manual FROM clips
+              WHERE account_id IN (SELECT value FROM json_each(?1))
+              AND json_type(data, '$.cloud') IS NOT NULL
+            UNION ALL
+            SELECT id, json_extract(data, '$.eventTime'), data, 1 FROM manual_clips
+              WHERE account_id IN (SELECT value FROM json_each(?1))
+              AND json_type(data, '$.cloudFileId') IS NOT NULL
+          ) WHERE (time, id) < (?2, ?3) ORDER BY time DESC, id DESC LIMIT ?4`)
+          .all(JSON.stringify(accountIds), after?.time ?? Number.MAX_SAFE_INTEGER, after?.id ?? '', limit);
+        return rows.map((row) => ({
+          id: String(row.id), time: Number(row.time),
+          [row.manual ? 'manual' : 'clip']: JSON.parse(String(row.data)),
+        }));
+      },
+      async holdsFiles(accountId) {
+        return (
+          one('SELECT json(1) AS data FROM cloud_uploads WHERE account_id = ? LIMIT 1', accountId) !==
+          undefined
+        );
+      },
+
+      async discard(file, now) {
+        run('INSERT INTO cloud_deletions (target, requested_at) VALUES (?, ?)', file, now);
+      },
+      async dueDeletions(now, limit) {
+        // If the process died between PUT and saving its record, reclaim the orphan.
+        run(
+          'INSERT INTO cloud_deletions (target, requested_at) SELECT file, ? FROM cloud_uploads WHERE in_use = 0 AND begun_at < ? LIMIT ?',
+          now, now - 24 * 60 * 60_000, limit,
+        );
+        return db
+          .prepare(
+            `SELECT id, target, attempts, emptied_at FROM cloud_deletions
+             WHERE done_at IS NULL AND due_at <= ? ORDER BY due_at, id LIMIT ?`,
+          )
+          .all(now, limit)
+          .map((row) => ({
+            id: Number(row.id),
+            target: String(row.target),
+            attempts: Number(row.attempts),
+            ...(row.emptied_at === null ? {} : { emptiedAt: Number(row.emptied_at) }),
+          }));
+      },
+      async deletionEmptied(id, { objects, uploads }, now, dueAt) {
+        run(
+          `UPDATE cloud_deletions SET objects = objects + ?, uploads = uploads + ?,
+             emptied_at = ?, due_at = ?, attempts = 0 WHERE id = ?`,
+          objects,
+          uploads,
+          now,
+          dueAt,
+          id,
+        );
+      },
+      async deletionDone(id, now) {
+        run('UPDATE cloud_deletions SET done_at = ?, target = NULL WHERE id = ?', now, id);
+      },
+      async deletionFailed(id, dueAt) {
+        run(
+          'UPDATE cloud_deletions SET due_at = ?, attempts = attempts + 1 WHERE id = ?',
+          dueAt,
+          id,
+        );
+      },
+      async receipt(receipt) {
+        const row = db
+          .prepare(
+            `SELECT min(reason) AS reason, min(requested_at) AS requested_at,
+               iif(count(*) = count(done_at), max(done_at), NULL) AS done_at,
+               sum(objects) AS objects
+             FROM cloud_deletions WHERE receipt = ? HAVING count(*) > 0`,
+          )
+          .get(receipt);
+        return (
+          row && {
+            reason: String(row.reason) as CloudDeletionReason,
+            requestedAt: Number(row.requested_at),
+            ...(row.done_at === null ? {} : { doneAt: Number(row.done_at) }),
+            objects: Number(row.objects),
+          }
+        );
+      },
+      async unknownFolders(folders) {
+        return db
+          .prepare(
+            `SELECT value FROM json_each(?) WHERE NOT EXISTS (
+               SELECT 1 FROM cloud WHERE json_extract(data, '$.folder') = value)
+             AND NOT EXISTS (SELECT 1 FROM cloud_deletions WHERE target = value)`,
+          )
+          .all(JSON.stringify(folders))
+          .map((row) => String(row.value));
+      },
+    },
     clips: {
       async get(id) {
         return one<ClipRecord>('SELECT data FROM clips WHERE id = ?', id);
@@ -1104,21 +1450,21 @@ export function openSqliteStores(
           run('DELETE FROM removals WHERE clip_id = ?', id);
         });
       },
-      async countOld(accountId, { before, drive }) {
+      async countOld(accountId, { before, drive, cloud = false }) {
         return db
           .prepare(
             `SELECT c.device_id, max(json_extract(c.data, '$.locationId')) AS location_id,
                count(*) AS clips
              FROM clips c
              WHERE c.account_id = ?1 AND c.event_time < ?2 AND ${OLD_CLIP}
-               AND ((?3 AND ${KNOWN_IN_DRIVE}) OR EXISTS (
+               AND ((?3 AND ${KNOWN_IN_DRIVE}) OR (?4 AND ${IN_CLOUD}) OR EXISTS (
                  SELECT 1 FROM local_copies l JOIN companions p ON p.account_id = c.account_id
                  WHERE l.clip_id = c.id AND l.status = 'saved'
                    AND json_extract(p.data, '$.canRemove')
                    AND (l.companion_id = p.id OR ${NO_LONGER_CONNECTED})))
              GROUP BY c.device_id`,
           )
-          .all(accountId, before, drive ? 1 : 0)
+          .all(accountId, before, drive ? 1 : 0, cloud ? 1 : 0)
           .map((row) => ({
             deviceId: String(row.device_id),
             ...(row.location_id === null ? {} : { locationId: String(row.location_id) }),
@@ -1215,6 +1561,22 @@ export function openSqliteStores(
           accountId,
           since,
           JSON.stringify(deviceIds),
+        );
+      },
+      async saveByHand(id, since, now) {
+        return (
+          run(
+            `UPDATE clips SET next_attempt_at = ?1, data = json_remove(
+               json_set(data, '$.status', 'waiting', '$.nextAttemptAt', ?1, '$.attempts', 0,
+                 '$.lookedAgainAt', ?1, '$.byHand', json('true')),
+               '$.reason')
+             WHERE id = ?2 AND event_time >= ?3 AND status = 'not_saved'
+               AND next_attempt_at IS NULL
+               AND json_extract(data, '$.reason') = 'month_used'`,
+            now,
+            id,
+            since,
+          ) === 1
         );
       },
       // Both name the small index of scheduled clips. Left to choose, SQLite can go through
@@ -1606,7 +1968,7 @@ export function openSqliteStores(
         );
       },
       async delete(id) {
-        atomically(() => {
+        deletingFromCloud('incident_deleted', () => {
           run('DELETE FROM incident_clips WHERE incident_id = ?', id);
           run('DELETE FROM manual_clips WHERE incident_id = ?', id);
           run('DELETE FROM incidents WHERE id = ?', id);
@@ -1664,7 +2026,9 @@ export function openSqliteStores(
         );
       },
       async removeManualClip(incidentId, manualId) {
-        run('DELETE FROM manual_clips WHERE incident_id = ? AND id = ?', incidentId, manualId);
+        deletingFromCloud('clip_deleted', () => {
+          run('DELETE FROM manual_clips WHERE incident_id = ? AND id = ?', incidentId, manualId);
+        });
       },
       async listManualClips(incidentId) {
         return many<ManualClipRecord>(
@@ -1788,6 +2152,7 @@ export function openSqliteStores(
            WHERE c.account_id = ? AND c.event_time > ? AND c.event_time <= ?
              AND json_extract(c.data, '$.recording.version') IS NOT NULL
              AND json_extract(c.data, '$.saved') IS NULL
+             AND json_extract(c.data, '$.cloud') IS NULL
              AND (json_extract(c.data, '$.status') = 'waiting'
                OR (json_extract(c.data, '$.status') = 'not_saved'
                  AND json_extract(c.data, '$.reason') = 'storage_full'))
@@ -1947,6 +2312,13 @@ export function openSqliteStores(
         forgetWebhooks(now);
         // One in Google Drive stays until the job has looked what became of the file.
         run("DELETE FROM removals WHERE until < ? AND place <> 'drive'", now);
+        // An upload that no clip took within two days: its try was given up, or cut off by a restart.
+        run(
+          `INSERT INTO cloud_deletions (target, requested_at)
+           SELECT file, ? FROM cloud_uploads WHERE in_use = 0 AND begun_at < ?`,
+          now,
+          now - 2 * DAY_MS,
+        );
         run(
           "DELETE FROM pending_links WHERE json_extract(data, '$.createdAt') < ?",
           now - PENDING_LINK_MEMORY_MS,
@@ -1982,10 +2354,13 @@ export function openSqliteStores(
       }
       const repeated = atomically(() => {
         unsent.forEach(keepUnsent);
-        return knownAccounts().filter((accountId) => {
+        const last = lastCloudDeletion();
+        const count = knownAccounts().filter((accountId) => {
           const deletions = byMark.get(deletionMark(accountId)) ?? [];
           return deletions.map((record) => repeatDeletion(accountId, record)).includes(true);
         }).length;
+        giveReceipt(last, 'restore');
+        return count;
       });
       checkpoint();
       return repeated;

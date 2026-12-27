@@ -237,6 +237,121 @@ export interface DriveStore {
   remove(accountId: string): Promise<DriveConnection | undefined>;
 }
 
+/** One customer's folder in the bucket of Everkeep cloud, where we hold the video ourselves. */
+export interface CloudPlace {
+  accountId: string;
+  /** "clips/<random>/". Says nothing about the customer, and is never used again. */
+  folder: string;
+  /** When it was last switched on. */
+  connectedAt: number;
+  /** False once the customer stopped saving here. The saved clips stay. */
+  saving: boolean;
+  /** When we first saw that the plan had ended. The days to download count from here. */
+  planEndedAt?: number;
+  /** When the owner got the email about that. Nothing is deleted before it. */
+  endNoticeAt?: number;
+  /** The month (YYYY-MM) in which the owner was last told that the space is almost used. */
+  warnedMonth?: string;
+}
+
+export type CloudDeletionReason =
+  | 'account_deleted'
+  | 'ring_removed'
+  | 'place_deleted'
+  | 'clip_deleted'
+  | 'incident_deleted'
+  | 'plan_ended'
+  | 'kept_long_enough'
+  | 'restore';
+
+/** Something in the bucket that must go. Names no customer. */
+export interface CloudDeletion {
+  id: number;
+  /** A folder, or one file. */
+  target: string;
+  attempts: number;
+  /** When it was first found empty. It is looked at once more, for an upload still on its way. */
+  emptiedAt?: number;
+}
+
+/** What a customer can see of a deletion, also after their account is gone. */
+export interface CloudReceipt {
+  reason: CloudDeletionReason;
+  requestedAt: number;
+  /** Unset while something is left to delete. */
+  doneAt?: number;
+  /** Files deleted so far, old versions included. */
+  objects: number;
+}
+
+export interface CloudStore {
+  get(accountId: string): Promise<CloudPlace | undefined>;
+  list(): Promise<CloudPlace[]>;
+  /** Starts saving here, in a new folder or in the one there is. False once the account is gone. */
+  connect(accountId: string, now: number): Promise<boolean>;
+  /** Stops saving here. The clips stay. */
+  stop(accountId: string): Promise<void>;
+  /** Null takes a fact away. */
+  note(
+    accountId: string,
+    facts: { planEndedAt?: number | null; endNoticeAt?: number | null; warnedMonth?: string },
+  ): Promise<void>;
+  /**
+   * Forgets the folder with every clip in it and asks for its deletion, in one step. The
+   * receipt is undefined when there was no folder.
+   */
+  remove(
+    accountId: string,
+    reason: CloudDeletionReason,
+    removed: RemovedClip,
+  ): Promise<string | undefined>;
+  /** The same for one clip. */
+  removeClip(clipId: string, removed: RemovedClip): Promise<string | undefined>;
+  /**
+   * The same for the oldest clips from before `before`, never one in an incident, and only
+   * while the customer's choice is still `months`. Returns how many.
+   */
+  removeOld(
+    accountId: string,
+    which: { before: number; months: KeepMonths; deviceIds: string[]; limit: number; now: number },
+  ): Promise<number>;
+  /**
+   * Written down before the file is sent, so one that no clip ever names is found and deleted.
+   * It counts once, however often it is sent, and no longer once it is deleted. False when it
+   * cannot be saved under this name: the folder is gone, or the file is being deleted.
+   */
+  beginUpload(upload: {
+    accountId: string;
+    file: string;
+    month: string;
+    bytes: number;
+    now: number;
+  }): Promise<boolean>;
+  /** Whether the file is this account's, and nobody asked to delete it. */
+  isStored(accountId: string, file: string): Promise<boolean>;
+  usedBytes(accountId: string, month: string): Promise<number>;
+  holdsFiles(accountId: string): Promise<boolean>;
+  downloads(accountIds: string[], after: ArchiveCursor | undefined, limit: number):
+    Promise<(ArchiveCursor & { clip?: ClipRecord; manual?: ManualClipRecord })[]>;
+
+  /** A file that no record names, such as one whose clip was erased while it was on its way. */
+  discard(file: string, now: number): Promise<void>;
+  dueDeletions(now: number, limit: number): Promise<CloudDeletion[]>;
+  /** Found and deleted this much. Looked at again at `dueAt`. */
+  deletionEmptied(
+    id: number,
+    found: { objects: number; uploads: number },
+    now: number,
+    dueAt: number,
+  ): Promise<void>;
+  /** Nothing is left there. */
+  deletionDone(id: number, now: number): Promise<void>;
+  deletionFailed(id: number, dueAt: number): Promise<void>;
+  receipt(receipt: string): Promise<CloudReceipt | undefined>;
+  /** Of these folders, the ones that belong to nobody and are not being deleted. */
+  unknownFolders(folders: string[]): Promise<string[]>;
+}
+
 export type NotSavedReason =
   | 'not_subscribed'
   | 'encrypted'
@@ -244,6 +359,7 @@ export type NotSavedReason =
   | 'waiting_for_pc'
   | 'no_recording'
   | 'storage_full'
+  | 'month_used'
   | 'relink_needed'
   | 'not_authorized'
   | 'unreadable'
@@ -314,9 +430,15 @@ export interface ClipRecord {
       savedAt: number;
     }[];
   };
+  /** The same for Everkeep cloud. The file ids are names in the bucket. */
+  cloud?: SavedRange;
+  /** The customer asked for it, so it is saved although the month's space is used. */
+  byHand?: true;
   /** Ring returned less than the whole range. */
   partial?: boolean;
 }
+
+export type SavedRange = NonNullable<ClipRecord['saved']>;
 
 /** Undefined, and not one of these, is Forever. */
 export const KEEP_MONTHS = [12, 6, 3] as const;
@@ -326,6 +448,8 @@ export interface RemovedClip {
   at: number;
   /** What the customer had chosen. Unset when we only found the file in the trash. */
   months?: KeepMonths;
+  /** Set when it was not about how long the customer keeps clips. */
+  why?: 'deleted' | 'plan_ended';
 }
 
 export interface CameraCount {
@@ -367,7 +491,10 @@ export interface ClipStore {
    * How many clips have a file that can go, for each camera. Leaves out clips in an incident,
    * and files on a computer that cannot remove them.
    */
-  countOld(accountId: string, which: { before: number; drive: boolean }): Promise<CameraCount[]>;
+  countOld(
+    accountId: string,
+    which: { before: number; drive: boolean; cloud?: boolean },
+  ): Promise<CameraCount[]>;
   /** Clips with files in Google Drive that can go, oldest first. */
   listOldInDrive(
     accountId: string,
@@ -394,6 +521,11 @@ export interface ClipStore {
   cancel(id: string, reason: NotSavedReason): Promise<boolean>;
   /** Retry only unmatched motion or presses declined while a payment was being confirmed. */
   retryAfterPayment(accountId: string, deviceIds: string[], since: number, now: number): Promise<void>;
+  /**
+   * The customer wants a clip that was left out because the month's space was used. False when
+   * it is not such a clip, or from before `since`.
+   */
+  saveByHand(id: string, since: number, now: number): Promise<boolean>;
   /**
    * Records whose nextAttemptAt has arrived. Accounts take turns, so one with a long
    * backlog does not hold up the others. Each begins with its clips of the past hour, so
@@ -537,7 +669,7 @@ export interface ArchiveQuery {
   /** "human", "vehicle" and "package_delivery" are Ring's own labels. */
   type?: 'motion' | 'ding' | 'human' | 'vehicle' | 'package_delivery';
   /** "kept" is saved anywhere. "offline" is only the times a camera was offline. */
-  show?: 'kept' | 'pc' | 'drive' | 'copying' | 'not_saved' | 'removed' | 'offline';
+  show?: 'kept' | 'pc' | 'drive' | 'cloud' | 'copying' | 'not_saved' | 'removed' | 'offline';
   /** Only what is saved, whatever `show` says. */
   keptOnly?: boolean;
   /** Continue after this item. */
@@ -604,7 +736,9 @@ export interface ManualClipRecord {
   sha256: string;
   /** What a ZIP needs to know before it gets the video. Older records have none. */
   crc32?: number;
-  driveFileId: string;
+  /** Where the video is: one of these two. */
+  driveFileId?: string;
+  cloudFileId?: string;
   createdAt: number;
 }
 
@@ -734,6 +868,7 @@ export interface Stores {
   historyPositions: HistoryPositionStore;
   archive: ArchiveStore;
   drive: DriveStore;
+  cloud: CloudStore;
   billing: BillingStore;
   inbox: InboxStore;
   users: UserStore;
@@ -776,4 +911,6 @@ export interface ErasureWatch {
 /** What the caller still needs in order to withdraw access elsewhere. */
 export interface Erased {
   drive?: DriveConnection;
+  /** Shows the customer when their video in Everkeep cloud is gone. */
+  receipt?: string;
 }

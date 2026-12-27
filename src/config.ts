@@ -1,4 +1,5 @@
 import { dirname, join } from 'node:path';
+import { GB, type CloudLimits } from './cloud/state.js';
 
 /** Lowercase public DNS domain with at least two valid labels and an alphabetic TLD. */
 const DOMAIN_RE = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
@@ -258,6 +259,52 @@ export function loadCompanionEnabled(env: Env): boolean {
 export function loadCompanionPackagesDir(env: Env): string | undefined {
   const dir = env.COMPANION_PACKAGES_DIR?.trim();
   return dir || undefined;
+}
+
+export interface CloudConfig {
+  /**
+   * EVERKEEP_CLOUD_ENABLED. While false nothing is saved in the bucket and no screen names it,
+   * but deletions that customers asked for still reach it.
+   */
+  enabled: boolean;
+  bucket: string;
+  /** Encrypts every clip in the bucket. */
+  kmsKeyId: string;
+  aws: AwsConfig;
+  limits: CloudLimits;
+}
+
+/** Undefined without a bucket: Everkeep cloud, where we hold the video, is then not there. */
+export function loadCloudConfig(env: Env): CloudConfig | undefined {
+  const enabled = env.EVERKEEP_CLOUD_ENABLED === 'true';
+  const bucket = (enabled ? required(env, 'CLOUD_S3_BUCKET') : env.CLOUD_S3_BUCKET)?.trim();
+  if (!bucket) return undefined;
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket)) {
+    throw new Error('CLOUD_S3_BUCKET must be a bucket name: small letters, digits and hyphens');
+  }
+  // Customers' video and our database copies have different rules for who may read and delete.
+  if (bucket === env.BACKUP_S3_BUCKET?.trim()) {
+    throw new Error('CLOUD_S3_BUCKET and BACKUP_S3_BUCKET must be two buckets');
+  }
+
+  const whole = (name: string, standard: number, min: number, max: number) => {
+    const value = Number(env[name]?.trim() || standard);
+    if (!Number.isInteger(value) || value < min || value > max) {
+      throw new Error(`${name} must be a whole number from ${min} to ${max}`);
+    }
+    return value;
+  };
+  return {
+    enabled,
+    bucket,
+    kmsKeyId: required(env, 'CLOUD_KMS_KEY_ID').trim(),
+    aws: loadAwsConfig(env),
+    limits: {
+      bytesPerCamera: whole('CLOUD_MONTHLY_GB_PER_CAMERA', 20, 1, 1000) * GB,
+      warnPercent: whole('CLOUD_WARN_PERCENT', 80, 1, 99),
+      daysAfterPlan: whole('CLOUD_DAYS_AFTER_PLAN', 30, 1, 365),
+    },
+  };
 }
 
 export interface DriveConfig {

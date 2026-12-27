@@ -41,7 +41,8 @@ export interface CustomerCounts {
 const CUSTOMERS = `
   WITH saved AS (
     SELECT account_id, min(at) AS first, max(at) AS last FROM (
-      SELECT account_id, coalesce(json_extract(data, '$.saved.files[0].savedAt'), event_time) AS at
+      SELECT account_id, coalesce(json_extract(data, '$.saved.files[0].savedAt'),
+        json_extract(data, '$.cloud.files[0].savedAt'), event_time) AS at
       FROM clips WHERE status IN ('saved', 'removed')
       UNION ALL
       SELECT account_id, json_extract(data, '$.at') FROM local_copies
@@ -62,7 +63,9 @@ const CUSTOMERS = `
     max(coalesce(p.total, 0) > 0) AS had_plan,
     max(coalesce(p.active, 0) > 0
       AND coalesce(json_extract(d.data, '$.status'), '') != 'active'
-      AND NOT EXISTS (SELECT 1 FROM companions k WHERE k.account_id = c.account_id)) AS nowhere,
+      AND NOT EXISTS (SELECT 1 FROM companions k WHERE k.account_id = c.account_id)
+      AND NOT EXISTS (SELECT 1 FROM cloud e WHERE e.account_id = c.account_id
+        AND json_extract(e.data, '$.saving'))) AS nowhere,
     min(s.first) AS first_saved, max(s.last) AS last_saved
   FROM users u
   JOIN connections c ON c.user_id = u.id
