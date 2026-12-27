@@ -76,6 +76,9 @@ const { deliver, ringPayload } = await vite.ssrLoadModule('/test/helpers/webhook
 const { createFakeCloud } = existsSync(join(app, 'test/helpers/fakeCloud.ts'))
   ? await vite.ssrLoadModule('/test/helpers/fakeCloud.ts')
   : {};
+const { withSaveChoices } = existsSync(join(app, 'test/helpers/fakeSaveChoices.ts'))
+  ? await vite.ssrLoadModule('/test/helpers/fakeSaveChoices.ts')
+  : {};
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -296,6 +299,32 @@ async function cloudEnded() {
   return house;
 }
 
+/** "What to save" for each camera. `skipped` leaves out one passing car, as the owner chose. */
+async function choosing({ front, drive, skipped = false, saved = false } = {}) {
+  const house = await populatedHome();
+  const { stores } = house.ctx;
+  const stand = withSaveChoices(house.ctx.app, stores);
+  if (front) stand.set('front', front);
+  if (drive) stand.set('drive', drive);
+  if (skipped) {
+    now = at('02', '17:30:00');
+    await house.event('front', at('02', '17:31:08'), 21, 'motion', 'vehicle');
+    const [clip] = await stores.clips.listByAccount(customer.accountId, { limit: 1 });
+    await stand.skip(clip);
+    now = at('02', '18:00:00');
+    if (saved) {
+      await request(stand.app).post('/api/clips/save-anyway').type('form').send({ clipId: clip.id }).expect(303);
+      await house.work();
+      now += 10 * MINUTE;
+      await house.ctx.backup.runDue();
+    }
+  }
+  return { ...house, stand, ctx: { ...house.ctx, app: stand.app } };
+}
+const peopleOnly = { kinds: ['human', 'package_delivery'] };
+const settings = { path: '/settings', show: '#save-front' };
+const open = { ...settings, open: '#save-front details' };
+
 const scenes = {
   'off-01-clips': async () => ({ ...(await populatedHome()), path: '/clips' }),
   'off-02-clips-no-plan': async () => ({ ...(await linked(no)), path: '/clips' }),
@@ -362,6 +391,18 @@ const scenes = {
   '51-ended-place': async () => ({ ...(await cloudEnded()), path: '/ring/linked' }),
   '52-ended-clips': async () => ({ ...(await cloudEnded()), path: '/clips' }),
   '53-ended-settings': async () => ({ ...(await cloudEnded()), path: '/settings' }),
+  // ---- What to save ----
+  'save-01-default': async () => ({ ...(await choosing()), ...settings }),
+  'save-02-default-open': async () => ({ ...(await choosing()), ...open }),
+  'save-03-chosen': async () => ({ ...(await choosing({ front: peopleOnly })), ...settings }),
+  'save-04-chosen-open': async () => ({ ...(await choosing({ front: peopleOnly })), ...open }),
+  'save-05-labels-missing': async () => ({ ...(await choosing({ front: { ...peopleOnly, labelsMissing: true } })), ...open }),
+  // Tapped, before "Save changes".
+  'save-09-choosing': async () => ({ ...(await choosing()), ...open, tap: ['choose', 'vehicle', 'other_motion'] }),
+  'save-10-none-ticked': async () => ({ ...(await choosing()), ...open, tap: ['choose', 'human', 'vehicle', 'package_delivery', 'other_motion'] }),
+  'save-06-skipped': async () => ({ ...(await choosing({ front: peopleOnly, skipped: true })), path: '/clips', show: '.save-anyway' }),
+  'save-07-saved-anyway': async () => ({ ...(await choosing({ front: peopleOnly, skipped: true, saved: true })), path: '/clips', show: '.clip-row' }),
+  'save-08-clips-everything': async () => ({ ...(await choosing()), path: '/clips' }),
 };
 
 // Ids are random and the port changes, so they are left out.
@@ -513,6 +554,50 @@ async function keys() {
     const bar = document.querySelector('.tabs, nav.tabbar, .tabbar')?.getBoundingClientRect();
     return { text: (el.innerText || el.name || '').replace(/\\s+/g, ' ').trim().slice(0, 90), tag: el.tagName, ring: (outlineStyle !== 'none' && parseFloat(outlineWidth) > 0) || boxShadow !== 'none', seen: box.top >= 0 && box.bottom <= innerHeight };
   })()`);
+  const visit = async (scene) => {
+    current = await scene();
+    await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+    await call('Page.navigate', { url: `${local}${current.path}` });
+    await sleep(600);
+  };
+  const tabTo = async (words) => {
+    for (let tabs = 0; tabs < 40; tabs++) {
+      await press('Tab', 9);
+      if ((await evaluate(`(document.activeElement.closest('label') ?? document.activeElement).innerText ?? ''`)).includes(words)) {
+        const { tag, ring, seen } = await focused();
+        log(`  ${tag} "${words}"${ring ? '' : '  NO RING'}${seen ? '' : '  OUT OF VIEW'}`);
+        return;
+      }
+    }
+    throw new Error(`Tab never reached "${words}"`);
+  };
+  if (!wanted.length || wanted.includes('save')) {
+    log('\nWhat to save, by keyboard');
+    await visit(scenes['save-01-default']);
+    await tabTo('Front Door');
+    await press('Enter', 13, '\r');
+    await tabTo('Everything');
+    await press('ArrowRight', 39);
+    await tabTo('Vehicles');
+    await press(' ', 32, ' ');
+    writeFileSync(join(out, 'save-11-keyboard-focus.png'), (await call('Page.captureScreenshot', { format: 'png' })).data, 'base64');
+    await tabTo('Other motion');
+    await press(' ', 32, ' ');
+    await tabTo('Save changes');
+    await press('Enter', 13, '\r');
+    await sleep(600);
+    log(`  -> ${await evaluate('location.pathname + location.hash')}, ${current.stand.calls.at(-1)}, row: ${await evaluate("document.querySelector('#save-front summary').innerText.replace(/\\s+/g, ' ')")}`);
+    await visit(scenes['save-06-skipped']);
+    await tabTo('Save it anyway');
+    await press('Enter', 13, '\r');
+    await sleep(600);
+    log(`  -> ${await evaluate('location.pathname')}, ${current.stand.calls.at(-1)?.split(' ')[0]}, row: ${await evaluate("document.querySelector('.clip-row').innerText.replace(/\\s+/g, ' ')")}`);
+    await visit(scenes['save-04-chosen-open']);
+    await evaluate("document.querySelector('#save-front details').open = true");
+    const { nodes } = await call('Accessibility.getFullAXTree');
+    log('  read aloud: ' + nodes.filter(({ ignored, role }) => !ignored && ['group', 'radio', 'checkbox', 'DisclosureTriangle'].includes(role?.value)).map(({ role, name: said, properties }) => `${role.value} "${said?.value ?? ''}"${properties?.some(({ name: is, value }) => is === 'checked' && value.value === 'true') ? ' checked' : ''}`).join(' | '));
+    if (wanted.length) return;
+  }
   for (const [name, choose] of [['01-first-choice', 'Everkeep cloud'], ['12-chose-cloud-place', 'Stop'], ['42-used-clips', 'Save'], ['01-first-choice', 'computer']]) {
     current = await scenes[name]();
     await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
@@ -556,6 +641,8 @@ try {
       await call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}${path}` });
       await sleep(450);
       if (current.open) await evaluate(`document.querySelector('${current.open}').open = true`);
+      for (const value of current.tap ?? []) await evaluate(`document.querySelector('#save-front [value="${value}"]').click()`);
+      if (current.show) await evaluate(`document.querySelector('${current.show}').scrollIntoView({ block: 'center' })`);
       const res = await evaluate(measure(width));
       metrics[`${name}-${size}`] = { words: res.visibleWords, height: res.scrollHeight };
       for (const fault of res.faults) problems.push(`${name}-${size}: ${fault}`);

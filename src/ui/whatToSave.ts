@@ -14,19 +14,31 @@ export interface SaveChoice {
   labelsMissing?: boolean;
 }
 
-export function cameraChoice(
-  camera: CameraRecord & { saveChoice?: SaveChoice },
-  row: string,
-): string {
+type Camera = CameraRecord & { saveChoice?: SaveChoice };
+
+const chosen = ({ kinds: only }: SaveChoice) =>
+  Object.entries(kinds).filter(([value]) => only !== 'everything' && only.some((kind) => kind === value));
+/** Every type together is the same as Everything. */
+const savesAll = (choice: SaveChoice) =>
+  choice.kinds === 'everything' || chosen(choice).length === Object.keys(kinds).length;
+
+/** Under the camera's name, only when the owner chose less than Everything. */
+export function choiceLine({ saveChoice }: Camera): string {
+  if (!saveChoice || savesAll(saveChoice)) return '';
+  const names = chosen(saveChoice).map(([, label]) => label).join(', ');
+  return `<div class="sub">${names}${saveChoice.labelsMissing ? ' · No labels yet' : ''}</div>`;
+}
+
+export function cameraChoice(camera: Camera, row: string): string {
   const choice = camera.saveChoice;
   if (!choice) return `<li>${row}</li>`;
-  const all = choice.kinds === 'everything';
+  const all = savesAll(choice);
   const checks = Object.entries(kinds).map(([value, label]) => {
-    const checked = choice.kinds === 'everything' || choice.kinds.some((kind) => kind === value);
+    const checked = all || chosen(choice).some(([kind]) => kind === value);
     return `<label><input type="checkbox" name="kinds" value="${value}"${checked ? ' checked' : ''}>${label}</label>`;
   }).join('');
   const name = escapeHtml(camera.name);
-  return `<li class="cam-choice"><details>
+  return `<li class="cam-choice" id="save-${escapeHtml(camera.deviceId)}"><details>
 <summary>${row}<span class="sr-only">What to save for ${name}</span></summary>
 <form method="post" action="/api/settings/what-to-save">
   <input type="hidden" name="accountId" value="${escapeHtml(camera.accountId)}">
@@ -38,9 +50,9 @@ export function cameraChoice(
       <label><input type="radio" name="mode" value="choose"${all ? '' : ' checked'}>Choose types</label>
     </div>
     <div class="save-kinds">${checks}</div>
-    <p class="sub save-always">Doorbell presses and unlabeled clips always save.</p>
-    ${choice.labelsMissing ? '<p class="save-missing">No labels yet. All clips still save.</p>' : ''}
-    <p class="muted">Labels need Smart Alerts in the Ring app.</p>
+    ${choice.labelsMissing
+      ? '<p class="save-note save-missing"><span>No labels yet, so every clip still saves.</span> <span>Labels need Smart Alerts in the Ring app.</span></p>'
+      : '<p class="sub save-note"><span>Doorbell presses and unlabeled clips always save.</span> <span>Labels need Smart Alerts in the Ring app.</span></p>'}
     <p class="sub save-empty">Choose at least one type.</p>
     <button type="submit" class="btn sm"><span>Save changes<span class="sr-only"> for ${name}</span></span></button>
   </fieldset>

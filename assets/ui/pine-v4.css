@@ -806,7 +806,7 @@ a.clip-main:hover .clip-title { color: #137347; }
 }
 
 /* The camera row keeps its status when expanded. The whole label is a target. */
-.rows > li.cam-choice { padding-block: 0; }
+.rows > li.cam-choice { padding-block: 0; scroll-margin-block: 100px; }
 .cam-choice details { width: 100%; min-width: 0; }
 .cam-choice summary {
   display: flex; gap: 12px; align-items: center; min-height: 60px; padding-block: 10px;
@@ -845,14 +845,16 @@ a.clip-main:hover .clip-title { color: #137347; }
 }
 .save-kinds label:has(:checked) { background: #e6f6ed; color: var(--pine-800); box-shadow: none; }
 .save-kinds label:has(:checked)::before {
-  content: "✓"; color: white; background: var(--pine-700); border-color: transparent;
+  content: "✓"; content: "✓" / ""; color: white; background: var(--pine-700); border-color: transparent;
 }
-.cam-choice fieldset:not(:has([value="choose"]:checked)) :is(.save-kinds, .save-always),
+.cam-choice fieldset:not(:has([value="choose"]:checked)) :is(.save-kinds, .save-note),
 .cam-choice fieldset:not(:has([value="choose"]:checked)) .save-empty,
 .cam-choice fieldset:has(.save-kinds :checked) .save-empty,
 .cam-choice fieldset:has([value="choose"]:checked):not(:has(.save-kinds :checked)) button { display: none; }
+/* The button comes with the first change. */
+.cam-choice fieldset:not(:has(input:not([checked]):checked, input[checked]:not(:checked))) button { display: none; }
 .cam-choice fieldset > p { margin-top: 10px; }
-.cam-choice fieldset > .muted { margin-top: 6px; }
+.save-note span { display: inline-block; }
 .save-missing { color: var(--pine-800); font-weight: 600; font-size: 14px; }
 .cam-choice .btn { margin-top: 14px; }
 .save-anyway button {

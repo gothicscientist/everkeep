@@ -55,7 +55,7 @@ import {
 import { keepSelect, keepWords } from './keep.js';
 import { type AccountState, type PlanState, readAccounts, readPlace, savedPlaces } from './accountState.js';
 import { clipStatus, clipTick, clipType, gapTimes } from './archive.js';
-import { cameraChoice, skipMark, skipped } from '../ui/whatToSave.js';
+import { cameraChoice, choiceLine, skipMark, skipped } from '../ui/whatToSave.js';
 
 export interface UiRouterDeps {
   sessions: Sessions;
@@ -180,10 +180,9 @@ function cameraState(
             : camera.encrypted === undefined
               ? ['off', 'Unverified']
               : ['', destinationReady ? 'Saving' : 'In plan'];
-  const row = `<div class="grow${online === false ? ' cam-off' : ''}"><strong>${escapeHtml(camera.name)}</strong>${cameraOnline(online)}</div><span class="chip${cls ? ` ${cls}` : ''}">${label}</span>`;
-  return paid && !signedOut && camera.encrypted === false && camera.isCamera
-    ? cameraChoice(camera, row)
-    : `<li>${row}</li>`;
+  const choosable = paid && !signedOut && camera.encrypted === false && camera.isCamera;
+  const row = `<div class="grow${online === false ? ' cam-off' : ''}"><strong>${escapeHtml(camera.name)}</strong>${cameraOnline(online)}${choosable ? choiceLine(camera) : ''}</div><span class="chip${cls ? ` ${cls}` : ''}">${label}</span>`;
+  return choosable ? cameraChoice(camera, row) : `<li>${row}</li>`;
 }
 
 export function uiRouter(deps: UiRouterDeps): Router {
