@@ -174,6 +174,7 @@ describe('what is forgotten', () => {
       await sent('offline_gap', deviceId, old, { deviceId, startedAt: old });
     }
     await sent('monthly_digest', 'old', old);
+    await sent('month_without_plan', 'old', old);
     await sent('monthly_digest', 'last', NOW - 30 * DAY);
     await sent('saving_stopped', 'storage_full:1', old);
     await sent('saving_stopped', 'relink:1', old);

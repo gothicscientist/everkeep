@@ -1728,7 +1728,7 @@ export function openSqliteStores(
         // Kept for good: emails sent once for each link, and once ever.
         run(
           `DELETE FROM alert_deliveries AS d WHERE sent_at < ?1 AND (
-             kind IN ('offline_alert', 'back_online', 'monthly_digest')
+             kind IN ('offline_alert', 'back_online', 'monthly_digest', 'month_without_plan')
              OR (kind = 'saving_stopped' AND dedupe_key GLOB 'storage_full:*')
              -- A camera can be offline for longer than this, and must not be reported twice.
              OR (kind = 'offline_gap' AND NOT EXISTS (

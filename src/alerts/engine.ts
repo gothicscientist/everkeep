@@ -181,7 +181,7 @@ function explainFailure(
         : `${names.size} cameras weren't in your plan.`;
     }
     case 'no_recording':
-      return 'Ring had no recording.';
+      return 'Ring had no video ready.';
     default:
       return undefined;
   }
@@ -682,6 +682,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
 
     // 5. Monthly Backup Health Digest (once per completed calendar month in customer's time zone).
     //    It can wait a day for the daily limit, and for a plan that Ring is probably renewing.
+    //    After a plan ended, its last month is the last one, until a plan is active again.
     const renewing = !hasActivePlan && renewalDue;
     if (prefs.monthlyDigest && !renewing && !(await routineToday(user, at))) {
       const ym = localYearMonth(at, timeZone);
@@ -694,7 +695,8 @@ export function createAlertEngine(deps: AlertEngineDeps) {
         monthStart !== undefined &&
         monthEnd !== undefined &&
         connection.linkedAt < monthEnd &&
-        !(await deps.stores.alerts.hasDelivered(accountId, 'monthly_digest', prev.key))
+        !(await deps.stores.alerts.hasDelivered(accountId, 'monthly_digest', prev.key)) &&
+        !(await deps.stores.alerts.hasDelivered(accountId, 'month_without_plan', prev.key))
       ) {
         const monthClips = await deps.stores.clips.listByAccount(accountId, {
           from: monthStart,
@@ -736,18 +738,31 @@ export function createAlertEngine(deps: AlertEngineDeps) {
           (deviceId) => byId.get(deviceId)?.name ?? 'Camera',
         );
 
-        if (savedMonth.length > 0 || failedMonth.length > 0 || counts.kept > 0) {
+        // A plan can still be paid with no matching cameras. Only date an end
+        // Ring has already confirmed for every subscription on this account.
+        const lastEnd = Math.max(...(billing?.coverage ?? []).map((entry) => entry.expiresAt));
+        const endConfirmed =
+          billing !== undefined &&
+          !hasActivePlan &&
+          Number.isFinite(lastEnd) &&
+          lastEnd <= billing.updatedAt;
+
+        if (endConfirmed && lastEnd <= monthStart && savedMonth.length === 0) {
+          // Remembered, so a new plan does not bring the summary of a month without one.
+          await deps.stores.alerts.recordDelivery({
+            accountId,
+            kind: 'month_without_plan',
+            dedupeKey: prev.key,
+            sentAt: at,
+          });
+        } else if (savedMonth.length > 0 || failedMonth.length > 0 || counts.kept > 0) {
           const activeCameras = cameras.filter((c) => isCameraInPlan(c, activeCoverage, at)).length;
-          // A plan can still be paid with no matching cameras. Only date an end
-          // Ring has already confirmed for every subscription on this account.
-          const lastEnd = Math.max(...(billing?.coverage ?? []).map((entry) => entry.expiresAt));
-          const planEnded =
-            billing && !hasActivePlan && Number.isFinite(lastEnd) && lastEnd <= billing.updatedAt
-              ? {
-                  on: dateAndTime(lastEnd, timeZone).date,
-                  restartUrl: `${deps.publicBaseUrl}/ring/linked`,
-                }
-              : undefined;
+          const planEnded = endConfirmed
+            ? {
+                on: dateAndTime(lastEnd, timeZone).date,
+                restartUrl: `${deps.publicBaseUrl}/ring/linked`,
+              }
+            : undefined;
           const inDrive = savedMonth.filter((c) => c.saved).length;
           const rendered = renderMonthlyDigestEmail({
             monthLabel: prev.label,
