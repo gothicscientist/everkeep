@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import type { Coverage } from '../backup/coverage.js';
 import { pcTick } from '../companion/status.js';
+import type { EverkeepCloud } from '../cloud/everkeepCloud.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml } from '../html.js';
 import type { Logger } from '../log.js';
@@ -37,6 +38,8 @@ export interface ArchiveRouterDeps {
   connections: RingConnections;
   logger: Logger;
   drive?: DriveDestination;
+  /** Everkeep cloud, with its switch on. */
+  cloud?: Pick<EverkeepCloud, 'summary'>;
   /** The PC and NAS program is switched on. */
   pc: boolean;
   coverage: Pick<Coverage, 'isCurrent' | 'isPlanCurrent' | 'checkFirst'>;
@@ -63,6 +66,7 @@ const SHOWS = {
   kept: 'Saved',
   pc: 'Saved on PC or NAS',
   drive: 'Saved in Google Drive',
+  cloud: 'Saved in Everkeep cloud',
   copying: 'Copying',
   not_saved: 'Not saved',
   removed: 'Removed',
@@ -83,6 +87,7 @@ const NOT_SAVED: Record<NotSavedReason, string> = {
   waiting_for_pc: 'your PC or NAS did not copy it',
   no_recording: 'Ring had no video ready',
   storage_full: 'Google Drive was full',
+  month_used: 'Monthly space used',
   relink_needed: 'Ring was not linked',
   not_authorized: 'Ring did not allow it',
   unreadable: 'the video from Ring could not be read',
@@ -109,12 +114,20 @@ export const KEEP_WORDS: Record<KeepMonths, string> = {
   3: '3 months',
 };
 
+export const inWords = (names: unknown[]) =>
+  [names.slice(0, -1).join(', '), ...names.slice(-1)].filter(Boolean).join(' and ');
+
 export function clipStatus(clip: ClipRecord, onPc: boolean): string {
-  const places = [onPc && 'PC or NAS', clip.saved && 'Google Drive'].filter(Boolean);
-  if (clip.status === 'saved') return `Saved on ${places.join(' and ') || 'your computer'}`;
+  const places = [
+    onPc && 'PC or NAS',
+    clip.saved && 'Google Drive',
+    clip.cloud && 'Everkeep cloud',
+  ].filter(Boolean);
+  if (clip.status === 'saved') return `Saved on ${inWords(places) || 'your computer'}`;
   if (clip.status === 'waiting') return (clip.reason && WAITING[clip.reason]) ?? 'Copying';
   if (clip.status === 'removed') {
-    const { months } = clip.removed ?? {};
+    const { months, why } = clip.removed ?? {};
+    if (why) return why === 'deleted' ? 'Deleted by you' : 'Deleted after your plan ended';
     return months ? `Removed after ${KEEP_WORDS[months]}` : 'Removed';
   }
   return `Not saved${clip.reason ? `: ${NOT_SAVED[clip.reason]}` : ''}`;
@@ -123,7 +136,7 @@ export function clipStatus(clip: ClipRecord, onPc: boolean): string {
 /** Such as "42s" or "1m 35s". Empty when there is no video, or its length is not known. */
 function clipLength(clip: ClipRecord): string {
   const none = clip.status === 'not_saved' || clip.status === 'removed';
-  const video = none ? undefined : (clip.saved ?? clip.recording);
+  const video = none ? undefined : (clip.saved ?? clip.cloud ?? clip.recording);
   const seconds = video ? Math.round((video.end - video.start) / 1000) : 0;
   if (!(seconds > 0)) return '';
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
@@ -277,7 +290,9 @@ export function archiveRouter(deps: ArchiveRouterDeps): Router {
   }
 
   function filters(params: Record<string, string>, cameras: CameraRecord[], older: boolean) {
-    const shows = Object.entries(SHOWS).filter(([value]) => value !== 'pc' || deps.pc);
+    const shows = Object.entries(SHOWS).filter(
+      ([value]) => (value !== 'pc' || deps.pc) && (value !== 'cloud' || deps.cloud !== undefined),
+    );
     const active = chips(params, cameras);
     // Closed, so the newest clip is on the first screen. The chips say what is active.
     return `<div class="stack-sm">
@@ -315,6 +330,11 @@ ${active}
 
   const driveUrl = (fileId: string) =>
     `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`;
+
+  /** Checks who asks, and sends them on to the video. */
+  const cloudUrl = (clip: ClipRecord, part = 1) =>
+    `/clips/${encodeURIComponent(clip.id)}/video${part > 1 ? `?part=${part}` : ''}`;
+  const cloudFiles = (clip: ClipRecord) => (deps.cloud && clip.cloud?.fileIds) ?? [];
 
   /** What Ring said before it stopped answering, told concisely. */
   function unsureNotice(offline: CameraRecord[]): string {
@@ -373,11 +393,19 @@ ${active}
         : files.length === 1
           ? `<a href="${driveUrl(files[0]!)}">Open in Google Drive</a>`
           : '';
+    const held = cloudFiles(clip)
+      .map((_id, i, all) => {
+        const url = cloudUrl(clip, i + 1);
+        const which = all.length > 1 ? ` part ${i + 1}` : '';
+        return `<a href="${url}">Play${which}</a><a href="${url}${i > 0 ? '&amp;' : '?'}download=1">Download${which}</a>`;
+      })
+      .join('');
     const incidentItems =
       open.length > 0
         ? `<div class="clip-menu-head">Add to incident</div><form method="post"><input type="hidden" name="clipId" value="${escapeHtml(clip.id)}">${open.join('')}${more ? '<a href="/incidents">All incidents</a>' : ''}</form>`
         : '';
-    const items = `${parts}${inside.join('')}${incidentItems}`;
+    const remove = held ? `<form method="post" action="/api/clips/${encodeURIComponent(clip.id)}/delete"><button type="submit">Delete from Everkeep cloud</button></form>` : '';
+    const items = `${parts}${held}${remove}${inside.join('')}${incidentItems}`;
     if (!items) return '';
     return `<details class="clip-more" name="clip-actions"><summary aria-label="More options for ${escapeHtml(what)}"><span aria-hidden="true">⋯</span></summary><div class="clip-menu">${items}</div></details>`;
   }
@@ -404,7 +432,11 @@ ${active}
     const where = `${name}${module ? ` (${escapeHtml(module)})` : ''}`;
     const length = clipLength(clip);
     const files = clip.saved?.fileIds ?? [];
-    const primaryHref = files[0] ? driveUrl(files[0]) : undefined;
+    const primaryHref = files[0]
+      ? driveUrl(files[0])
+      : cloudFiles(clip).length > 0
+        ? cloudUrl(clip)
+        : undefined;
     // Each part brings its own dot, which is cut off when that part starts a new line.
     const part = (words: string, state?: string) =>
       ` <span class="part${state ? ` clip-state ${state}` : ''}"><span class="dot">·</span> ${words}</span>`;
@@ -413,7 +445,7 @@ ${active}
       status === 'saved'
         ? clip.partial
           ? part('Partial', 'waiting')
-          : !clip.saved && item.onPc
+          : !clip.saved && !clip.cloud && item.onPc
             ? part('On PC', 'saved')
             : ''
         : [
@@ -609,7 +641,11 @@ ${active}
     const last = lastClip &&
       lastSeen && {
         label: `${cameras.find(({ deviceId }) => deviceId === lastClip.deviceId)?.name ?? lastClip.deviceName ?? 'Camera'}, ${`${lastSeen.date}, ${lastSeen.time}`.replaceAll(' ', '\u00a0')}`,
-        url: lastFile && driveUrl(lastFile),
+        url: lastFile
+          ? driveUrl(lastFile)
+          : cloudFiles(lastClip).length > 0
+            ? cloudUrl(lastClip)
+            : undefined,
         recent: lastClip.eventTime > now() - DAY_MS,
         newest: latest?.clip?.id === lastClip.id,
       };
@@ -728,6 +764,9 @@ ${active}
         : places.some(({ driveStatus }) => driveStatus === 'active')
           ? '<span class="pill"><span class="tick" aria-hidden="true">✓</span>Google Drive</span>'
           : '',
+      places.some(({ cloud }) => cloud && ['saving', 'almost_full', 'full'].includes(cloud.state))
+        ? '<span class="pill"><span class="tick" aria-hidden="true">✓</span>Everkeep cloud</span>'
+        : '',
       // While nothing is saved, the status above says what is wrong with it.
       pc && !resting && (step.live || !pc.bad)
         ? `<span class="pill">${pcTick(pc)}PC or NAS${pc.problem ? `: ${pc.label}` : ''}</span>`

@@ -41,6 +41,15 @@ export function createFakeS3(bucket = 'everkeep-clips', { versioned = false, pag
         `<ListVersionsResult xmlns="s3"><IsTruncated>${found.length > page}</IsTruncated>${list.join('')}</ListVersionsResult>`,
       );
     }
+    if (method === 'GET' && query.has('list-type')) {
+      const folders = new Set(versions.map((version) => version.key.split('/').slice(0, 2).join('/')));
+      const list = [...folders].map(
+        (folder) => `<CommonPrefixes><Prefix>${folder}/</Prefix></CommonPrefixes>`,
+      );
+      return xml(
+        `<ListBucketResult><Prefix>clips/</Prefix><IsTruncated>false</IsTruncated>${list.join('')}</ListBucketResult>`,
+      );
+    }
     if (method === 'GET' && query.has('uploads')) {
       const found = [...uploads].filter(([, upload]) => upload.key.startsWith(prefix));
       const list = found.map(

@@ -38,14 +38,15 @@ ${ground}
 }
 
 export interface FrontPageOptions {
+  cloud?: boolean;
   /** The PC and NAS program is offered. */
   pc: boolean;
   /** The app itself is running. Without it there is nothing to sign in to yet. */
   app: boolean;
 }
 
-export function frontPage({ pc, app }: FrontPageOptions): string {
-  const line = `Automatic MP4 backup to ${pc ? 'Google Drive or your PC' : 'Google Drive'}.`;
+export function frontPage({ pc, app, cloud }: FrontPageOptions): string {
+  const line = cloud ? `Automatic MP4 backup to Everkeep cloud, Google Drive${pc ? ' or your PC' : ''}.` : `Automatic MP4 backup to ${pc ? 'Google Drive or your PC' : 'Google Drive'}.`;
   return night(
     'Own your Ring footage',
     `${line} ${PRICE}.`,
@@ -67,7 +68,12 @@ export interface Step {
   words: string;
 }
 
-export function howItWorksSteps(pc: boolean): Step[] {
+export function howItWorksSteps(pc: boolean, cloud = false): Step[] {
+  if (cloud) return [
+    { title: 'Choose your cameras', words: 'Right in the Ring app.' },
+    { title: 'Choose where to save', words: pc ? 'Everkeep cloud, Google Drive or your computer.' : 'Everkeep cloud or Google Drive.' },
+    { title: 'New clips save themselves', words: 'Plain MP4s with optional sound. Download cloud clips before the date in your plan-end email.' },
+  ];
   return [
     { title: 'Choose your cameras', words: 'Right in the Ring app.' },
     {
@@ -87,13 +93,13 @@ const PICTURES = [
   ['clips', 'Example clips saved to Google Drive'],
 ];
 
-export function howItWorksPage(pc: boolean): string {
+export function howItWorksPage(pc: boolean, cloud = false): string {
   return night(
     'How it works',
-    `Choose your cameras, connect Google Drive, and new clips save themselves. ${PRICE}.`,
+    cloud ? "Choose where to save your clips." : `Choose your cameras, connect Google Drive, and new clips save themselves. ${PRICE}.`,
     `<main class="how">
   <h1>How it works</h1>
-  <ol class="how-steps">${howItWorksSteps(pc)
+  <ol class="how-steps">${howItWorksSteps(pc, cloud)
     .map(
       ({ title, words }, index) => `<li>
     <div class="how-words"><span class="how-number" aria-hidden="true">${index + 1}</span><h2>${title}</h2><p>${words}</p></div>

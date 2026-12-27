@@ -65,6 +65,7 @@ export function summarize(input: {
     return { state: 'plan_ended', ...base, deletesAt: deletesAt(place.planEndedAt, limits) };
   }
   if (!place.saving) return { state: 'stopped', ...base };
-  if (usedBytes >= limitBytes) return { state: 'full', ...base };
+  // No paid camera: then nothing is saved anyway, and it is not the space that is missing.
+  if (limitBytes > 0 && usedBytes >= limitBytes) return { state: 'full', ...base };
   return { state: percent >= limits.warnPercent ? 'almost_full' : 'saving', ...base };
 }

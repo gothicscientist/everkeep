@@ -22,6 +22,8 @@ export interface BundleClipFile {
   bundleName: string;
   /** Google Drive file id, when stored in Google Drive. */
   driveFileId?: string;
+  /** The file in Everkeep cloud. Used before the one in Google Drive: only we can change it. */
+  cloudFileId?: string;
   bytes?: number;
   sha256?: string;
   /** Of the saved video, for the ZIP. Unknown for older records. */
@@ -90,8 +92,9 @@ export interface IncidentTimeline {
 }
 
 /**
- * What the download can hold right now: `ready` has videos in Google Drive, `drive_off` has them
- * there but Everkeep cannot reach them, and `elsewhere` has saved clips but none in Google Drive.
+ * What the download can hold right now: `ready` has videos in Google Drive or Everkeep cloud,
+ * `drive_off` has them only in Drive and Everkeep cannot reach them there, and `elsewhere` has
+ * saved clips but none in either.
  */
 export type ExportState = 'empty' | 'none_saved' | 'drive_off' | 'elsewhere' | 'ready';
 
@@ -99,19 +102,20 @@ export function exportState(timeline: IncidentTimeline, driveReady: boolean): Ex
   const { ringClips, manualClips } = timeline;
   if (ringClips.length + manualClips.length === 0) return 'empty';
   const files = [...ringClips.flatMap((c) => c.files), ...manualClips.map((c) => c.file)];
+  if (files.some((file) => file.cloudFileId)) return 'ready';
   if (files.some((file) => file.driveFileId)) return driveReady ? 'ready' : 'drive_off';
   return ringClips.some((c) => c.clip.status === 'saved') ? 'elsewhere' : 'none_saved';
 }
 
-/** Saved clips without a copy in Google Drive. The ZIP cannot hold them. */
+/** Saved clips without a copy in Google Drive or Everkeep cloud. The ZIP cannot hold them. */
 export function notInDrive(timeline: IncidentTimeline): TimelineRingClip[] {
   return timeline.ringClips.filter(
-    (c) => c.clip.status === 'saved' && !c.files.some((file) => file.driveFileId),
+    (c) => c.clip.status === 'saved' && !c.files.some((file) => file.driveFileId ?? file.cloudFileId),
   );
 }
 
 function durationOf(clip: ClipRecord): number | undefined {
-  const range = clip.saved ?? clip.recording;
+  const range = clip.saved ?? clip.cloud ?? clip.recording;
   if (!range || range.end <= range.start) return undefined;
   return Math.max(1, Math.round((range.end - range.start) / 1000));
 }
@@ -122,14 +126,15 @@ function buildRingFiles(
   timeZone: string,
   usedNames: Set<string>,
 ): BundleClipFile[] {
-  const saved = clip.saved;
+  const saved = clip.cloud ?? clip.saved;
+  const idOf = (id: string) => (clip.cloud ? { cloudFileId: id } : { driveFileId: id });
   if (saved?.files?.length) {
     return saved.files.map((file, index) => ({
       bundleName: uniqueZipName(
         file.name || clipPath(clip, timeZone, index + 1).name,
         usedNames,
       ),
-      driveFileId: file.id,
+      ...idOf(file.id),
       bytes: file.bytes,
       sha256: file.sha256,
       crc32: file.crc32,
@@ -139,7 +144,7 @@ function buildRingFiles(
   if (saved?.fileIds?.length) {
     return saved.fileIds.map((id, index) => ({
       bundleName: uniqueZipName(clipPath(clip, timeZone, index + 1).name, usedNames),
-      driveFileId: id,
+      ...idOf(id),
     }));
   }
   const pcCopy = copies.find((copy) => copy.status === 'saved');
@@ -218,6 +223,7 @@ export async function buildIncidentTimeline(
       file: {
         bundleName,
         driveFileId: manual.driveFileId,
+        cloudFileId: manual.cloudFileId,
         bytes: manual.bytes,
         sha256: manual.sha256,
         crc32: manual.crc32,
@@ -229,7 +235,7 @@ export async function buildIncidentTimeline(
   const times: number[] = [];
   for (const item of ringClips) {
     times.push(item.eventTime);
-    const end = item.clip.saved?.end ?? item.clip.recording?.end;
+    const end = item.clip.saved?.end ?? item.clip.cloud?.end ?? item.clip.recording?.end;
     if (end && end > item.eventTime) times.push(end);
   }
   for (const item of manualClips) {

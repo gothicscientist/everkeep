@@ -1,0 +1,167 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Optional, private Everkeep video storage. Separate from the server and database backups. See docs/CLOUD_STORAGE.md.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  ServerRoleName:
+    Type: String
+    AllowedPattern: '[a-zA-Z0-9+=,.@_-]{1,64}'
+    Description: Physical name of Role in this environment's server stack.
+  KeyId:
+    Type: String
+    AllowedPattern: '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}'
+    Description: ID of an existing single-Region, symmetric customer managed key in this project.
+  BucketPrefix:
+    Type: String
+    AllowedPattern: 'everkeep-[a-z0-9-]{1,24}-clips'
+    Description: Unique to this environment, for example everkeep-staging-clips.
+
+Rules:
+  Region:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, us-east-2]
+        AssertDescription: Create this stack only in us-east-2 (Ohio).
+
+Resources:
+  Clips:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The paid plan controls retention. Old clips must still play immediately.
+        must:
+          - Keep current clips until the app requests removal. Never expire them by age.
+          - Keep the key available. No replication, Object Lock or independent video backups.
+    Properties:
+      BucketNamespace: account-regional
+      BucketNamePrefix: !Ref BucketPrefix
+      AbacStatus: Enabled
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${KeyId}"
+            BucketKeyEnabled: true
+            BlockedEncryptionTypes: { EncryptionType: [SSE-C] }
+      LifecycleConfiguration:
+        Rules:
+          - Id: older-video
+            Prefix: clips/
+            Status: Enabled
+            # Include short clips below the default 128 KiB transition threshold.
+            ObjectSizeGreaterThan: "0"
+            Transitions:
+              - StorageClass: GLACIER_IR
+                TransitionInDays: 30
+          - Id: abandoned-uploads-and-overwritten-copies
+            Prefix: clips/
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+            NoncurrentVersionExpiration: { NoncurrentDays: 1 }
+
+  ClipsPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Protect clips even if another role later gains broad S3 permissions.
+        must:
+          - Only the server and its five-minute signed requests can read video over HTTPS.
+          - Preserve the bucket policy if the stack is removed.
+    Properties:
+      Bucket: !Ref Clips
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt Clips.Arn, !Sub "${Clips.Arn}/*"]
+            Condition: { Bool: { aws:SecureTransport: "false" } }
+          - Sid: OnlyServerReads
+            Effect: Deny
+            Principal: "*"
+            Action: [s3:GetObject, s3:GetObjectVersion]
+            Resource: !Sub "${Clips.Arn}/*"
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ServerRoleName}"
+          - Sid: RejectOldSignatures
+            Effect: Deny
+            Principal: "*"
+            Action: s3:GetObject
+            Resource: !Sub "${Clips.Arn}/*"
+            Condition:
+              NumericGreaterThan: { s3:signatureAge: "300000" }
+          # Absent headers use the enforced bucket defaults. UploadPart and completion
+          # inherit the key set at initiation and have no encryption headers themselves.
+          - Sid: RejectOtherEncryption
+            Effect: Deny
+            Principal: "*"
+            Action: s3:PutObject
+            Resource: !Sub "${Clips.Arn}/*"
+            Condition:
+              "Null": { s3:x-amz-server-side-encryption: "false" }
+              StringNotEquals: { s3:x-amz-server-side-encryption: "aws:kms" }
+          - Sid: RejectOtherKey
+            Effect: Deny
+            Principal: "*"
+            Action: s3:PutObject
+            Resource: !Sub "${Clips.Arn}/*"
+            Condition:
+              "Null": { s3:x-amz-server-side-encryption: "false" }
+              StringNotEquals:
+                s3:x-amz-server-side-encryption-aws-kms-key-id: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${KeyId}"
+
+  ClipAccess:
+    Type: AWS::IAM::RolePolicy
+    DependsOn: ClipsPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The server uploads, signs reads and removes every version or unfinished upload.
+        must:
+          - Allow key use only through S3 with this bucket's encryption context.
+          - No permissions to change bucket policies or retention settings.
+    Properties:
+      RoleName: !Ref ServerRoleName
+      PolicyName: !Ref Clips
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ListClipsAndUnfinishedUploads
+            Effect: Allow
+            Action: [s3:ListBucket, s3:ListBucketVersions, s3:ListBucketMultipartUploads]
+            Resource: !GetAtt Clips.Arn
+          - Sid: ManageClips
+            Effect: Allow
+            Action: [s3:PutObject, s3:GetObject, s3:DeleteObjectVersion, s3:AbortMultipartUpload]
+            Resource: !Sub "${Clips.Arn}/clips/*"
+          - Sid: UseBucketKey
+            Effect: Allow
+            Action: [kms:GenerateDataKey, kms:Decrypt]
+            Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${KeyId}"
+            Condition:
+              StringEquals:
+                kms:ViaService: !Sub "s3.${AWS::Region}.${AWS::URLSuffix}"
+                kms:EncryptionContext:aws:s3:arn: !GetAtt Clips.Arn
+
+Outputs:
+  CloudBucket:
+    Description: CLOUD_S3_BUCKET
+    Value: !Ref Clips
+  CloudKeyArn:
+    Description: CLOUD_KMS_KEY_ID
+    Value: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${KeyId}"

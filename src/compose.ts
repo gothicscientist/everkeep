@@ -8,9 +8,12 @@ import type { Destination } from './backup/destination.js';
 import { createHistoryCheck } from './backup/historyCheck.js';
 import { createKeep } from './backup/keep.js';
 import { createBackup } from './backup/worker.js';
+import { createClipBucket } from './cloud/bucket.js';
+import { createEverkeepCloud } from './cloud/everkeepCloud.js';
 import { awaitingRenewal, createRingBilling } from './billing/ring.js';
 import type {
   BillingConfig,
+  CloudConfig,
   CompanyDetails,
   Config,
   DriveConfig,
@@ -22,6 +25,7 @@ import { createDriveApi } from './drive/api.js';
 import { createDriveDestination } from './drive/destination.js';
 import { createGoogleOAuth } from './drive/oauth.js';
 import { createEmailTransport, type EmailTransport } from './email/ses.js';
+import { renderCloudPlanEndedEmail, renderCloudSpaceEmail } from './email/templates.js';
 import type { Logger } from './log.js';
 import { createRingClient } from './ring/client.js';
 import { createRingConnections } from './ring/connections.js';
@@ -29,8 +33,9 @@ import { createRingHttp } from './ring/http.js';
 import { createRingLinking } from './ring/linking.js';
 import { accountRouter } from './routes/account.js';
 import { alertsRouter } from './routes/alerts.js';
-import { archiveRouter } from './routes/archive.js';
+import { archiveRouter, RING_KEEPS_MS } from './routes/archive.js';
 import { authRouter } from './routes/auth.js';
+import { cloudRouter } from './routes/cloud.js';
 import { companionRouter } from './routes/companion.js';
 import { deletionRouter } from './routes/deletion.js';
 import { incidentsRouter } from './routes/incidents.js';
@@ -40,7 +45,8 @@ import { ringLinkingRouter } from './routes/ringLinking.js';
 import { uiRouter } from './routes/ui.js';
 import { ringWebhookRouter } from './routes/webhooks.js';
 import { createSessions } from './session.js';
-import type { Stores } from './store/types.js';
+import type { Stores, User } from './store/types.js';
+import { dateAndTime, DEFAULT_TIME_ZONE } from './time.js';
 import { createRingEventProcessor, type DeviceEventHandler } from './webhooks/processor.js';
 import { createQueue } from './webhooks/queue.js';
 import type { RingEvent } from './webhooks/ringEvent.js';
@@ -56,6 +62,8 @@ export interface ComposeDeps {
   billing: BillingConfig;
   drive?: DriveConfig;
   email?: EmailConfig;
+  /** Everkeep cloud. Also with its switch off, so that what was deleted still goes. */
+  cloud?: CloudConfig;
   /** Optional custom email transport (used by tests). */
   emailTransport?: EmailTransport;
   /** Lets customers pair the PC and NAS program. */
@@ -153,8 +161,11 @@ export function compose(deps: ComposeDeps) {
     client,
     connections,
     testAccountIds: deps.billing.testAccountIds,
-    onActivated: (accountId, deviceIds, since) =>
-      stores.clips.retryAfterPayment(accountId, deviceIds, since, (deps.now ?? Date.now)()),
+    async onActivated(accountId, deviceIds, since) {
+      // First, because the clips that are tried again may go there.
+      await cloud?.checkPlan(accountId);
+      await stores.clips.retryAfterPayment(accountId, deviceIds, since, (deps.now ?? Date.now)());
+    },
     onRevoked: async (accountId, deviceIds) => {
       const cameras = new Map(
         (await stores.cameras.list([accountId])).map((camera) => [camera.deviceId, camera]),
@@ -175,6 +186,58 @@ export function compose(deps: ComposeDeps) {
     },
     now: deps.now,
   });
+
+  const cloud = deps.cloud && createCloud(deps.cloud);
+  function createCloud(settings: CloudConfig) {
+    /** Sends an email about the clips we hold. Without a mail service it is tried again later. */
+    const write = async (
+      user: User,
+      at: number,
+      render: (common: {
+        openUrl: string;
+        emailsUrl: string;
+        companyName: string;
+        postalAddress: string;
+        day: string;
+      }) => ReturnType<typeof renderCloudSpaceEmail>,
+    ) => {
+      if (!emailTransport) throw new Error('No mail service is configured');
+      const { date } = dateAndTime(at, user.timeZone ?? DEFAULT_TIME_ZONE);
+      await emailTransport.send({
+        to: user.email,
+        ...render({
+          openUrl: `${config.publicBaseUrl}/cloud/download`,
+          emailsUrl: `${config.publicBaseUrl}/settings/emails`,
+          companyName,
+          postalAddress,
+          day: date,
+        }),
+      });
+    };
+    return createEverkeepCloud({
+      stores,
+      bucket: createClipBucket(settings, deps.fetch, { now: deps.now }),
+      limits: settings.limits,
+      enabled: settings.enabled,
+      billing,
+      tell: {
+        almostFull: (user, { percent, state, resetsAt }) =>
+          write(user, resetsAt, ({ day, ...common }) =>
+            renderCloudSpaceEmail({ ...common, percent, full: state === 'full', resetsOn: day }),
+          ),
+        planEnded: (user, deletesAt) =>
+          write(user, deletesAt, ({ day, ...common }) =>
+            renderCloudPlanEndedEmail({ ...common, deletedOn: day }),
+          ),
+      },
+      logger,
+      now: deps.now,
+    });
+  }
+  // The store put every file on the list in the same step. This only does not let it wait.
+  if (cloud) connections.onRemoval(async () => cloud.deleteSoon());
+  /** For the pages: only with the switch on. */
+  const shownCloud = cloud?.enabled ? cloud : undefined;
 
   /** Google Drive or a computer was connected since the last check for missed clips. */
   const justConnected = new Set<string>();
@@ -213,6 +276,7 @@ export function compose(deps: ComposeDeps) {
     connections,
     billing,
     destination,
+    cloud: shownCloud,
     logger,
   });
   const coverage = createCoverage({
@@ -228,12 +292,16 @@ export function compose(deps: ComposeDeps) {
     client,
     connections,
     billing,
-    destination,
+    destination: {
+      ready: async (accountId: string) =>
+        (await destination.ready(accountId)) ||
+        (await shownCloud?.destination.ready(accountId)) === true,
+    },
     isCurrent: (accountId) => billing.answered(accountId) === true && coverage.isCurrent(accountId),
     logger,
     now: deps.now,
   });
-  const keep = createKeep({ stores, billing, drive: drive?.destination, logger, now: deps.now });
+  const keep = createKeep({ stores, billing, drive: drive?.destination, cloud, logger, now: deps.now });
   const companion = deps.companion
     ? companionRouter({
         sessions,
@@ -259,6 +327,10 @@ export function compose(deps: ComposeDeps) {
       publicBaseUrl: config.publicBaseUrl,
       coverage,
       drive,
+      cloud: shownCloud && {
+        place: shownCloud.place(RING_KEEPS_MS),
+        onStarted: (accountId) => void justConnected.add(accountId),
+      },
       companionSection: companion?.section,
     }),
     archiveRouter({
@@ -268,6 +340,7 @@ export function compose(deps: ComposeDeps) {
       connections,
       logger,
       drive: drive?.destination,
+      cloud: shownCloud,
       pc: companion !== undefined,
       coverage,
     }),
@@ -276,6 +349,7 @@ export function compose(deps: ComposeDeps) {
       stores,
       coverage,
       drive: drive?.destination,
+      cloud: shownCloud,
       pc: companion !== undefined,
     }),
     keepRouter({
@@ -293,6 +367,7 @@ export function compose(deps: ComposeDeps) {
       logger,
       publicBaseUrl: config.publicBaseUrl,
       drive: drive?.destination,
+      cloud: shownCloud,
       pc: companion !== undefined,
       coverage,
     }),
@@ -321,12 +396,31 @@ export function compose(deps: ComposeDeps) {
     mustFinish: (event) => event.type === 'app_integration_removed',
     logger,
   });
+  if (cloud) {
+    routers.push(
+      cloudRouter({
+        sessions,
+        stores,
+        cloud,
+        logger,
+        publicBaseUrl: config.publicBaseUrl,
+      }),
+    );
+  }
   routers.push(ringWebhookRouter({ hmacKey: ring.hmacKey, queue }));
-  routers.push(publicPagesRouter({ company: deps.company, pc: companion !== undefined, app: true }));
+  routers.push(
+    publicPagesRouter({
+      company: deps.company,
+      pc: companion !== undefined,
+      cloud: shownCloud && deps.cloud?.limits,
+      app: true,
+    }),
+  );
 
   const alerts = createAlertEngine({
     stores,
     drive: drive?.destination,
+    cloud: shownCloud,
     async askCameras(accountId) {
       const { cameras, asOf } = await coverage.list(accountId);
       return asOf === undefined && coverage.isPlanCurrent(accountId) ? cameras : undefined;
@@ -362,6 +456,7 @@ export function compose(deps: ComposeDeps) {
         });
       }
     }
+    await cloud?.checkPlan(accountId);
   }
 
   function checkHistory(only?: string[]): Promise<void> {
@@ -469,6 +564,7 @@ export function compose(deps: ComposeDeps) {
     checkNew,
     cipher,
     client,
+    cloud,
     connections,
     coverage,
     emailAuth,

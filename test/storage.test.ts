@@ -240,6 +240,14 @@ describe('after a restart', () => {
       ALTER TABLE users DROP COLUMN save_sound;
       ALTER TABLE users DROP COLUMN keep_months;
       DROP TABLE removals;
+      DROP TRIGGER cloud_clip_gone;
+      DROP TRIGGER cloud_clip_saved;
+      DROP TRIGGER cloud_manual_saved;
+      DROP TRIGGER cloud_clip_changed;
+      DROP TRIGGER cloud_manual_gone;
+      DROP TABLE cloud;
+      DROP TABLE cloud_uploads;
+      DROP TABLE cloud_deletions;
       PRAGMA user_version = 8;`);
     db.close();
 

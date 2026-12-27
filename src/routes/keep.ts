@@ -9,7 +9,7 @@ import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
 import { KEEP_MONTHS, type KeepMonths, type Stores } from '../store/types.js';
 import { send, SIGN_IN } from './account.js';
-import { KEEP_WORDS } from './archive.js';
+import { inWords, KEEP_WORDS } from './archive.js';
 
 export interface KeepRouterDeps {
   sessions: Sessions;
@@ -24,15 +24,15 @@ export interface KeepRouterDeps {
 const BACK = '<p><a href="/settings">Back to Settings</a></p>';
 const FOREVER = 'forever';
 
-export const keepWords = (months: KeepMonths | undefined): string =>
-  months ? KEEP_WORDS[months] : 'Forever';
+export const keepWords = (months: KeepMonths | undefined, cloud = false): string =>
+  months ? KEEP_WORDS[months] : cloud ? 'As long as your plan' : 'Forever';
 
 /** The choices, for the Settings page. */
-export function keepSelect(saved: KeepMonths | undefined): string {
+export function keepSelect(saved: KeepMonths | undefined, cloud = false): string {
   const options = [undefined, ...KEEP_MONTHS]
     .map(
       (months) =>
-        `<option value="${months ?? FOREVER}"${months === saved ? ' selected' : ''}>${keepWords(months)}</option>`,
+        `<option value="${months ?? FOREVER}"${months === saved ? ' selected' : ''}>${keepWords(months, cloud)}</option>`,
     )
     .join('');
   return `<label>Keep clips for <select name="months">${options}</select></label>`;
@@ -73,8 +73,12 @@ export function keepRouter(deps: KeepRouterDeps): Router {
     const inDrive =
       deps.drive &&
       (await Promise.all(accountIds.map((id) => stores.drive.get(id)))).some(Boolean);
+    const inCloud = (
+      await Promise.all(accountIds.map((id) => stores.cloud.holdsFiles(id)))
+    ).some(Boolean);
     const ways = [
       ...(inDrive ? ['go to the trash in Google Drive'] : []),
+      ...(inCloud ? ['are deleted from Everkeep cloud'] : []),
       ...(computers.length > outdated.length ? ['are deleted from your PC or NAS'] : []),
     ];
     const count = await keep.count(user, accountIds, months);
@@ -87,7 +91,7 @@ export function keepRouter(deps: KeepRouterDeps): Router {
       200,
       count > 0 ? `Remove ${clips}?` : `Keep clips for ${KEEP_WORDS[months]}?`,
       `<section class="panel stack-sm">
-<p>Clips older than ${KEEP_WORDS[months]} ${ways.join(' and ') || 'are removed'}. Clips in an incident stay.</p>
+<p>Clips older than ${KEEP_WORDS[months]} ${inWords(ways) || 'are removed'}. Clips in an incident stay.</p>
 ${names ? `<p class="sub">Clips on ${names} stay until you update Everkeep there.</p>` : ''}
 <form class="row" method="post" action="/api/settings/keep">
 <input type="hidden" name="months" value="${months}">

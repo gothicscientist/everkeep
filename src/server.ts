@@ -4,6 +4,7 @@ import { createApp } from './app.js';
 import { compose } from './compose.js';
 import {
   loadBillingConfig,
+  loadCloudConfig,
   loadCompanionEnabled,
   loadCompanionPackagesDir,
   loadCompanyDetails,
@@ -40,6 +41,7 @@ async function start() {
   const ring = loadRingConfig(env);
   const { company, missing } = loadCompanyDetails(env);
   const companion = loadCompanionEnabled(env);
+  const cloud = loadCloudConfig(env);
   if (!company) logger.info('the public pages are off', { missing: missing.join(', ') });
   if (!ring) {
     logger.info('ring is not configured: only the health check and the public pages are served');
@@ -49,7 +51,7 @@ async function start() {
         logger,
         trustedProxies: config.trustedProxies,
         notReady: () => 'not_configured',
-        routers: [publicPagesRouter({ company, pc: companion, app: false })],
+        routers: [publicPagesRouter({ company, pc: companion, cloud: cloud?.enabled ? cloud.limits : undefined, app: false })],
       }),
       begin: () => {},
       clips: async () => {},
@@ -75,6 +77,7 @@ async function start() {
     billing: loadBillingConfig(env),
     drive: loadDriveConfig(env),
     email: loadEmailConfig(env),
+    cloud,
     companion,
     companionPackagesDir: loadCompanionPackagesDir(env),
     company,
@@ -137,7 +140,14 @@ async function start() {
   // Also at startup: a server that restarts often must still refresh tokens.
   maintain().catch(() => logger.error('scheduled work failed'));
   void backUpDatabase();
+  const deleteFromCloud = async () => services.cloud?.runDeletions();
+  const reportUnknown = async () => services.cloud?.reportUnknown();
+  // A deletion that a restart stopped goes on at once.
+  deleteFromCloud().catch(() => logger.error('cloud deletions failed'));
+  reportUnknown().catch(() => logger.error('cloud folders not compared'));
   const timers = [
+    every(60_000, deleteFromCloud, 'cloud deletions failed'),
+    every(24 * 60 * 60_000, reportUnknown, 'cloud folders not compared'),
     every(6 * 60 * 60_000, maintain, 'scheduled work failed'),
     every(30 * 60_000, services.checkNew, 'check of new customers failed'),
     every(60_000, services.checkConnected, 'check after connecting drive failed'),
@@ -156,6 +166,7 @@ async function start() {
       stopping = true;
       services.historyCheck.stop();
       services.keep.stop();
+      services.cloud?.stop();
       timers.forEach(clearInterval);
     },
     clips: services.backup.stop,
@@ -166,6 +177,7 @@ async function start() {
         services.maintainIdle(),
         services.alerts.idle(),
         services.keep.idle(),
+        services.cloud?.idle(),
         databaseBackup?.idle(),
       ]);
       // Flush deletion records last so any in-flight removal or deletion above is persisted off-machine.

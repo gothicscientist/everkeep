@@ -96,17 +96,32 @@ export function planLater(ended?: string): string {
 export interface SavedPlaces {
   drive: boolean;
   pc: boolean;
+  /** We hold them, so after the plan they do not stay for good. */
+  cloud?: boolean;
 }
 
 /** Where saved clips are. Someone who saves only to a computer has nothing in Drive. */
 export const placeWords = ({ drive, pc }: SavedPlaces): string =>
   !pc ? 'in Drive' : drive ? 'in your Drive, PC or NAS' : 'on your PC or NAS';
 
+/** What happens to saved clips once the plan is over. */
+export const afterPlan = (places: SavedPlaces, count?: number): string => {
+  const own = places.drive || places.pc;
+  const cloud =
+    'Clips in Everkeep cloud can be downloaded for a limited time after the plan ends. We email you the date they are deleted.';
+  if (places.cloud && !own) return cloud;
+  const words =
+    count === undefined
+      ? `Saved clips stay ${placeWords(places)}.`
+      : count === 1
+        ? `Your saved clip stays ${placeWords(places)}.`
+        : `Your ${count.toLocaleString('en-US')} saved clips stay ${placeWords(places)}.`;
+  // The number counts every clip, so it is not said of two places that differ.
+  return places.cloud ? `Clips stay ${placeWords(places)}. ${cloud}` : words;
+};
+
 export function clipsStay(saved: number, places: SavedPlaces): string {
-  if (saved === 0) return '';
-  return saved === 1
-    ? `Your saved clip stays ${placeWords(places)}.`
-    : `Your ${saved.toLocaleString('en-US')} saved clips stay ${placeWords(places)}.`;
+  return saved === 0 ? '' : afterPlan(places, saved);
 }
 
 export function checkedNotice(

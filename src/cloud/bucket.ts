@@ -48,6 +48,8 @@ export interface ClipBucket {
   read(key: string, bytes: number, stop?: AbortSignal): AsyncGenerator<Buffer>;
   /** Works for 5 minutes. `download` is the file name to save it under. */
   link(key: string, download?: string): Promise<string>;
+  /** The folders of all customers. */
+  folders(): Promise<string[]>;
   /** Deletes for good everything at `prefix`: a file, or a folder that ends in "/". */
   purge(prefix: string): Promise<Purged>;
 }
@@ -172,18 +174,24 @@ export function createClipBucket(
     let removed = 0;
     for (;;) {
       const xml = await text('GET', `?${list}&prefix=${encodeURIComponent(prefix)}`);
+      const root = list === 'uploads' ? 'ListMultipartUploadsResult' : 'ListVersionsResult';
+      if (!new RegExp('<' + root + '[ >]').test(xml) || !xml.trimEnd().endsWith('</' + root + '>')) {
+        throw new Error("The clip bucket's list cannot be read");
+      }
       const paths = [...xml.matchAll(entry)].map(([found]) => {
         const key = field(found, 'Key');
         // Never trust a list with what it deletes.
-        if (!key.startsWith(prefix)) throw new Error('The clip bucket listed another folder');
-        return path(found, key.split('/').map(encodeURIComponent).join('/'));
+        if (!key.startsWith(prefix) || (!prefix.endsWith('/') && key !== prefix)) {
+          throw new Error('The clip bucket listed another folder');
+        }
+        return path(found, file(key));
       });
       if (paths.length === 0) {
         // An answer we cannot read must not pass for "all gone".
-        if (!/<(ListVersionsResult|ListMultipartUploadsResult)[\s>]/.test(xml)) {
+        if (!xml.includes('<IsTruncated>false</IsTruncated>') ||
+            /<(Version|DeleteMarker|Upload)[\s>]/.test(xml)) {
           throw new Error("The clip bucket's list cannot be read");
         }
-        if (/<IsTruncated>true</.test(xml)) throw new Error("The clip bucket's list is not whole");
         return removed;
       }
       await removeAll(paths);
@@ -272,6 +280,21 @@ export function createClipBucket(
         expiresSeconds: LINK_SECONDS,
         now: new Date(now()),
       });
+    },
+
+    async folders() {
+      const found: string[] = [];
+      for (let after = ''; ; ) {
+        const xml = await text(
+          'GET',
+          `?list-type=2&delimiter=${encodeURIComponent('/')}&prefix=${encodeURIComponent('clips/')}${after}`,
+        );
+        for (const [entry] of xml.matchAll(/<CommonPrefixes>[\s\S]*?<\/CommonPrefixes>/g)) {
+          found.push(field(entry, 'Prefix'));
+        }
+        if (!/<IsTruncated>true</.test(xml)) return found;
+        after = `&continuation-token=${encodeURIComponent(field(xml, 'NextContinuationToken'))}`;
+      }
     },
 
     async purge(prefix) {

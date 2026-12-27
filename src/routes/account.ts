@@ -41,7 +41,10 @@ import {
 } from '../ui/ringSettings.js';
 import { accountLabels, planState, savedPlaces } from './accountState.js';
 
+import { type CloudPlace, leftOut } from '../ui/cloud.js';
+
 export interface AccountRouterDeps {
+  cloud?: { place: CloudPlace; onStarted: (accountId: string) => void };
   sessions: Sessions;
   stores: Stores;
   cipher: TokenCipher;
@@ -186,6 +189,7 @@ export function accountRouter(deps: AccountRouterDeps): Router {
   const router = Router();
   const now = deps.now ?? Date.now;
   const form = express.urlencoded({ extended: false, limit: '4kb' });
+  const toClips = '<p><a href="/clips">Back to Clips</a></p>';
   const back = '<p><a href="/ring/linked">Back to your cameras</a></p>';
 
   async function signedIn(req: Request) {
@@ -738,6 +742,62 @@ ${user.tourSeen || connections.length === 0 ? '' : tour({ auto: true, pc: deps.c
       STATE_CONTEXT,
     );
     res.redirect(303, deps.drive.oauth.authorizeUrl(state));
+  });
+
+  /** The customer's own tap. Nothing else starts saving to Everkeep cloud. */
+  router.post('/api/cloud/start', form, async (req, res) => {
+    const user = await signedIn(req);
+    if (!deps.cloud || !user || req.get('origin') !== deps.publicBaseUrl) {
+      send(res, 403, 'Request refused', SIGN_IN);
+      return;
+    }
+    const connection = await ownConnection(user.id, req.body?.accountId);
+    const timeZone: unknown = req.body?.timeZone;
+    if (!connection || typeof timeZone !== 'string' || !isTimeZone(timeZone)) {
+      send(res, 400, 'Something is missing', back);
+      return;
+    }
+    await deps.stores.users.setTimeZone(user.id, timeZone);
+    await deps.cloud.place.start(connection.accountId);
+    deps.cloud.onStarted(connection.accountId);
+    // Clips says what happens next, in every state.
+    res.redirect(303, '/clips');
+  });
+
+  /** A clip that the monthly space left out, saved because the customer asks for it. */
+  router.post('/api/cloud/save', form, async (req, res) => {
+    const user = await signedIn(req);
+    if (!deps.cloud || !user || req.get('origin') !== deps.publicBaseUrl) {
+      send(res, 403, 'Request refused', SIGN_IN);
+      return;
+    }
+    const clipId: unknown = req.body?.clipId;
+    const clip = typeof clipId === 'string' ? await deps.stores.clips.get(clipId) : undefined;
+    if (!clip || !leftOut(clip) || !(await ownConnection(user.id, clip.accountId))) {
+      send(res, 400, 'Something is missing', toClips);
+      return;
+    }
+    if (!(await deps.cloud.place.save(clip))) {
+      send(res, 409, 'Ring no longer has this clip', toClips);
+      return;
+    }
+    res.redirect(303, '/clips');
+  });
+
+  router.post('/api/cloud/stop', form, async (req, res) => {
+    const user = await signedIn(req);
+    if (!deps.cloud || !user || req.get('origin') !== deps.publicBaseUrl) {
+      send(res, 403, 'Request refused', SIGN_IN);
+      return;
+    }
+    const connection = await ownConnection(user.id, req.body?.accountId);
+    if (!connection) {
+      send(res, 400, 'Something is missing', back);
+      return;
+    }
+    await deps.cloud.place.stop(connection.accountId);
+    // That page shows where clips go now, or asks again.
+    res.redirect(303, '/ring/linked');
   });
 
   router.post('/api/drive/disconnect', form, async (req, res) => {

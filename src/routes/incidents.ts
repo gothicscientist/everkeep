@@ -13,6 +13,8 @@ import type { Coverage } from '../backup/coverage.js';
 import { NoDestinationError } from '../backup/destination.js';
 import { safeName } from '../backup/naming.js';
 import { DriveError } from '../drive/api.js';
+import { type EverkeepCloud, MonthlySpaceError } from '../cloud/everkeepCloud.js';
+import { BucketError } from '../cloud/bucket.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml } from '../html.js';
 import { bundleVideos } from '../incidents/bundle.js';
@@ -77,6 +79,11 @@ export interface IncidentsRouterDeps {
   logger: Logger;
   publicBaseUrl: string;
   drive?: DriveDestination;
+  /** Everkeep cloud, with its switch on. */
+  cloud?: Pick<
+    EverkeepCloud,
+    'destination' | 'saveParts' | 'info' | 'read' | 'summary' | 'deleteSoon'
+  >;
   /** The PC and NAS program is switched on. */
   pc?: boolean;
   coverage: Pick<Coverage, 'isCurrent' | 'checkFirst'>;
@@ -169,7 +176,7 @@ function newIncidentForm(buttonLabel: string): string {
 }
 
 export function incidentsRouter(deps: IncidentsRouterDeps): Router {
-  const { sessions, stores, logger, publicBaseUrl, drive } = deps;
+  const { sessions, stores, logger, publicBaseUrl, drive, cloud } = deps;
   const pcEnabled = deps.pc ?? false;
   const maxUploadBytes = deps.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
   const inUploadTurn = createUploadTurns(UPLOADS_AT_ONCE, UPLOADS_PER_CUSTOMER);
@@ -364,6 +371,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     const cameras = allCameras.filter((c) => !c.removedAt);
     const cameraById = new Map<string, CameraRecord>(allCameras.map((c) => [c.deviceId, c]));
     const recentClips = await stores.clips.listByAccount(incident.accountId, { limit: 50 });
+    const cloudReady = await cloud?.destination.ready(incident.accountId);
     const attachedIds = new Set(timeline.ringClips.map((c) => c.clip.id));
     const availableClips = recentClips.filter(
       (c) => !attachedIds.has(c.id) && c.status !== 'removed',
@@ -386,14 +394,14 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     let heroHtml: string;
     if (totalClips === 0) {
       const nextStepCopy =
-        availableClips.length > 0 || driveReady
+        availableClips.length > 0 || driveReady || cloudReady
           ? 'Then download them as one ZIP and PDF.'
           : 'Clips and your own MP4s are kept in your Google Drive.';
       const notesPdfBtn = incident.note.trim()
         ? `<div class="row"><a class="btn soft" data-pdf href="/incidents/${encodedId}/summary.pdf"><span>Download summary (PDF)</span></a></div>
   <p class="pack-status" data-export-status role="status"></p>`
         : '';
-      const driveLinkBtn = !driveReady
+      const driveLinkBtn = !driveReady && !cloudReady
         ? `<div class="row"><a class="btn gold" href="/ring/linked"><span>Connect Google Drive</span></a></div>`
         : '';
       heroHtml = `<section class="panel inc-empty-guide">
@@ -611,6 +619,12 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     const oneDay = laneBarHtml !== '' && dayOf(timeline.windowStart) === dayOf(timeline.windowEnd);
     const onDay = (date: string) => (oneDay ? '' : ` <span>${date}</span>`);
 
+    const videoLinks = (path: string, count: number) =>
+      cloud ? Array.from({ length: count }, (_, index) => {
+        const which = count > 1 ? ` part ${index + 1}` : '';
+        const url = path + (index ? `?part=${index + 1}` : '');
+        return `<div class="row"><a href="${url}">Play${which}</a><a href="${url}${index ? '&amp;' : '?'}download=1">Download${which}</a></div>`;
+      }).join('') : '';
     const entriesHtml =
       timeline.entries.length > 0
         ? `<ul class="rows inc-rows">${timeline.entries
@@ -639,7 +653,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   <span class="thumb owner"><span class="thumb-label" aria-hidden="true">MP4</span><span class="tick busy" aria-hidden="true">+</span></span>
   <div class="grow inc-row-body">
     <div class="inc-row-top"><strong>${escapeHtml(item.cameraName)}</strong> <span class="tag">Added</span></div>
-    <p class="inc-row-sub dots"><span>${when.time}</span>${dur ? ` <span>${dur}</span>` : ''}${onDay(when.date)}</p>
+    <p class="inc-row-sub dots"><span>${when.time}</span>${dur ? ` <span>${dur}</span>` : ''}${onDay(when.date)}</p>${item.manual.cloudFileId ? videoLinks(`/cloud/manual/${encodedId}/${encodeURIComponent(item.manual.id)}`, 1) : ''}
   </div>
   <form class="inline" method="post" action="/api/incidents/${encodedId}/manual/${encodeURIComponent(item.manual.id)}/remove"><button class="icon-btn" type="submit" title="Remove from incident" aria-label="${escapeHtml(`Remove from incident: ${item.cameraName}, ${when.time}`)}">×</button></form>
 </li>`;
@@ -671,7 +685,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
   <span class="thumb">${picture}${clipTick(item.clip.status)}</span>
   <div class="grow inc-row-body">
     <div class="inc-row-top dots"><strong>${escapeHtml(item.eventLabel)}</strong> <span class="inc-row-meta">${escapeHtml(item.cameraName)}</span></div>
-    <p class="inc-row-sub dots"><span>${when.time}</span>${dur ? ` <span>${dur}</span>` : ''}${onDay(when.date)}${statusExtra}</p>
+    <p class="inc-row-sub dots"><span>${when.time}</span>${dur ? ` <span>${dur}</span>` : ''}${onDay(when.date)}${statusExtra}</p>${videoLinks(`/clips/${encodeURIComponent(item.clip.id)}/video`, item.clip.cloud?.fileIds.length ?? 0)}
   </div>
   <form class="inline" method="post" action="/api/incidents/${encodedId}/clips/${encodeURIComponent(item.clip.id)}/remove"><button class="icon-btn" type="submit" title="Remove from incident" aria-label="${escapeHtml(`Remove from incident: ${item.eventLabel}, ${item.cameraName}, ${when.time}`)}">×</button></form>
 </li>`;
@@ -735,12 +749,12 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       )
       .join('');
 
-    const uploadSection = `<details class="panel inc-disclosure"${totalClips === 0 && availableClips.length === 0 && driveReady ? ' open' : ''}>
+    const uploadSection = `<details class="panel inc-disclosure"${totalClips === 0 && availableClips.length === 0 && (driveReady || cloudReady) ? ' open' : ''}>
   <summary><span>Add your own MP4 clip</span></summary>
   <div class="inc-disclosure-body">
-    <p class="sub">From an encrypted camera or a neighbor. Kept in your Google Drive, marked Added by you.</p>
+    <p class="sub">From an encrypted camera or a neighbor. Kept in ${!driveReady && cloudReady ? 'Everkeep cloud' : 'your Google Drive'}, marked Added by you.</p>
     ${
-      driveReady
+      driveReady || cloudReady
         ? `<form class="stack-sm" method="post" action="/api/incidents/${encodedId}/upload" enctype="multipart/form-data" data-upload>
       <label>Camera <select name="deviceId"><option value="">Other camera (type name below)</option>${cameraOptions}</select></label>
       <label>Or camera name <input name="cameraName" maxlength="${MAX_CAMERA_NAME_LEN}" placeholder="e.g. Neighbor driveway"></label>
@@ -768,8 +782,10 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
 
     const clipsAfter = user.keepMonths
       ? `Clips older than ${KEEP_WORDS[user.keepMonths]} are then removed too.`
-      : `Saved clips stay in your Google Drive${pcEnabled ? ' and on your computer' : ''}.`;
-    const keepCopy = `Removes this incident and its notes. ${clipsAfter}`;
+      : cloud && (cloudReady || timeline.ringClips.some((item) => item.clip.cloud))
+        ? 'Saved camera clips stay where you saved them.'
+        : `Saved clips stay in your Google Drive${pcEnabled ? ' and on your computer' : ''}.`;
+    const keepCopy = `Removes this incident and its notes. ${clipsAfter}${timeline.manualClips.some((m) => m.manual.cloudFileId) ? ' MP4s you added here in Everkeep cloud are deleted.' : ''}`;
 
     const deleteSection = `<details class="panel inc-danger" data-delete-incident>
   <summary><span>Delete incident</span></summary>
@@ -847,6 +863,7 @@ ${notesPreviewHtml}
       return;
     }
     await stores.incidents.delete(found.incident.id);
+    cloud?.deleteSoon();
     res.redirect(303, '/incidents');
   });
 
@@ -903,6 +920,7 @@ ${notesPreviewHtml}
       return;
     }
     await stores.incidents.removeManualClip(found.incident.id, req.params.manualId);
+    cloud?.deleteSoon();
     res.redirect(303, `/incidents/${encodeURIComponent(found.incident.id)}`);
   });
 
@@ -980,23 +998,28 @@ ${notesPreviewHtml}
       try {
         upload = await openUpload(req, maxUploadBytes);
         const { date, time, ...clip } = await details(upload);
-        if (!drive || !(await drive.ready(incident.accountId))) throw new NoDestinationError();
+        const toDrive = drive && (await drive.ready(incident.accountId)) ? drive : undefined;
+        const toCloud =
+          !toDrive && (await cloud?.destination.ready(incident.accountId)) ? cloud : undefined;
+        if (!toDrive && !toCloud) throw new NoDestinationError();
 
         const id = randomUUID();
         const { parts, info } = checkedParts(upload, maxUploadBytes);
         await stores.watchErasures(async (watch) => {
-          const driveFileId = await drive.saveParts(
-            incident.accountId,
-            {
-              folders: [
-                { key: 'manual:root', name: 'Added clips' },
-                { key: `manual:day:${date}`, name: date },
-              ],
-              name: `${safeName(clip.cameraName, 'Camera')} ${time.replace(':', '-')} ${clip.fileName}`,
-              key: `manual:${id}`,
-            },
-            parts,
-          );
+          const fileId = toDrive
+            ? await toDrive.saveParts(
+                incident.accountId,
+                {
+                  folders: [
+                    { key: 'manual:root', name: 'Added clips' },
+                    { key: `manual:day:${date}`, name: date },
+                  ],
+                  name: `${safeName(clip.cameraName, 'Camera')} ${time.replace(':', '-')} ${clip.fileName}`,
+                  key: `manual:${id}`,
+                },
+                parts,
+              )
+            : await toCloud!.saveParts(incident.accountId, parts);
           if (!watch.erased(incident.accountId)) {
             const { bytes, sha256, crc32, durationSec } = info();
             saved = await stores.incidents.addManualClip({
@@ -1008,11 +1031,13 @@ ${notesPreviewHtml}
               bytes,
               sha256,
               crc32,
-              driveFileId,
+              ...(toDrive ? { driveFileId: fileId } : { cloudFileId: fileId }),
               createdAt: now(),
             });
           }
-          if (!saved) await drive.remove(incident.accountId, driveFileId).catch(() => {});
+          if (!saved) {
+            await (toDrive ?? toCloud!.destination).remove(incident.accountId, fileId).catch(() => {});
+          }
         });
       } catch (error) {
         upload?.discard();
@@ -1022,6 +1047,22 @@ ${notesPreviewHtml}
         }
         if (error instanceof NoDestinationError) {
           refuse(400, 'Google Drive not connected', 'Connect Google Drive before adding a clip.');
+          return;
+        }
+        if (error instanceof MonthlySpaceError) {
+          refuse(400, 'Monthly space used', 'Your monthly space in Everkeep cloud is used.');
+          return;
+        }
+        if (error instanceof BucketError) {
+          logger.error('manual clip upload failed', {
+            accountId: incident.accountId,
+            status: error.status,
+          });
+          refuse(
+            502,
+            'Upload failed',
+            'Everkeep cloud could not save that file right now. Try again in a moment.',
+          );
           return;
         }
         if (error instanceof DriveError) {
@@ -1105,6 +1146,7 @@ ${notesPreviewHtml}
         ],
         {
           drive: driveReady ? drive : undefined,
+          cloud,
           accountId: incident.accountId,
           stop: gone.signal,
           logger,

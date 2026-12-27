@@ -108,7 +108,7 @@ export function presignS3Get(
     'UNSIGNED-PAYLOAD',
   ]);
   add('X-Amz-Signature', signature);
-  return url.href;
+  return url.href.replaceAll('+', '%20');
 }
 
 /** Computes AWS Signature Version 4 headers for an HTTP request. */

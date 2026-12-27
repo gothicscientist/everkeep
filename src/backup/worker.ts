@@ -9,8 +9,8 @@
  * Several customers are served at once, each with one recording at a time: a long
  * recording of one does not hold up the others, and nobody's folders are made twice.
  *
- * Google Drive copies are made here. A paired PC or NAS fetches its own copy:
- * this worker only works out which recording it should ask for.
+ * Copies in Google Drive and Everkeep cloud are made here, from one download. A paired PC or
+ * NAS fetches its own copy: this worker only works out which recording it should ask for.
  */
 import { createHash } from 'node:crypto';
 import { crc32 } from 'node:zlib';
@@ -20,7 +20,7 @@ import type { Logger } from '../log.js';
 import { isMp4, type RingClient, type RingDevice, type RingHistoryEvent } from '../ring/client.js';
 import { NeedsRelinkError, type RingConnections } from '../ring/connections.js';
 import { RingApiError } from '../ring/http.js';
-import type { ClipRecord, NotSavedReason, Stores } from '../store/types.js';
+import type { ClipRecord, NotSavedReason, SavedRange, Stores } from '../store/types.js';
 import type { RingEvent } from '../webhooks/ringEvent.js';
 import { type ClipFile, type Destination, NoDestinationError } from './destination.js';
 import { createMemoryBudget } from './memoryBudget.js';
@@ -59,7 +59,10 @@ export interface BackupOptions {
   client: RingClient;
   connections: RingConnections;
   billing: Billing;
+  /** Google Drive. */
   destination: Destination;
+  /** Everkeep cloud, when the server has it. */
+  cloud?: { destination: Destination; hasRoom(accountId: string): Promise<boolean> };
   logger: Logger;
   now?: () => number;
   maxParallel?: number;
@@ -71,13 +74,19 @@ interface Outcome {
   again?: number;
 }
 
+/** A place this worker saves to, named after the field of the record that says what is there. */
+interface Place {
+  name: 'saved' | 'cloud';
+  destination: Destination;
+}
+
 interface Due {
   record: ClipRecord;
   devices: () => Promise<RingDevice[]>;
 }
 
 export function createBackup(options: BackupOptions) {
-  const { stores, client, connections, billing, destination, logger } = options;
+  const { stores, client, connections, billing, destination, cloud, logger } = options;
   const now = options.now ?? Date.now;
   const maxParallel = options.maxParallel ?? MAX_PARALLEL;
   const inBudget = createMemoryBudget(options.memoryBudget ?? MEMORY_BUDGET);
@@ -96,11 +105,43 @@ export function createBackup(options: BackupOptions) {
   const recordId = (...parts: string[]) =>
     createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 32);
 
-  async function persist(record: ClipRecord): Promise<void> {
+  const DRIVE: Place = { name: 'saved', destination };
+  const places: Place[] = cloud
+    ? [DRIVE, { name: 'cloud', destination: cloud.destination }]
+    : [DRIVE];
+  const hasCopy = (record: ClipRecord) => record.saved !== undefined || record.cloud !== undefined;
+
+  /**
+   * The customer can delete clips from Everkeep cloud while we work. A file that is no longer
+   * there must not come back on the list, and one that nobody asked for any more must go.
+   */
+  async function forgetDeleted(
+    record: ClipRecord,
+    live: ClipRecord | undefined,
+    hadCloud: boolean,
+  ): Promise<void> {
+    if (!cloud || !record.cloud) return;
+    const { accountId } = record;
+    let gone = !live || (hadCloud && !live.cloud) || (live.removed?.at ?? 0) > (record.removed?.at ?? 0);
+    for (const file of record.cloud.fileIds) {
+      gone ||= !(await stores.cloud.isStored(accountId, file));
+    }
+    if (!gone) return;
+    for (const file of record.cloud.fileIds) await cloud.destination.remove(accountId, file);
+    record.cloud = undefined;
+    record.removed = live?.removed;
+    if (!hasCopy(record) && record.status === 'saved') {
+      record.status = live?.status ?? 'removed';
+      record.nextAttemptAt = undefined;
+    }
+  }
+
+  async function persist(record: ClipRecord, hadCloud: boolean): Promise<void> {
     const live = await stores.clips.get(record.id);
+    await forgetDeleted(record, live, hadCloud);
     if (!live) return;
     // A PC or NAS can finish while we work: whatever Drive does, it is saved.
-    if (await stores.companions.hasSavedCopy(record.id)) {
+    if (hasCopy(record) || (await stores.companions.hasSavedCopy(record.id))) {
       record.status = 'saved';
       if (record.reason === 'waiting_for_pc' || record.reason === 'no_destination') {
         record.reason = undefined;
@@ -109,7 +150,7 @@ export function createBackup(options: BackupOptions) {
     // If cancelled mid-flight (subscription revoked or device removed) before a copy succeeded,
     // keep the cancellation instead of rescheduling retries.
     if (
-      !record.saved &&
+      !hasCopy(record) &&
       record.status !== 'saved' &&
       (live.status === 'not_saved' || live.status === 'removed') &&
       live.nextAttemptAt === undefined
@@ -184,13 +225,20 @@ export function createBackup(options: BackupOptions) {
     );
   }
 
-  /** Downloads and saves one event, 15 minutes at a time. */
-  async function copy(record: ClipRecord, event: RingHistoryEvent) {
+  /**
+   * Downloads one event, 15 minutes at a time, and saves it to each of these places. One that
+   * fails does not keep the others from having it. Undefined when we cannot read the video.
+   */
+  async function copy(record: ClipRecord, event: RingHistoryEvent, to: Place[]) {
     const user = await stores.connections
       .get(record.accountId)
       .then((connection) => connection && stores.users.findById(connection.userId));
-    const fileIds: string[] = [];
-    const files: NonNullable<NonNullable<ClipRecord['saved']>['files']> = [];
+    const copies = to.map((place) => ({
+      place,
+      files: [] as NonNullable<SavedRange['files']>,
+      error: undefined as unknown,
+      failed: false,
+    }));
     let partial = false;
 
     /** False when we cannot read what Ring sent. */
@@ -222,16 +270,19 @@ export function createBackup(options: BackupOptions) {
         ].join('|'),
         data: clip.data,
       };
-      const id = await destination.save(record.accountId, file);
-      fileIds.push(id);
-      files.push({
-        id,
-        name: file.name,
-        bytes: clip.data.length,
-        sha256,
-        crc32: crc32(clip.data),
-        savedAt: now(),
-      });
+      const known = { name: file.name, bytes: clip.data.length, sha256, crc32: crc32(clip.data) };
+      for (const target of copies) {
+        if (target.failed) continue;
+        try {
+          const id = await target.place.destination.save(record.accountId, file);
+          target.files.push({ id, ...known, savedAt: now() });
+        } catch (error) {
+          target.failed = true;
+          target.error = error;
+        }
+      }
+      // Nothing gained by downloading the rest.
+      if (copies.every(({ failed }) => failed)) throw copies[0]!.error;
       return true;
     }
 
@@ -244,7 +295,12 @@ export function createBackup(options: BackupOptions) {
       });
       if (!readable) return undefined;
     }
-    return { fileIds, files, partial };
+    const { start, end, prerollOffset } = event;
+    for (const { place, files, failed } of copies) {
+      if (failed) continue;
+      record[place.name] = { start, end, prerollOffset, fileIds: files.map(({ id }) => id), files };
+    }
+    return { partial, failed: copies.filter(({ failed }) => failed) };
   }
 
   const recordingOf = ({ start, end, prerollOffset }: RingHistoryEvent) => ({
@@ -254,7 +310,17 @@ export function createBackup(options: BackupOptions) {
     version: `${start}-${end}-${prerollOffset ?? 'none'}`,
   });
 
-  async function save(record: ClipRecord, device: RingDevice, drive: boolean): Promise<Outcome> {
+  const isCopyOf = (copy: SavedRange | undefined, event: RingHistoryEvent) =>
+    copy !== undefined &&
+    copy.start === event.start &&
+    copy.end === event.end &&
+    copy.prerollOffset === event.prerollOffset;
+
+  /** Doorbell presses are always saved, and so is what the customer asked for. */
+  const hasRoom = async (record: ClipRecord) =>
+    record.kind === 'ding' || record.byHand === true || (await cloud!.hasRoom(record.accountId));
+
+  async function save(record: ClipRecord, device: RingDevice, ready: Place[]): Promise<Outcome> {
     // The history check has read this one from Ring already, long after it ended.
     const settled = record.recording?.settled ? record.recording : undefined;
     const event =
@@ -265,7 +331,7 @@ export function createBackup(options: BackupOptions) {
       if (age > FIND_LIMIT[record.kind]) return giveUp(record, 'no_recording');
       return wait(record, age < 2 * MINUTE ? 10 * SECOND : 30 * SECOND);
     }
-    if (await isDuplicate(record, event.id)) {
+    if (!hasCopy(record) && (await isDuplicate(record, event.id))) {
       await stores.clips.delete(record.id);
       return {};
     }
@@ -284,7 +350,14 @@ export function createBackup(options: BackupOptions) {
     const revised = record.recording?.version !== recordingOf(event).version;
     record.recording = settled ?? recordingOf(event);
 
-    if (!drive) {
+    // A copy that Ring's last change made old is replaced on the way.
+    let to = ready.filter(({ name }) => !isCopyOf(record[name], event));
+    const spaceUsed = to.some(({ name }) => name === 'cloud') && !(await hasRoom(record));
+    if (spaceUsed) to = to.filter(({ name }) => name !== 'cloud');
+
+    if (to.length === 0 && !hasCopy(record)) {
+      const paired = (await stores.companions.listByAccount(record.accountId)).length > 0;
+      if (spaceUsed && !paired) return giveUp(record, 'month_used');
       record.attempts = 0;
       // A gap a computer already reported stands, unless Ring changed the recording.
       if (record.status === 'waiting' || (record.status === 'not_saved' && revised)) {
@@ -297,51 +370,52 @@ export function createBackup(options: BackupOptions) {
 
     // One waiting clip an hour shows whether there is room again.
     const noRoom = full.get(record.accountId);
+    let driveWaits = false;
     if (noRoom && noRoom.until <= now()) full.delete(record.accountId);
-    else if (noRoom && record.reason === 'storage_full' && lengthOf(record) >= noRoom.length) {
-      return retryForADay(record, noRoom.until - now(), 'storage_full');
+    else if (
+      noRoom &&
+      record.reason === 'storage_full' &&
+      lengthOf(record) >= noRoom.length &&
+      to.includes(DRIVE)
+    ) {
+      to = to.filter((place) => place !== DRIVE);
+      driveWaits = true;
     }
 
-    const copied = await copy(record, event);
-    if (!copied) return giveUp(record, 'unreadable');
-    if (noRoom && lengthOf(record) >= noRoom.length) full.delete(record.accountId);
+    let failed: { error: unknown }[] = [];
+    if (to.length > 0) {
+      const before = { saved: record.saved, cloud: record.cloud };
+      const copied = await copy(record, event, to);
+      if (!copied) return giveUp(record, 'unreadable');
+      await removeReplaced(record, before);
+      if (noRoom && record.saved && to.includes(DRIVE) && lengthOf(record) >= noRoom.length) {
+        full.delete(record.accountId);
+      }
+      record.status = 'saved';
+      record.partial = copied.partial;
+      record.removed = undefined;
+      failed = copied.failed;
+    }
+    if (driveWaits) return retryForADay(record, noRoom!.until - now(), 'storage_full');
+    // It is saved, but one place is still missing.
+    if (failed.length > 0) throw failed[0]!.error;
 
-    const { start, end, prerollOffset } = event;
-    record.status = 'saved';
     record.reason = undefined;
     record.attempts = 0; // the second look gets its own retries
-    record.partial = copied.partial;
-    record.saved = { start, end, prerollOffset, fileIds: copied.fileIds, files: copied.files };
-    return settled ? {} : wait(record, Math.max(end + RECHECK_AFTER - now(), 0));
+    return settled ? {} : wait(record, Math.max(event.end + RECHECK_AFTER - now(), 0));
   }
 
-  /** One look, a few minutes later: replace the copy if Ring changed the recording. */
-  async function recheck(record: ClipRecord): Promise<void> {
-    const saved = record.saved!;
-    const event = await findEvent(record);
-    if (
-      !event ||
-      (event.start === saved.start &&
-        event.end === saved.end &&
-        event.prerollOffset === saved.prerollOffset)
-    ) {
-      return;
-    }
-    // The customer can switch encryption on after the first copy; keep the readable copy we have.
-    const encrypted = await connections.withAuth(record.accountId, (auth) =>
-      client.isVideoEncrypted(auth, record.deviceId),
-    );
-    if (encrypted) return;
-    record.recording = recordingOf(event);
-    const copied = await copy(record, event);
-    if (!copied) return; // keep the copy we have
-
-    const { start, end, prerollOffset } = event;
-    record.saved = { start, end, prerollOffset, fileIds: copied.fileIds, files: copied.files };
-    record.partial = copied.partial;
-    // Only now is it safe to remove what was replaced. Best effort: the new copy is already saved.
-    for (const fileId of saved.fileIds) {
-      if (copied.fileIds.includes(fileId)) continue;
+  /**
+   * Only once the new copy is there is it safe to remove what it replaced. Best effort. Saving
+   * the record does it for Everkeep cloud.
+   */
+  async function removeReplaced(
+    record: ClipRecord,
+    before: { saved?: SavedRange; cloud?: SavedRange },
+  ): Promise<void> {
+    if (before.saved === record.saved) return;
+    for (const fileId of before.saved?.fileIds ?? []) {
+      if (record.saved?.fileIds.includes(fileId)) continue;
       try {
         await destination.remove(record.accountId, fileId);
       } catch (error) {
@@ -353,14 +427,41 @@ export function createBackup(options: BackupOptions) {
     }
   }
 
+  /** One look, a few minutes later: replace the copies if Ring changed the recording. */
+  async function recheck(record: ClipRecord): Promise<void> {
+    const event = await findEvent(record);
+    if (!event) return;
+    const old = places.filter(({ name }) => record[name] && !isCopyOf(record[name], event));
+    if (old.length === 0) return;
+    // The customer can switch encryption on after the first copy; keep the readable copy we have.
+    const encrypted = await connections.withAuth(record.accountId, (auth) =>
+      client.isVideoEncrypted(auth, record.deviceId),
+    );
+    if (encrypted) return;
+    record.recording = recordingOf(event);
+    const before = { saved: record.saved, cloud: record.cloud };
+    const copied = await copy(record, event, old);
+    if (!copied) return; // keep the copy we have
+    record.partial = copied.partial;
+    await removeReplaced(record, before);
+    if (copied.failed.length > 0) throw copied.failed[0]!.error;
+  }
+
+  /** The places that are set up right now. */
+  async function readyPlaces(accountId: string): Promise<Place[]> {
+    const ready: Place[] = [];
+    for (const place of places) if (await place.destination.ready(accountId)) ready.push(place);
+    return ready;
+  }
+
   async function attempt(record: ClipRecord, devices: () => Promise<RingDevice[]>) {
     const { accountId, deviceId } = record;
-    const drive = await destination.ready(accountId);
+    const ready = await readyPlaces(accountId);
     const paired = (await stores.companions.listByAccount(accountId)).length > 0;
     const inPlan = (camera?: { locationId?: string }) =>
       billing.isEntitled(accountId, { deviceId, locationId: camera?.locationId });
 
-    if (!drive && !paired) {
+    if (ready.length === 0 && !paired) {
       // This is tried every minute, so do not ask Ring about a camera we know is paid.
       const cameras = await stores.cameras.list([accountId]);
       if (await inPlan(cameras.find((camera) => camera.deviceId === deviceId))) {
@@ -381,8 +482,8 @@ export function createBackup(options: BackupOptions) {
         return giveUp(record, waitingForDrive ?? 'not_subscribed');
       }
     }
-    if (!drive && !paired) return retryForADay(record, MINUTE, 'no_destination');
-    return save(record, device, drive);
+    if (ready.length === 0 && !paired) return retryForADay(record, MINUTE, 'no_destination');
+    return save(record, device, ready);
   }
 
   function onError(record: ClipRecord, error: unknown): Outcome {
@@ -397,7 +498,11 @@ export function createBackup(options: BackupOptions) {
       if (error.operation === 'media download') {
         if (error.httpStatus === 416 || error.httpStatus === 425) {
           const deadline =
-            Math.max(record.firstDownloadAt ?? now(), record.saved?.end ?? 0) + NOT_READY_LIMIT;
+            Math.max(
+              record.firstDownloadAt ?? now(),
+              record.saved?.end ?? 0,
+              record.cloud?.end ?? 0,
+            ) + NOT_READY_LIMIT;
           const before = record.notReady ?? 0;
           record.notReady = before + 1;
           if (now() > deadline && before >= NOT_READY_DELAYS.length) {
@@ -454,7 +559,15 @@ export function createBackup(options: BackupOptions) {
       return;
     }
 
-    if (record.saved) {
+    const hadCloud = record.cloud !== undefined;
+    // A place without its copy yet: it failed there, or was connected just now.
+    const missing =
+      hasCopy(record) && cloud !== undefined
+        ? (await readyPlaces(record.accountId)).filter(({ name }) => !record[name])
+        : [];
+    const cloudWaits =
+      missing.some(({ name }) => name === 'cloud') && !(await hasRoom(record));
+    if (hasCopy(record) && missing.length === (cloudWaits ? 1 : 0)) {
       try {
         await recheck(record);
       } catch (error) {
@@ -476,12 +589,12 @@ export function createBackup(options: BackupOptions) {
               ? Math.max(backoff(record), error.retryAfterMs)
               : backoff(record);
           record.nextAttemptAt = now() + waitMs;
-          await persist(record);
+          await persist(record, hadCloud);
           return;
         }
       }
       record.nextAttemptAt = undefined;
-      await persist(record);
+      await persist(record, hadCloud);
       return;
     }
 
@@ -496,7 +609,7 @@ export function createBackup(options: BackupOptions) {
       record.attempts += 1; // counts failures only, so backoff starts small
     }
     record.nextAttemptAt = outcome.again === undefined ? undefined : now() + outcome.again;
-    await persist(record);
+    await persist(record, hadCloud);
   }
 
   async function serve({ record, devices }: Due): Promise<void> {

@@ -24,6 +24,8 @@ export interface DeletionRouterDeps {
 }
 
 const BILLING = `<p><strong>${DELETION_BILLING}</strong> ${CANCEL_STEPS}</p>`;
+/** What the page that confirms a deletion in Everkeep cloud is found by. */
+export const RECEIPT = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const KEEP = '<p><a href="/ring/linked">Keep my account</a></p>';
 
 export function deletionRouter(deps: DeletionRouterDeps): Router {
@@ -43,8 +45,10 @@ export function deletionRouter(deps: DeletionRouterDeps): Router {
       return;
     }
     let driveActive = false;
+    let inCloud = false;
     for (const { accountId } of await stores.connections.listByUser(user.id)) {
       driveActive ||= (await drive?.status(accountId)) === 'active';
+      inCloud ||= await stores.cloud.holdsFiles(accountId);
     }
     // With "no-referrer" browsers send "Origin: null" on form posts.
     res.set('Referrer-Policy', 'same-origin');
@@ -56,7 +60,7 @@ export function deletionRouter(deps: DeletionRouterDeps): Router {
 <section class="panel">
 <p>We erase your account and clip history, and end our access to Ring and Google Drive. This cannot be undone.</p>
 <p>Clips already saved to ${deps.pc ? 'your Google Drive, PC or NAS' : 'your Google Drive'} stay there.</p>
-<form class="stack-sm" method="post" action="/api/account/delete">
+${inCloud ? '<p>Clips in Everkeep cloud are deleted for good. Download the ones you want to keep first.</p>\n' : ''}<form class="stack-sm" method="post" action="/api/account/delete">
 ${
   driveActive
     ? '<label class="check"><input type="checkbox" name="trashDrive" value="yes"><span>Also move the Everkeep folder in my Google Drive to the trash, with everything in it</span></label>'
@@ -104,9 +108,13 @@ ${
       send(res, 403, 'Login changed', SIGN_IN);
       return;
     }
-    await connections.removeCustomer(userId);
+    const receipt = await connections.removeCustomer(userId);
     sessions.end(res);
-    res.redirect(303, `/account/deleted${folderLeft ? '?folder=left' : ''}`);
+    const facts = new URLSearchParams({
+      ...(folderLeft && { folder: 'left' }),
+      ...(receipt && { receipt }),
+    }).toString();
+    res.redirect(303, `/account/deleted${facts && `?${facts}`}`);
   });
 
   router.get('/account/deleted', async (req, res) => {
@@ -122,6 +130,10 @@ ${
 <p>To stop Ring sharing your cameras with Everkeep, remove Everkeep in Ring My Apps too.</p>${
         req.query.folder === 'left'
           ? '<p>We could not move an Everkeep folder in your Google Drive to the trash. You can delete it there yourself.</p>'
+          : ''
+      }${
+        typeof req.query.receipt === 'string' && RECEIPT.test(req.query.receipt)
+          ? `<p>Your video in Everkeep cloud is being deleted, with every copy. <a href="/deletions/${req.query.receipt}">See when it is done</a>. Keep that link: it is the only way to look it up.</p>`
           : ''
       }`,
     );

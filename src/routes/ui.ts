@@ -14,6 +14,8 @@ import { type Request, Router } from 'express';
 import type { Coverage } from '../backup/coverage.js';
 import { localDateTime } from '../backup/naming.js';
 import { type PcStatus, pcTick } from '../companion/status.js';
+import type { EverkeepCloud } from '../cloud/everkeepCloud.js';
+import type { CloudSummary } from '../cloud/state.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml, page } from '../html.js';
 import { frontPage, howItWorksPage, howItWorksSteps } from '../ui/front.js';
@@ -25,8 +27,8 @@ import { GOOGLE_STORAGE, isPaid, motionOff } from '../ui/nextStep.js';
 import {
   checkButton,
   checkedNotice,
+  afterPlan,
   clipsStay,
-  placeWords,
   DO_NOT_PAY_AGAIN,
   ENCRYPTED_BEFORE,
   offerFor,
@@ -60,6 +62,8 @@ export interface UiRouterDeps {
   stores: Stores;
   coverage: Coverage;
   drive?: DriveDestination;
+  /** Only with the switch on. */
+  cloud?: Pick<EverkeepCloud, 'summary'>;
   /** True only when COMPANION_ENABLED=true. False = strictly Google Drive only. */
   pc: boolean;
   now?: () => number;
@@ -78,10 +82,12 @@ export interface LiveStatus {
   paidThrough?: number;
   pcPaired: number;
   pc?: PcStatus;
+  /** Everkeep cloud, for each Ring account that uses it. Left out with its switch off. */
+  cloud?: (CloudSummary & { accountId: string })[];
 }
 
 async function readLiveStatus(
-  deps: Pick<UiRouterDeps, 'stores' | 'drive' | 'pc'>,
+  deps: Pick<UiRouterDeps, 'stores' | 'drive' | 'cloud' | 'pc'>,
   accountIds: string[],
   now: number,
 ): Promise<LiveStatus> {
@@ -104,6 +110,7 @@ async function readLiveStatus(
   let paidThrough: number | undefined;
   let pcPaired = 0;
   let pc: PcStatus | undefined;
+  const cloud: NonNullable<LiveStatus['cloud']> = [];
 
   for (const accountId of accountIds) {
     const place = await readPlace(deps, accountId, now);
@@ -113,6 +120,7 @@ async function readLiveStatus(
     }
     driveFull ||= place.driveFull;
     pcPaired += place.pcPaired;
+    if (place.cloud) cloud.push({ accountId, ...place.cloud });
     // The one that needs the customer first, then one that is off.
     if (place.pc && (!pc || (place.pc.bad && !pc.bad) || (!pc.problem && place.pc.problem))) {
       pc = place.pc;
@@ -139,6 +147,7 @@ async function readLiveStatus(
     paidThrough,
     pcPaired,
     pc,
+    ...(deps.cloud && { cloud }),
   };
 }
 
@@ -210,7 +219,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
     res
       .status(200)
       .type('html')
-      .send(frontPage({ pc, app: true }));
+      .send(frontPage({ pc, app: true, cloud: !!deps.cloud }));
   });
 
   router.get('/api/status', async (req, res) => {
@@ -312,9 +321,9 @@ export function uiRouter(deps: UiRouterDeps): Router {
     const whose = several
       ? `<p class="sub">${group.map(({ label }) => escapeHtml(label)).join(' & ')}</p>`
       : '';
-    const stay = `<span class="whole">Saved clips stay ${placeWords(
+    const stay = `<span class="whole">${afterPlan(
       await savedPlaces(stores, accounts.map(({ accountId }) => accountId)),
-    )}.</span>`;
+    )}</span>`;
     const cancelSteps = `${CANCEL_STEPS} <span class="whole">In the Ring app: My Apps → Everkeep.</span>`;
     const cancel = `<p class="sub">${cancelSteps} ${stay}</p>`;
     const reviewCameras = (look: string) =>
@@ -420,7 +429,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
             ? '<p class="sub">Could not load cameras. Try again shortly.</p>'
             : noCameras(status.planActive ? '/settings' : undefined);
 
-    const kept = user.keepMonths ? `for ${keepWords(user.keepMonths)}` : 'forever';
+    const kept = user.keepMonths ? `for ${keepWords(user.keepMonths)}` : deps.cloud ? 'while your plan runs' : 'forever';
     const saved =
       req.query.tz === '1'
         ? '<p class="notice" role="status">Time zone updated.</p>'
@@ -464,10 +473,10 @@ export function uiRouter(deps: UiRouterDeps): Router {
     </form></li>
   </ul>
   <details class="panel inc-disclosure">
-    <summary><span>Keep clips</span><span class="inc-summary-hint">${keepWords(user.keepMonths)}</span></summary>
+    <summary><span>Keep clips</span><span class="inc-summary-hint">${keepWords(user.keepMonths, !!deps.cloud)}</span></summary>
     <div class="inc-disclosure-body">
       <form class="stack-sm" method="post" action="/api/settings/keep">
-        ${keepSelect(user.keepMonths)}
+        ${keepSelect(user.keepMonths, !!deps.cloud)}
         <button class="btn sm" type="submit"><span>Save</span></button>
       </form>
     </div>
@@ -562,7 +571,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
               const name = byId.get(clip.deviceId)?.name ?? clip.deviceName ?? 'Camera';
               const extra =
                 clip.status === 'saved'
-                  ? pc && item.onPc && !clip.saved
+                  ? pc && item.onPc && !clip.saved && !clip.cloud
                     ? 'On PC · '
                     : ''
                   : `${clipStatus(clip, item.onPc)} · `;
@@ -638,10 +647,10 @@ ${tour({ pc })}`;
 
   router.get('/how-it-works', async (req, res) => {
     if (!(await signedIn(req))) {
-      res.status(200).type('html').send(howItWorksPage(pc));
+      res.status(200).type('html').send(howItWorksPage(pc, !!deps.cloud));
       return;
     }
-    const steps = howItWorksSteps(pc)
+    const steps = howItWorksSteps(pc, !!deps.cloud)
       .map(
         ({ title, words }, index) =>
           `<li><span class="tick" aria-hidden="true">${index + 1}</span><div class="grow"><strong>${title}</strong><div class="sub">${words}</div></div></li>`,

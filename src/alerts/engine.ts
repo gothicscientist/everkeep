@@ -18,6 +18,7 @@
 import { awaitingRenewal } from '../billing/ring.js';
 import type { Camera } from '../backup/coverage.js';
 import { lastWorked, latestOf, pcStatus, STOPPED_AFTER_MS } from '../companion/status.js';
+import type { EverkeepCloud } from '../cloud/everkeepCloud.js';
 import type { DriveDestination } from '../drive/destination.js';
 import type { EmailTransport } from '../email/ses.js';
 import {
@@ -74,6 +75,8 @@ const ROUTINE: AlertKind[] = [
 export interface AlertEngineDeps {
   stores: Stores;
   drive?: DriveDestination;
+  /** Everkeep cloud, with its switch on. */
+  cloud?: Pick<EverkeepCloud, 'destination'>;
   /** Asks Ring now for the cameras and the plan. Undefined when it did not answer about both. */
   askCameras?: (accountId: string) => Promise<Camera[] | undefined>;
   email?: EmailTransport;
@@ -377,7 +380,8 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     // Without a place for clips, adding this camera would save nothing yet.
     if (
       (await deps.stores.drive.get(accountId))?.status !== 'active' &&
-      (await deps.stores.companions.listByAccount(accountId)).length === 0
+      (await deps.stores.companions.listByAccount(accountId)).length === 0 &&
+      !(await deps.cloud?.destination.ready(accountId))
     ) {
       return 0;
     }
@@ -488,6 +492,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
   /** No Google Drive and no computer, and a clip has waited for one for a while. */
   async function hasNowhereToSave(accountId: string, at: number): Promise<boolean> {
     if ((await deps.stores.companions.listByAccount(accountId)).length > 0) return false;
+    if (await deps.cloud?.destination.ready(accountId)) return false;
     return (await deps.stores.clips.listScheduled(accountId)).some(
       ({ reason, createdAt }) =>
         reason === 'no_destination' && at - createdAt >= NO_DESTINATION_AFTER_MS,
@@ -816,6 +821,7 @@ export function createAlertEngine(deps: AlertEngineDeps) {
               }
             : undefined;
           const inDrive = savedMonth.filter((c) => c.saved).length;
+          const inCloud = savedMonth.filter((c) => c.cloud).length;
           const rendered = renderMonthlyDigestEmail({
             monthLabel: prev.label,
             monthCount: savedMonth.length,
@@ -835,7 +841,12 @@ export function createAlertEngine(deps: AlertEngineDeps) {
             stopUrl: stopUrlFor(user.id, 'monthly_digest'),
             companyName: deps.companyName,
             postalAddress: deps.postalAddress,
-            savedIn: !deps.pc || inDrive === savedMonth.length ? 'drive' : inDrive === 0 ? 'pc' : 'either',
+            savedIn:
+              inCloud > 0
+                ? inCloud === savedMonth.length
+                  ? 'cloud'
+                  : 'several'
+                : !deps.pc || inDrive === savedMonth.length ? 'drive' : inDrive === 0 ? 'pc' : 'either',
             quiet: hasActivePlan && monthClips.length === 0,
           });
           await deps.email.send({

@@ -4,6 +4,8 @@
  */
 import type { Coverage } from '../backup/coverage.js';
 import { type PcStatus, placeStatus } from '../companion/status.js';
+import type { EverkeepCloud } from '../cloud/everkeepCloud.js';
+import type { CloudSummary } from '../cloud/state.js';
 import type { DriveDestination } from '../drive/destination.js';
 import type { CameraRecord, RingConnection, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
@@ -19,6 +21,8 @@ export interface Place {
   pcPaired: number;
   /** How saving to those goes. Undefined without any. */
   pc?: PcStatus;
+  /** Everkeep cloud, once the customer chose it. Undefined with its switch off. */
+  cloud?: CloudSummary;
   /** New clips have somewhere to go. */
   ready: boolean;
   /** And they get there: it is not only a computer that stopped saving. */
@@ -28,7 +32,12 @@ export interface Place {
 }
 
 export async function readPlace(
-  deps: { stores: Stores; drive?: DriveDestination; pc: boolean },
+  deps: {
+    stores: Stores;
+    drive?: DriveDestination;
+    cloud?: Pick<EverkeepCloud, 'summary'>;
+    pc: boolean;
+  },
   accountId: string,
   now: number,
 ): Promise<Place> {
@@ -39,27 +48,34 @@ export async function readPlace(
   const computers = deps.pc ? await deps.stores.companions.listByAccount(accountId) : [];
   const pc = placeStatus(computers, now);
   const inDrive = driveStatus === 'active' && !driveFull;
+  const summary = await deps.cloud?.summary(accountId);
+  const cloud = summary?.state === 'off' ? undefined : summary;
+  // Also with the month's space used: doorbell presses still go there.
+  const inCloud = cloud !== undefined && ['saving', 'almost_full', 'full'].includes(cloud.state);
   return {
     driveStatus,
     driveFull,
     pcPaired: computers.length,
     pc,
-    ready: inDrive || computers.length > 0,
-    saving: inDrive || pc?.bad === false,
-    resting: !inDrive && pc?.problem === 'off' && !pc.bad,
+    ...(cloud && { cloud }),
+    ready: inDrive || inCloud || computers.length > 0,
+    saving: inDrive || inCloud || pc?.bad === false,
+    resting: !inDrive && !inCloud && pc?.problem === 'off' && !pc.bad,
   };
 }
 
 /** Where the clips saved so far are, whatever is connected now. */
 export async function savedPlaces(stores: Stores, accountIds: string[]): Promise<SavedPlaces> {
-  const places = { drive: false, pc: false };
+  const places: SavedPlaces = { drive: false, pc: false };
   for (const accountId of accountIds) {
     const inDrive = (await stores.clips.firstInDrive(accountId)) !== undefined;
+    const inCloud = await stores.cloud.holdsFiles(accountId);
     places.drive ||= inDrive;
+    if (inCloud) places.cloud = true;
     places.pc ||=
       (await stores.companions.listByAccount(accountId)).length > 0 ||
       // Its computer was disconnected, and the files are still there.
-      (!inDrive && (await stores.clips.firstSaved(accountId)) !== undefined);
+      (!inDrive && !inCloud && (await stores.clips.firstSaved(accountId)) !== undefined);
   }
   return places;
 }
@@ -96,6 +112,7 @@ export async function readAccounts(
   deps: {
     stores: Stores;
     drive?: DriveDestination;
+    cloud?: Pick<EverkeepCloud, 'summary'>;
     pc: boolean;
     coverage: Pick<Coverage, 'isPlanCurrent'>;
   },
