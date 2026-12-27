@@ -588,6 +588,8 @@ try {
   for (const problem of problems) log(`PROBLEM: ${problem}`);
 } finally {
   server.close();
+  // Chrome can start itself again on Windows, and then the kill reaches only the first process.
+  await Promise.race([call('Browser.close').catch(() => {}), sleep(2000)]);
   chrome.kill();
   await vite.close();
 }
