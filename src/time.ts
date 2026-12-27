@@ -2,6 +2,9 @@
 import { localDateTime } from './backup/naming.js';
 import type { TimeRange } from './store/types.js';
 
+/** Until the customer's browser told us theirs. */
+export const DEFAULT_TIME_ZONE = 'America/New_York';
+
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 

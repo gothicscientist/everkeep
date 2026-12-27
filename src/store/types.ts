@@ -11,6 +11,8 @@ export interface User {
   tourSeen: boolean;
   /** Ask Ring for clips with sound. */
   saveSound: boolean;
+  /** Older clips are removed. Undefined is Forever: nothing ever is. */
+  keepMonths?: KeepMonths;
 }
 
 /** A token Ring has sent us that no customer has claimed yet. */
@@ -71,6 +73,8 @@ export interface UserStore {
   setTimeZone(id: string, timeZone: string): Promise<void>;
   setTourSeen(id: string): Promise<void>;
   setSaveSound(id: string, on: boolean): Promise<void>;
+  /** How long clips are kept. Undefined is Forever, and stops every removal at once. */
+  setKeepMonths(id: string, months: KeepMonths | undefined): Promise<void>;
 }
 
 /** A one-time email sign-in challenge (hashed 6-digit code + hashed magic link). */
@@ -259,7 +263,11 @@ export interface ClipRecord {
   /** When Ring says it happened, epoch milliseconds. */
   eventTime: number;
   createdAt: number;
-  status: 'waiting' | 'saved' | 'not_saved';
+  /** "removed": it was saved, and every copy went because of how long the customer keeps clips. */
+  status: 'waiting' | 'saved' | 'not_saved' | 'removed';
+  removed?: RemovedClip;
+  /** When the files in Google Drive were last found moved or changed, so they stayed. */
+  driveKeptAt?: number;
   /** Why it is not saved, or not saved yet. */
   reason?: NotSavedReason;
   /** When the backup worker looks at it next. Unset once nothing is left to do. */
@@ -308,6 +316,41 @@ export interface ClipRecord {
   partial?: boolean;
 }
 
+/** Undefined, and not one of these, is Forever. */
+export const KEEP_MONTHS = [12, 6, 3] as const;
+export type KeepMonths = (typeof KEEP_MONTHS)[number];
+
+export interface RemovedClip {
+  at: number;
+  /** What the customer had chosen. Unset when we only found the file in the trash. */
+  months?: KeepMonths;
+}
+
+export interface CameraCount {
+  deviceId: string;
+  locationId?: string;
+  clips: number;
+}
+
+export interface OldClips {
+  /** Only clips from before this time. */
+  before: number;
+  /** Leaves out files that were found changed or moved after this time. */
+  keptBefore: number;
+  limit: number;
+}
+
+export interface RemovalClaim {
+  clipId: string;
+  accountId: string;
+  /** "drive", or the computer's id. */
+  place: string;
+  months: KeepMonths;
+  before: number;
+  now: number;
+  until: number;
+}
+
 export interface ClipStore {
   get(id: string): Promise<ClipRecord | undefined>;
   /**
@@ -318,6 +361,30 @@ export interface ClipStore {
   /** Changes a record. A deleted one stays deleted, however late the write. */
   update(record: ClipRecord): Promise<void>;
   delete(id: string): Promise<void>;
+  /**
+   * How many clips have a file that can go, for each camera. Leaves out clips in an incident,
+   * and files on a computer that cannot remove them.
+   */
+  countOld(accountId: string, which: { before: number; drive: boolean }): Promise<CameraCount[]>;
+  /** Clips with files in Google Drive that can go, oldest first. */
+  listOldInDrive(
+    accountId: string,
+    which: OldClips & { deviceIds: string[] },
+  ): Promise<ClipRecord[]>;
+  /**
+   * Asked right before each single removal. True only while the customer's choice is still
+   * `months`, and the clip is saved, that old and in no incident. Until `until` it cannot be
+   * added to one.
+   */
+  claimRemoval(claim: RemovalClaim): Promise<boolean>;
+  /** The removal is over, whether or not it happened. */
+  releaseRemoval(clipId: string, place: string): Promise<void>;
+  /** Drive removals that stopped halfway: nobody wrote down whether the file went. */
+  brokenRemovals(accountId: string, now: number): Promise<ClipRecord[]>;
+  /** One file is in the trash. The last one, with no copy elsewhere, makes the clip "removed". */
+  removedFromDrive(clipId: string, fileId: string, removed: RemovedClip): Promise<void>;
+  /** The file is not as we left it, so it stays. It is looked at again much later. */
+  keptInDrive(clipId: string, at: number): Promise<void>;
   /**
    * Leaves nothing more to do for a clip. A saved one stays saved, any other becomes
    * not saved for this reason. False if there was nothing left to do.
@@ -468,7 +535,7 @@ export interface ArchiveQuery {
   /** "human", "vehicle" and "package_delivery" are Ring's own labels. */
   type?: 'motion' | 'ding' | 'human' | 'vehicle' | 'package_delivery';
   /** "kept" is saved anywhere. "offline" is only the times a camera was offline. */
-  show?: 'kept' | 'pc' | 'drive' | 'copying' | 'not_saved' | 'offline';
+  show?: 'kept' | 'pc' | 'drive' | 'copying' | 'not_saved' | 'removed' | 'offline';
   /** Only what is saved, whatever `show` says. */
   keptOnly?: boolean;
   /** Continue after this item. */
@@ -568,6 +635,8 @@ export interface Companion {
   tokenHash: string;
   pairedAt: number;
   lastSeenAt?: number;
+  /** This version of the program can remove old clips. An older one keeps everything. */
+  canRemove?: boolean;
 }
 
 /** A program waiting for its customer to type the code it shows. */
@@ -586,11 +655,16 @@ export interface LocalCopy {
   clipId: string;
   accountId: string;
   version: string;
-  /** "skipped": it can never be copied, so it is not offered again. */
-  status: 'saved' | 'skipped';
+  /**
+   * "skipped": it can never be copied, so it is not offered again. "removed": the program
+   * deleted its files because the customer chose how long clips are kept.
+   */
+  status: 'saved' | 'skipped' | 'removed';
   files?: { bytes: number; sha256: string }[];
   partial?: boolean;
   at: number;
+  /** When its files were last found moved or changed, so they stayed. */
+  keptAt?: number;
 }
 
 export interface CompanionStore {
@@ -605,7 +679,8 @@ export interface CompanionStore {
   deletePairing(secretHash: string): Promise<void>;
   /** False once the Ring account is gone. */
   add(companion: Companion): Promise<boolean>;
-  setLastSeen(id: string, at: number): Promise<void>;
+  /** `canRemove`: this version of the program can remove old clips. */
+  setLastSeen(id: string, at: number, canRemove?: boolean): Promise<void>;
   findByTokenHash(tokenHash: string): Promise<Companion | undefined>;
   listByAccount(accountId: string): Promise<Companion[]>;
   delete(id: string): Promise<void>;
@@ -613,6 +688,19 @@ export interface CompanionStore {
   pending(companion: Companion, since: number, limit: number): Promise<ClipRecord[]>;
   /** Ignored once the recording's record is gone. */
   putCopy(copy: LocalCopy): Promise<void>;
+  /**
+   * Clips whose files on this computer can go, oldest first, with the copies to take off the
+   * list. Those of a computer that is no longer connected are asked for too: it is often this
+   * one, connected again. The program only touches files that it knows it wrote.
+   */
+  listOld(
+    companion: Companion,
+    which: OldClips,
+  ): Promise<{ clip: ClipRecord; copies: LocalCopy[] }[]>;
+  /** The program deleted these copies. With no copy left anywhere, the clip is "removed". */
+  removedCopies(clipId: string, companionIds: string[], removed: RemovedClip): Promise<void>;
+  /** The program left these copies alone. They are asked for again much later. */
+  keptCopies(clipId: string, companionIds: string[], at: number): Promise<void>;
   /** Has any computer saved this recording? */
   hasSavedCopy(clipId: string): Promise<boolean>;
   /** Saved/skipped local copies by clip id, for case export integrity fingerprints. */

@@ -11,7 +11,7 @@ import { tour } from '../ui/tour.js';
 import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
 import type { RingConnection, Stores } from '../store/types.js';
-import { dateAndTime } from '../time.js';
+import { dateAndTime, DEFAULT_TIME_ZONE } from '../time.js';
 import { allEncrypted, GOOGLE_STORAGE } from '../ui/nextStep.js';
 import {
   addCameras,
@@ -63,7 +63,6 @@ export interface AccountRouterDeps {
 const DAY_MS = 24 * 60 * 60_000;
 const STATE_LIFETIME_MS = 10 * 60_000;
 const STATE_CONTEXT = 'drive-state';
-export const DEFAULT_TIME_ZONE = 'America/New_York';
 
 /** Shown wherever a page needs a signed-in customer. */
 export const SIGN_IN = `<div class="act"><a class="btn" href="/auth/sign-in"><span>Sign in to Everkeep</span></a></div>

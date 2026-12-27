@@ -28,7 +28,6 @@ import {
   type StoppedReason,
 } from '../email/templates.js';
 import type { Logger } from '../log.js';
-import { DEFAULT_TIME_ZONE } from '../routes/account.js';
 import { RING_KEEPS_MS } from '../routes/archive.js';
 import type {
   AlertKind,
@@ -40,7 +39,7 @@ import type {
   Stores,
   User,
 } from '../store/types.js';
-import { dateAndTime, timeRanges } from '../time.js';
+import { dateAndTime, DEFAULT_TIME_ZONE, timeRanges } from '../time.js';
 import { addCamerasAnchor } from '../ui/plan.js';
 import { formatDuration, offlineNotes } from './offlineNotes.js';
 import type { UnsubscribeCategory, UnsubscribeTokens } from './unsubscribe.js';

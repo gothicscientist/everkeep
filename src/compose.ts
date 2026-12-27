@@ -6,6 +6,7 @@ import { createEmailAuth } from './auth/emailAuth.js';
 import { createCoverage } from './backup/coverage.js';
 import type { Destination } from './backup/destination.js';
 import { createHistoryCheck } from './backup/historyCheck.js';
+import { createKeep } from './backup/keep.js';
 import { createBackup } from './backup/worker.js';
 import { awaitingRenewal, createRingBilling } from './billing/ring.js';
 import type {
@@ -33,6 +34,7 @@ import { authRouter } from './routes/auth.js';
 import { companionRouter } from './routes/companion.js';
 import { deletionRouter } from './routes/deletion.js';
 import { incidentsRouter } from './routes/incidents.js';
+import { keepRouter } from './routes/keep.js';
 import { publicPagesRouter } from './routes/publicPages.js';
 import { ringLinkingRouter } from './routes/ringLinking.js';
 import { uiRouter } from './routes/ui.js';
@@ -231,6 +233,7 @@ export function compose(deps: ComposeDeps) {
     logger,
     now: deps.now,
   });
+  const keep = createKeep({ stores, billing, drive: drive?.destination, logger, now: deps.now });
   const companion = deps.companion
     ? companionRouter({
         sessions,
@@ -238,10 +241,12 @@ export function compose(deps: ComposeDeps) {
         client,
         connections,
         billing,
+        keep,
         logger,
         publicBaseUrl: config.publicBaseUrl,
         packagesDir: deps.companionPackagesDir,
         onPaired: (accountId) => void justConnected.add(accountId),
+        now: deps.now,
       })
     : undefined;
   if (companion) routers.push(companion.router);
@@ -271,6 +276,15 @@ export function compose(deps: ComposeDeps) {
       stores,
       coverage,
       drive: drive?.destination,
+      pc: companion !== undefined,
+    }),
+    keepRouter({
+      sessions,
+      stores,
+      logger,
+      publicBaseUrl: config.publicBaseUrl,
+      keep,
+      drive: drive !== undefined,
       pc: companion !== undefined,
     }),
     incidentsRouter({
@@ -459,6 +473,7 @@ export function compose(deps: ComposeDeps) {
     coverage,
     emailAuth,
     historyCheck,
+    keep,
     linking,
     maintain,
     maintainIdle,

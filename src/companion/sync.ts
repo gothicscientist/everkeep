@@ -3,26 +3,36 @@
  * copy each new recording into their folder as a normal MP4.
  *
  * A file appears under its final name only once it is complete. A file the
- * customer has changed is never overwritten or deleted.
+ * customer has changed is never overwritten or deleted. Old recordings go only when the
+ * customer chose that, and only when every question about them has a clear answer.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, open, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, rename, rm, rmdir } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 import { FolderError, folderError } from './folder.js';
 import {
+  CAN_REMOVE,
   type ClipDone,
   type ClipJob,
+  type ClipRemoval,
   type JobList,
   type PairStart,
   PARTIAL_HEADER,
+  type RemovalAnswer,
+  type RemovalResult,
 } from './protocol.js';
 
 const CALL_TIMEOUT_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+/** The shortest choice is 3 months. A server that calls anything newer "old" is wrong. */
+const YOUNGEST_REMOVED_MS = 85 * DAY_MS;
+/** The server's yes counts for this long, so that a change of mind counts at once. */
+const YES_LASTS_MS = 60_000;
 
 export interface SavedFile {
   /** Inside the customer's folder. */
@@ -33,6 +43,8 @@ export interface SavedFile {
 /** Which files this program wrote for each recording. */
 export interface State {
   clips: Record<string, SavedFile[]>;
+  /** Recordings whose files are going. After a crash, a file that is gone was one of ours. */
+  removing?: string[];
 }
 
 /** The customer removed this computer on the Everkeep page. */
@@ -140,6 +152,8 @@ export async function pair(options: {
   throw new CodeExpiredError();
 }
 
+const jobsUrl = (server: string) => `${server}/api/companion/jobs?can=${CAN_REMOVE}`;
+
 /** Throws `NotPairedError` when the customer removed this computer. */
 export async function checkPairing(options: {
   server: string;
@@ -147,7 +161,7 @@ export async function checkPairing(options: {
   fetch?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<void> {
-  const response = await (options.fetch ?? fetch)(`${serverUrl(options.server)}/api/companion/jobs`, {
+  const response = await (options.fetch ?? fetch)(jobsUrl(serverUrl(options.server)), {
     headers: { Authorization: `Bearer ${options.token}` },
     signal: limit(CALL_TIMEOUT_MS, options.signal),
   });
@@ -243,17 +257,22 @@ export interface SyncOptions {
   /** The server answered. */
   onContact?: () => void;
   onSaved?: () => void;
+  now?: () => number;
 }
 
-/** Copies everything the server is offering now. Returns how many recordings were saved. */
+/**
+ * Removes what the customer no longer keeps, then copies everything the server is offering
+ * now. Returns how many recordings were saved.
+ */
 export async function syncOnce(options: SyncOptions): Promise<number> {
   const { token, signal } = options;
   const fetcher = options.fetch ?? fetch;
   const log = options.log ?? (() => {});
   const server = serverUrl(options.server);
+  const now = options.now ?? Date.now;
   const authorization = { Authorization: `Bearer ${token}` };
 
-  const listed = await fetcher(`${server}/api/companion/jobs`, {
+  const listed = await fetcher(jobsUrl(server), {
     headers: authorization,
     signal: limit(CALL_TIMEOUT_MS, signal),
   });
@@ -265,8 +284,7 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
     await listed.body?.cancel();
     throw new Error(`Everkeep did not answer (${listed.status})`);
   }
-  const { jobs } = (await listed.json()) as JobList;
-  options.onContact?.();
+  const { jobs, remove = [] } = (await listed.json()) as JobList;
 
   /** Where to put a new file without overwriting anything that is not ours. */
   async function target(names: string[], sha256: string, previous: SavedFile[]) {
@@ -336,6 +354,7 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
         await move(temporary, join(options.folder, ...path));
         saved.push({ path, sha256 });
       }
+      setRemoving(job.clipId, false);
       const hadPrevious = Object.hasOwn(options.state.clips, job.clipId);
       options.state.clips[job.clipId] = saved;
       try {
@@ -373,6 +392,167 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
       for (const { temporary } of received) await rm(temporary, { force: true });
     }
   }
+
+  function setRemoving(clipId: string, on: boolean): void {
+    const others = (options.state.removing ?? []).filter((id) => id !== clipId);
+    options.state.removing = on ? [...others, clipId] : others;
+  }
+
+  const urlOf = (clipId: string) => `${server}/api/companion/clips/${encodeURIComponent(clipId)}`;
+
+  /** Whether our own record of these files agrees that they are what the server calls old. */
+  function isOld({ eventTime, before, copies }: ClipRemoval, files: SavedFile[]): boolean {
+    const known = files.map(({ sha256 }) => sha256).join();
+    return (
+      files.length > 0 &&
+      copies.some((copy) => copy.join() === known) &&
+      eventTime < before &&
+      before < now() - YOUNGEST_REMOVED_MS &&
+      // Each file is in a folder with the date it was made. Time zones move that a little.
+      files.every(({ path }) => {
+        const date = path.at(-2) ?? '';
+        return (
+          /^\d{4}-\d\d-\d\d$/.test(date) && Math.abs(Date.parse(date) - eventTime) < 2 * DAY_MS
+        );
+      })
+    );
+  }
+
+  const look = (path: string) =>
+    lstat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined;
+      throw error;
+    });
+
+  /** The files that are there and exactly as we wrote them. Undefined when any is not. */
+  async function unchanged(files: SavedFile[], resumed: boolean) {
+    const found = [];
+    for (const { path: names, sha256 } of files) {
+      const path = join(options.folder, ...names);
+      const before = await look(path);
+      if (!before && resumed) continue;
+      if (!before?.isFile() || (await hashFile(path)) !== sha256) return undefined;
+      found.push({ path, before });
+    }
+    return found;
+  }
+
+  /** The folder is the customer's own. A full disk is a reason to go on, not to stop. */
+  async function folderIsThere(): Promise<void> {
+    try {
+      await options.checkFolder?.();
+    } catch (error) {
+      if (!(error instanceof FolderError && error.issue === 'full')) throw error;
+    }
+  }
+
+  async function answered(url: string, body: unknown): Promise<Response> {
+    const response = await post(url, body, fetcher, { token, signal });
+    if (response.status === 401) {
+      await response.body?.cancel();
+      throw new NotPairedError();
+    }
+    return response;
+  }
+
+  async function report(clipId: string, result: RemovalResult): Promise<void> {
+    const response = await answered(`${urlOf(clipId)}/removed`, result);
+    await response.body?.cancel();
+    // 404: the customer erased the clip from Everkeep, so nobody asks about it again.
+    if (result.result === 'kept' || !(response.ok || response.status === 404)) return;
+    delete options.state.clips[clipId];
+    setRemoving(clipId, false);
+    await options.saveState(options.state);
+  }
+
+  /** The server says yes right now, and its clock agrees with ours. */
+  async function mayRemove(clipId: string): Promise<boolean> {
+    const response = await answered(`${urlOf(clipId)}/remove`, {});
+    if (!response.ok) {
+      await response.body?.cancel();
+      return false;
+    }
+    const answer = (await response.json()) as Partial<RemovalAnswer>;
+    return answer.remove === true && Math.abs(Number(answer.now) - now()) < DAY_MS;
+  }
+
+  async function removeOld(old: ClipRemoval): Promise<void> {
+    const { clipId } = old;
+    const files = Object.hasOwn(options.state.clips, clipId) ? options.state.clips[clipId]! : [];
+    const resumed = options.state.removing?.includes(clipId) === true;
+    let found;
+    try {
+      if (isOld(old, files)) found = await unchanged(files, resumed);
+    } catch {
+      // A file that we cannot read is one that we are not sure of.
+    }
+    await folderIsThere(); // or everything only looked gone because the drive was unplugged
+    if (!found) return report(clipId, { result: 'kept', files: [] });
+
+    // Written down first: a crash in the middle must not leave a file that nobody explains.
+    if (!resumed) {
+      setRemoving(clipId, true);
+      await options.saveState(options.state);
+    }
+    const asked = performance.now();
+    let gone = 0;
+    if (await mayRemove(clipId)) {
+      for (const { path, before } of found) {
+        if (signal?.aborted || performance.now() - asked > YES_LASTS_MS) break;
+        try {
+          const latest = await look(path);
+          const same =
+            latest?.isFile() &&
+            latest.size === before.size &&
+            latest.mtimeMs === before.mtimeMs;
+          if (!same) break;
+          await rm(path);
+          gone += 1;
+        } catch {
+          break; // open in another program, or not ours to remove
+        }
+        // Only when nothing is left in it.
+        await rmdir(dirname(path)).catch(() => {});
+      }
+      if (gone < found.length) await report(clipId, { result: 'kept', files: [] });
+    }
+    if (gone < found.length) {
+      if (gone === 0 && !resumed) {
+        setRemoving(clipId, false);
+        await options.saveState(options.state);
+      }
+      return;
+    }
+    await report(clipId, { result: 'removed', files: files.map(({ sha256 }) => sha256) });
+    for (const { path } of files) log(`Removed ${path.join('/')}`);
+  }
+
+  /** Tells the server about files that went just before the program or the connection stopped. */
+  async function finishRemovals(): Promise<void> {
+    for (const clipId of options.state.removing ?? []) {
+      const files = options.state.clips[clipId] ?? [];
+      const left = await Promise.all(files.map(({ path }) => look(join(options.folder, ...path))));
+      if (left.some(Boolean)) continue;
+      await folderIsThere();
+      await report(clipId, { result: 'removed', files: files.map(({ sha256 }) => sha256) });
+    }
+  }
+
+  // Without a way to check the folder, nothing in it is ours to remove.
+  if (options.checkFolder) {
+    try {
+      await folderIsThere();
+      await finishRemovals();
+      for (const old of remove) await removeOld(old);
+    } catch (error) {
+      if (signal?.aborted || error instanceof NotPairedError || error instanceof FolderError) {
+        throw error;
+      }
+      log('Old clips were not removed. It will be tried again.');
+    }
+    await options.checkFolder(); // says so when the disk is still full
+  }
+  options.onContact?.();
 
   let count = 0;
   for (const job of jobs) {

@@ -16,16 +16,17 @@ import type {
   CameraRecord,
   ClipRecord,
   IncidentRecord,
+  KeepMonths,
   NotSavedReason,
   OfflineGap,
   Stores,
 } from '../store/types.js';
-import { dateAndTime, intersect, timeRanges } from '../time.js';
+import { dateAndTime, DEFAULT_TIME_ZONE, intersect, timeRanges } from '../time.js';
 import { isPaid, motionOff, nextStep, WAITING_FOR_RING } from '../ui/nextStep.js';
 import { auroraBannerSvg } from '../ui/pine.js';
 import { motionOffNotice } from '../ui/ringSettings.js';
 import { addCamerasAnchor, clipsNotSaved, PRICE } from '../ui/plan.js';
-import { DEFAULT_TIME_ZONE, send, SIGN_IN } from './account.js';
+import { send, SIGN_IN } from './account.js';
 import { type AccountState, type PlanState, readAccounts } from './accountState.js';
 
 export interface ArchiveRouterDeps {
@@ -63,6 +64,7 @@ const SHOWS = {
   drive: 'Saved in Google Drive',
   copying: 'Copying',
   not_saved: 'Not saved',
+  removed: 'Removed',
   offline: 'Camera offline',
 };
 
@@ -99,25 +101,41 @@ function waitingFor(reason: NotSavedReason | undefined): string {
   return reason === 'waiting_for_pc' ? 'Waiting for PC/NAS' : 'Waiting';
 }
 
+/** The choices of "Keep clips". No number means Forever. */
+export const KEEP_WORDS: Record<KeepMonths, string> = {
+  12: '1 year',
+  6: '6 months',
+  3: '3 months',
+};
+
 export function clipStatus(clip: ClipRecord, onPc: boolean): string {
   const places = [onPc && 'PC or NAS', clip.saved && 'Google Drive'].filter(Boolean);
   if (clip.status === 'saved') return `Saved on ${places.join(' and ') || 'your computer'}`;
   if (clip.status === 'waiting') return (clip.reason && WAITING[clip.reason]) ?? 'Copying';
+  if (clip.status === 'removed') {
+    const { months } = clip.removed ?? {};
+    return months ? `Removed after ${KEEP_WORDS[months]}` : 'Removed';
+  }
   return `Not saved${clip.reason ? `: ${NOT_SAVED[clip.reason]}` : ''}`;
 }
 
 /** Such as "42s" or "1m 35s". Empty when there is no video, or its length is not known. */
 function clipLength(clip: ClipRecord): string {
-  const video = clip.status === 'not_saved' ? undefined : (clip.saved ?? clip.recording);
+  const none = clip.status === 'not_saved' || clip.status === 'removed';
+  const video = none ? undefined : (clip.saved ?? clip.recording);
   const seconds = video ? Math.round((video.end - video.start) / 1000) : 0;
   if (!(seconds > 0)) return '';
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-/** Waiting is not a failure: only a clip that was not saved gets the red mark. */
+/** Waiting is not a failure, nor is removing: only a clip that was not saved gets the red mark. */
 export function clipTick(status: ClipRecord['status']): string {
-  const [cls, mark] =
-    status === 'saved' ? ['', '✓'] : status === 'waiting' ? [' busy', '…'] : [' gap', '!'];
+  const [cls, mark] = {
+    saved: ['', '✓'],
+    waiting: [' busy', '…'],
+    not_saved: [' gap', '!'],
+    removed: [' busy', '–'],
+  }[status] as [string, string];
   return `<span class="tick${cls}" aria-hidden="true">${mark}</span>`;
 }
 
@@ -138,6 +156,7 @@ export function gapTimes(gap: OfflineGap, timeZone: string, current = true): str
 function hasPicture(clip: ClipRecord, camera: CameraRecord | undefined, now: number): boolean {
   return (
     clip.status !== 'not_saved' &&
+    clip.status !== 'removed' &&
     clip.eventTime > now - RING_KEEPS_MS &&
     camera !== undefined &&
     !camera.removedAt &&
@@ -378,6 +397,7 @@ ${active}
       return `<li class="clip-row"><div class="clip-main"><span class="thumb off"><span class="tick gap" aria-hidden="true">!</span></span><div class="clip-body"><p class="clip-title"><span class="bad">Offline</span> <span class="clip-cam"><span class="dot">·</span> ${name}</span></p><p class="clip-meta">${times}</p></div></div></li>`;
     }
     const { clip } = item;
+    const { status } = clip;
     const { time } = dateAndTime(item.time, timeZone);
     const module = camera?.components?.find(({ id }) => id === clip.componentId)?.name;
     const where = `${name}${module ? ` (${escapeHtml(module)})` : ''}`;
@@ -389,7 +409,7 @@ ${active}
       ` <span class="part${state ? ` clip-state ${state}` : ''}"><span class="dot">·</span> ${words}</span>`;
     // Visual-first: saved clips show clean 2-line metadata (zero repeated "Saved on Google Drive").
     const statusBadge =
-      clip.status === 'saved'
+      status === 'saved'
         ? clip.partial
           ? part('Partial', 'waiting')
           : !clip.saved && item.onPc
@@ -397,9 +417,11 @@ ${active}
             : ''
         : [
             clip.status === 'waiting' ? waitingFor(clip.reason) : escapeHtml(clipStatus(clip, item.onPc)),
-            ...(clip.partial ? ['Partial'] : []),
+            ...(clip.partial && clip.status !== 'removed' ? ['Partial'] : []),
           ]
-            .map((words) => part(words, clip.status === 'waiting' ? 'waiting' : 'bad'))
+            .map((words) =>
+              part(words, { waiting: 'waiting', removed: undefined, not_saved: 'bad' }[status]),
+            )
             .join('');
     const inner = `${thumb(clip, camera)}<div class="clip-body"><p class="clip-title">${clipType(clip)} <span class="clip-cam"><span class="dot">·</span> ${where}</span></p><p class="clip-meta"><span>${time}</span>${length ? part(length) : ''}${statusBadge}</p></div>`;
     const main = primaryHref

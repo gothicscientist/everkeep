@@ -176,6 +176,19 @@ Base cost is about **30 to 36 USD a month**. A macOS build would add Apple's yea
 
 **Google Drive traffic is extra** (modeled in Design Board v1): 20 clips a day at 7.5 MB is about 4.5 GB per camera per month, or about **0.40 USD per camera** at an assumed 0.09 USD per GB after AWS's 100 GB free allowance. Busy cameras could cost several times more. Measure real clip sizes on staging.
 
+**Storage per camera and month: about 4.6 GB** (assumed, not measured on a real camera).
+- Assumed: 20 clips a day of 30 seconds, and 7.5 MB per clip, which is 2 Mbit/s of picture. Over 30 days that is 4.5 GB. Sound at an assumed 64 kbit/s adds about 0.14 GB.
+- Ring documents MP4 in H.264 or H.265, up to 1920×1080 and 25 frames a second, but no bitrate and no number of clips. A busy camera or a higher bitrate needs several times more.
+- One camera fills Google's free 15 GB in a little over 3 months, and 3.5 cameras in about 4 weeks.
+
+| Keep clips | 1 camera | 3.5 cameras |
+|---|---|---|
+| 3 months | 14 GB | 49 GB |
+| 6 months | 28 GB | 97 GB |
+| 1 year | 56 GB | 195 GB |
+
+In Google Drive add up to one more month: the trash counts until Google empties it after 30 days.
+
 ## 5. Key flows
 
 **Account linking**
@@ -201,6 +214,16 @@ Base cost is about **30 to 36 USD a month**. A macOS build would add Apple's yea
 The server keeps the Ring download URL private. Local saves use server bandwidth, like Drive uploads.
 
 The customer can remove a computer from `/ring/linked`. This revokes the token and leaves existing files on disk.
+
+**Keep clips** (`src/backup/keep.ts`, `src/routes/keep.ts`)
+- One setting per customer: Forever (default, stored as no value), 1 year, 6 months or 3 months. A shorter time shows how many clips go and is stored only after a yes. A longer one counts at once.
+- "Older" means before midnight, that many calendar months ago, in the customer's time zone.
+- **What is always checked:** the choice, the age, an active Ring link, a paid plan that Ring confirmed since the server started, and that the clip is in no incident. The last step is one database statement (`claimRemoval`) right before each file. While it holds (2 minutes at most, table `removals`), the clip cannot be added to an incident.
+- **Google Drive:** once a day per account. The file must have our ID, mark, name, size and SHA-256, belong to the customer, have a plausible date and still be in its day, camera and `Everkeep` folder. Then it goes to the trash, never further. The `drive.file` permission is enough. A clip with several files goes as a whole or not at all.
+- **PC or NAS:** the server lists old clips only for a saver that asks with `?can=remove`, so an older saver keeps everything. The saver checks age, date folder and SHA-256 itself, asks again right before it deletes, and compares its clock with the server's. It makes room before it copies, also on a full disk.
+- **Anything uncertain keeps the file:** it is looked at again after 30 days. A clock that is a day or more off stops the account until the next run.
+- **Stopped halfway:** the intention is written down first (`removals`, or `removing` in the saver's own file). The next run finds out what became of the file and records it, also after a change back to Forever.
+- The clip stays in the list as "Removed after 3 months", without a picture or link, once no copy is left.
 
 **Case download (ZIP)**
 1. Ask Google Drive for the size and SHA-256 of every video in the incident. If they match what we recorded while saving, the CRC-32 from that moment is good for the ZIP. If not, or for older records without one, read the video once to work it out.
