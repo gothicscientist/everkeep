@@ -10,7 +10,7 @@ function storageSection(companion) {
     return `<section class="set-card">
       <div class="row-between"><h2>Backup destination</h2><span class="chip">Google Drive</span></div>
       <ul class="set-list">${drive}</ul>
-      <div class="row-between"><span class="sub">Uses narrow drive.file access. Plain MP4 files, no audio by default.</span><a class="link" href="/api/drive/reconnect">Reconnect</a></div>
+      <div class="row-between"><span class="sub">Uses narrow drive.file access. Plain MP4 files, with sound if the camera records it.</span><a class="link" href="/api/drive/reconnect">Reconnect</a></div>
     </section>`;
   }
   return `<section class="set-card">

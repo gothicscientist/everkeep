@@ -19,6 +19,8 @@ export interface FakeDevice {
   /** Details that Ring leaves out of its answers. */
   missing?: ('capabilities' | 'configurations' | 'status')[];
   components?: { id: string; name: string }[];
+  /** The camera records sound. A clip then has it when it is asked for. */
+  hasSound?: boolean;
 }
 
 export interface FakeEvent {
@@ -215,8 +217,13 @@ export function createFakeRing() {
       });
     }
     if (rest === 'media/video/download') {
-      const { timestamp, duration } = JSON.parse(body) as { timestamp: number; duration: number };
-      const label = encodeURIComponent(`${deviceId}|${timestamp}|${duration}`);
+      const { timestamp, duration, audio_options } = JSON.parse(body) as {
+        timestamp: number;
+        duration: number;
+        audio_options?: { audio_enabled?: boolean };
+      };
+      const sound = device.hasSound && audio_options?.audio_enabled === true ? '|sound' : '';
+      const label = encodeURIComponent(`${deviceId}|${timestamp}|${duration}${sound}`);
       return new Response(null, {
         status: 303,
         headers: { Location: `https://media.ring.test/clip?label=${label}` },

@@ -28,14 +28,14 @@ We collect only the information needed to save new recordings to your own Google
 - **Each camera and doorbell:** its name and identifier, the identifier of the Ring location it is at (not the address), and the names and identifiers of its camera modules if it has more than one.
 - **Camera status:** whether it is online, and when it went offline or came back. Also whether motion detection is turned off, and whether its video encryption is on.
 - **Motion and doorbell events:** the time and identifier, and what Ring says caused it, such as a person, a vehicle or a package.
-- **New clips:** MP4 files without sound. They only pass through our server memory while they are being saved.
+- **New clips:** MP4 files, with sound if your camera records it and **Save sound** is on in Settings. They only pass through our server memory while they are being saved.
 
 **From other places:**
 
 - **Google Drive (after you connect it):** the encrypted keys that let Everkeep save to your Drive (never your Google password).
 - **Files in your Drive:** the names, identifiers, sizes and fingerprints (SHA-256) of files Everkeep creates. We only request `https://www.googleapis.com/auth/drive.file`, so we cannot see or read your other Drive files.
 - **Incidents you create:** folder names, notes you write on incidents, and external MP4 files you manually add (`Added by you`, stored in your Google Drive) with the camera name, date and time you enter.
-- **Your settings and messages:** your time zone, your email alert choices and the alerts we sent, and messages you send to support or abuse channels.
+- **Your settings and messages:** your time zone, your sound choice, your email alert choices and the alerts we sent, and messages you send to support or abuse channels.
 - **Your email (if Ring does not share it):** if we don't have your email and Ring doesn't share it, we ask for it and confirm it with a code before linking.
 - **Sign-in records:** your email address, sign-in times, and codes stored in a scrambled form that cannot be read back. We also use your internet (IP) address briefly to limit repeated sign-in requests.
 - **Service records and logs:** recent Ring message numbers kept briefly so no clip saves twice, plus server logs with your Ring account number and failed-request IP addresses (never your email, clips, notes or sign-in codes).

@@ -36,7 +36,7 @@ const trayActive = tray({
         <li>${tick('saved')}<div><b>Backyard · 12:38 PM</b><small>12-38-11 Motion.mp4 · 5.4 MB</small></div></li>
       </ul>
     </section>`,
-  footLeft: 'Plain MP4s · No audio',
+  footLeft: 'Plain MP4s · With sound',
   footRight: '<a href="/clips">Open web app</a>',
 });
 

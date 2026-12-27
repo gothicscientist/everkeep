@@ -44,9 +44,9 @@ Something happened? Group clips with offline gaps and download a clear record (M
 
 $2.99 per camera, per month. No free trial. Cancel any time.
 
-Good to know: Everkeep starts with new clips and saves them without sound. It cannot save cameras that use end-to-end or TAKE encryption.
+Good to know: Everkeep starts with new clips, with sound if your camera records it. It cannot save cameras that use end-to-end or TAKE encryption.
 ```
-*(428 / 500 characters.)*
+*(437 / 500 characters.)*
 
 #### Detailed description to submit (500 characters maximum)
 ```portal:long-pc
@@ -56,9 +56,9 @@ Search by camera and date. Group clips and offline gaps in a PDF. Include MP4s f
 
 $2.99 per camera, per month. No free trial. Cancel any time.
 
-Saving starts when you link and excludes sound. Cameras using end-to-end or TAKE encryption cannot be saved.
+Saving starts when you link, with sound if recorded. Cameras using end-to-end or TAKE encryption cannot be saved.
 ```
-*(432 / 500 characters.)*
+*(437 / 500 characters.)*
 
 #### App Category
 - Select: **Home Security** / **Video Storage & Utilities** (choose the closest storage/security category available in the portal dropdown).
@@ -108,9 +108,9 @@ One set, in this order. "Frame" is the number in the file name. All files are in
 
 #### Requirements *(max 500 characters)*
 ```portal:requirements
-Requires a US Ring account, a compatible camera or doorbell and Ring Protect recordings. Choose Google Drive with free space or install the saver on a Windows PC, Mac or NAS with Docker Compose and the specified Node image. Keep the saver running for local copies. Adding MP4s and exporting video in a ZIP require Drive. New clips only, without sound. Cameras with end-to-end or TAKE encryption are excluded. Manage billing in Ring My Apps.
+Requires a US Ring account, a compatible camera or doorbell and Ring Protect recordings. Choose Google Drive with free space or install the saver on a Windows PC, Mac or NAS with Docker Compose and the specified Node image. Keep the saver running for local copies. Adding MP4s and exporting video in a ZIP require Drive. New clips only, with sound if the camera records it. Cameras with end-to-end or TAKE encryption are excluded. Manage billing in Ring My Apps.
 ```
-*(440 / 500 characters.)*
+*(462 / 500 characters.)*
 
 #### Multi-Select Dropdowns
 - **Customer types:** Homeowners, Renters, Small Business / Property Managers / Short-Term Rental Hosts.
@@ -187,7 +187,7 @@ Every answer below reflects what is **actually built in `src/`** (and explicitly
 ### Tab 1 — General
 - **Company / Business Overview:** `[Company legal name]`, located at `[Postal address]`, operating since `[Year]`. Independent software developer building Everkeep, a privacy-first camera clip backup and incident record utility for US camera owners.
 - **Core Features Provided Through Ring:**
-  1. New motion and doorbell recordings from linking onward, as silent MP4s in the customer's Google Drive (`drive.file`), on their own computer or NAS, or both.
+  1. New motion and doorbell recordings from linking onward, as MP4s, with sound if the camera records it and the customer keeps Save sound on, in the customer's Google Drive (`drive.file`), on their own computer or NAS, or both.
   2. Searchable clip list that also shows when a camera was offline. Settings shows the plan ("Automatic backup", "Paid through <date>").
   3. Incident folders that put clips from several cameras on one timeline, with optional MP4 files the owner adds ("Added by you", up to 250 MB each, saved in the customer's Google Drive under `Everkeep/Added clips/<date>/`), and downloads: one case bundle (ZIP) and one summary (PDF).
   4. Owners download the optional saver from `/ring/linked`. Windows and Mac include Node. The NAS requires the owner to install a pinned official Node image separately. The programs have no automatic updater. See [delivery, test evidence and policy 2.4](SAVER_REVIEW.md).
@@ -200,7 +200,7 @@ Every answer below reflects what is **actually built in `src/`** (and explicitly
 | Data Element | Source in Ring API | Where Used in `src/` | Storage / Retention |
 |---|---|---|---|
 | `accountId` & `email` | `GET /v1/users/me` during one-way link. If Ring shares no email, the customer enters one (next rows) | `src/ring/linking.ts`, `src/store/sqlite.ts` (`users`, `connections`) | Stored while account is active; erased on account deletion or `app_integration_removed` |
-| Customer-entered data: time zone, incident titles and notes, details of MP4s the customer adds (camera name, date, time, file name, size, SHA-256) | Entered in Everkeep | `src/routes/account.ts`, `src/routes/incidents.ts` | Stored while account is active; erased on deletion/removal. The MP4 itself passes through memory to the customer's Google Drive |
+| Customer-entered data: time zone, whether to save sound, incident titles and notes, details of MP4s the customer adds (camera name, date, time, file name, size, SHA-256) | Entered in Everkeep | `src/routes/account.ts`, `src/routes/incidents.ts` | Stored while account is active; erased on deletion/removal. The MP4 itself passes through memory to the customer's Google Drive |
 | Email sign-in records (keyed HMAC-SHA256 digests of the 6-digit code and link, email, times, number of tries) | Created when a customer asks to sign in | `src/auth/emailAuth.ts`, `src/store/sqlite.ts` (`auth_challenges`) | Code and link stop working after 10 minutes; records older than 2 hours are cleared at the next sign-in request; erased on deletion/removal |
 | Email typed while linking and a keyed HMAC-SHA256 digest of its 6-digit code | Entered in Everkeep, only when Ring shares no email | `src/ring/emailProof.ts`, `src/store/sqlite.ts` (`pending_links`) | Encrypted with the waiting Ring token; once linked, the email is the account email; an unfinished link stops working after 10 minutes and is cleared at the next link |
 | Email alert choices (per type and daily/weekly offline frequency) and a log of alerts sent (camera names, gap times) | Chosen in Everkeep; created when an alert is sent | `src/routes/alerts.ts`, `src/alerts/engine.ts` (`alert_prefs`, `alert_deliveries`) | Stored while account is active; erased on deletion/removal |
@@ -211,13 +211,13 @@ Every answer below reflects what is **actually built in `src/`** (and explicitly
 | Motion & doorbell events: event ID, time, type (motion, doorbell, and person, vehicle or package when Ring sends it), camera module | Ring HMAC webhooks (`src/webhooks/ringEvent.ts`) and Ring's event history | `src/webhooks/processor.ts`, `src/backup/worker.ts` | Clip list entry (time, length, camera, saving status and reason, file name, size, Drive file ID, SHA-256); erased on deletion/removal |
 | How far each camera's event history was checked for missed clips (camera ID, times, Ring's page key) | Created by the server while it reads Ring's event history | `src/backup/historyCheck.ts`, `src/store/sqlite.ts` (`history_positions`) | Used only to go on from there; erased on deletion/removal |
 | Subscription status (`deviceIds`, `locationIds`, `expiresAt`) | Ring Subscriptions API & `subscription_activated`/`deactivated` webhooks | `src/billing/ring.ts` | Cached entitlement state reconciled against Ring; erased on deletion/removal |
-| Video recordings (silent MP4) | Ring Media Download API | `src/backup/worker.ts`, `src/drive/destination.ts`, `src/routes/companion.ts` | Streamed through memory to the owner's Drive or paired saver. No server video archive. Local MP4s stay on the owner's disk. |
+| Video recordings (MP4, with sound if the camera records it and Save sound is on) | Ring Media Download API | `src/backup/worker.ts`, `src/drive/destination.ts`, `src/routes/companion.ts` | Streamed through memory to the owner's Drive or paired saver. No server video archive. Local MP4s stay on the owner's disk. |
 | Small clip pictures (one frame) | Ring image download, when the customer opens Clips or an incident | `src/routes/archive.ts` | Passed through memory, not stored on the server; the customer's own browser may keep a picture for up to 1 hour |
 | Webhook `meta.request_id` | Webhook envelope | `src/webhooks/queue.ts`, `src/store/sqlite.ts` | Kept 4 days so no event is handled twice; the payload is cleared as soon as the event is handled |
 | Deletion mark: a keyed code made from the account ID, the time, and who started it | Created when an account is deleted | `src/ops/deletionRecords.ts` | Kept with the backups for up to 14 days, so a restored backup deletes the account again; it does not show whose account it was |
 | Server logs: Ring account ID, and the IP address of failed requests | Created by the server | `src/log.ts`, `deploy/caddy/Caddyfile`, `deploy/compose.yaml` | 14 days (`RetentionInDays` in `deploy/cloudformation.yaml`) |
 
-- **Data Minimization Practices:** Only `Cameras and Doorbells` scope is requested (no Two-Way Talk, no Sensors, no Chimes). Everkeep never asks Ring for sound. Google Drive uses the narrow `https://www.googleapis.com/auth/drive.file` scope, so Everkeep sees only files it created itself.
+- **Data Minimization Practices:** Only `Cameras and Doorbells` scope is requested (no Two-Way Talk, no Sensors, no Chimes). Everkeep asks Ring for a clip's sound so that the customer's copy is complete, and stops asking when the customer turns off **Save sound** in Settings. It never listens to, analyzes or keeps the sound. Google Drive uses the narrow `https://www.googleapis.com/auth/drive.file` scope, so Everkeep sees only files it created itself.
 - **Used for AI Training?** **No.** Neither video frames, metadata, nor user notes are ever used to train AI or machine-learning models.
 - **Secondary Uses (Ads, Profiling, Data Sales, Cross-Property Tracking)?** **None.** Zero advertising SDKs, zero third-party trackers in the authenticated app, zero data sales, zero cross-property tracking, zero biometrics.
 - **Transparency Disclosures:** The app serves the pages and links to them from its start, linking, sign-in, Help and Settings screens. Before submitting, enter the URLs in the portal:
@@ -302,7 +302,7 @@ Use an active test subscription for paid features. For Drive tests use a Google 
 2. Automatic plain-MP4 backup to Google Drive:
    - Trigger a motion event or doorbell press on a linked standard-encryption camera.
    - Ring sends a signed webhook to POST /webhooks/ring (verified via X-Signature HMAC-SHA256 over raw body; returns HTTP 200 within 5 seconds).
-   - Once the recording finishes processing, Everkeep saves the MP4 (without audio) to the reviewer's Google Drive as "Everkeep/<Camera>/<YYYY-MM-DD>/HH-MM-SS Motion.mp4" (or "Doorbell.mp4") and records its SHA-256 hash.
+   - Once the recording finishes processing, Everkeep saves the MP4 (with sound if the camera records it and Save sound is on in Settings) to the reviewer's Google Drive as "Everkeep/<Camera>/<YYYY-MM-DD>/HH-MM-SS Motion.mp4" (or "Doorbell.mp4") and records its SHA-256 hash.
    - Verify the new clip appears in /clips under its date with camera name and time, then use "Open in Google Drive" to confirm it plays without Everkeep. The picture carries the standard Ring overlay added by Ring.
 
 2a. Local backup, with or without Drive:

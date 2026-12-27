@@ -76,7 +76,7 @@ export function howItWorksSteps(pc: boolean): Step[] {
     },
     {
       title: 'New clips save themselves',
-      words: 'Plain MP4s, without sound. Yours to keep, even if you cancel.',
+      words: 'Plain MP4s, with sound if your camera records it. Yours to keep, even if you cancel.',
     },
   ];
 }

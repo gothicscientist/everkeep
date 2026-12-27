@@ -7,7 +7,7 @@ Clear rules for using Everkeep, what it can and cannot save, and how Ring billin
 ## At a glance
 
 - **$2.99 per camera, per month.** Billed monthly by Ring with **no free trial**. Manage or cancel anytime in Ring `My Apps`.
-- **Starts with new clips.** Everkeep saves new motion and doorbell clips recorded after you link. Clips are saved without sound.
+- **Starts with new clips.** Everkeep saves new motion and doorbell clips recorded after you link, with sound if your camera records it.
 - **Your files stay yours.** Clips saved to your own Google Drive are plain MP4 files that remain yours even if you cancel.
 - **Not an emergency service.** Everkeep is a backup and documentation tool, not a monitored alarm or safety system.
 
@@ -18,7 +18,7 @@ These Terms govern your use of Everkeep, provided by **[Company legal name]**, [
 - **New clips only:** Everkeep saves new motion and doorbell recordings created after you link and subscribe. It cannot fetch older clips recorded before linking or clips already deleted by Ring.
 - **Depends on Ring recording:** Everkeep does not perform continuous 24/7 recording. Availability depends on your cameras being online, motion/doorbell events occurring, and your active Ring Protect plan.
 - **Encrypted cameras excluded:** Everkeep cannot save a camera while Ring end-to-end encryption or TAKE ("Throw Away the Key Encryption") is on for it. Both are settings in the Ring app that stop other apps from reading the video.
-- **No sound:** clips are saved without sound.
+- **Sound:** clips include sound only if your camera records it and Ring provides it. You can turn sound off in Settings, for clips saved from then on.
 - **Ring watermark and clear records:** Ring puts its watermark on every clip it gives to apps like Everkeep, and we cannot remove it. Everkeep's case export and summary PDF provide a **clear record** for your own reference or sharing; Everkeep does not give legal advice and does not guarantee admissibility in any proceeding.
 
 ## 2. Pricing, Ring billing, and cancellation
@@ -34,7 +34,7 @@ These Terms govern your use of Everkeep, provided by **[Company legal name]**, [
 
 - **You own your footage:** you keep full ownership of clips stored in your own Google Drive. You grant us only the limited permission needed to copy, index, and export clips at your direction.
 - **Storage space:** you are responsible for keeping enough free space and an active connection in your Google Drive.
-- **Lawful use and notice:** you must own or have authorization for every camera you link. If you use cameras in a workplace, rental, or shared space, you are responsible for giving any notices and obtaining any consents required by local, state, or federal law.
+- **Lawful use and notice:** you must own or have authorization for every camera you link. If you use cameras in a workplace, rental, or shared space, you are responsible for giving any notices and obtaining any consents required by local, state, or federal law. This includes laws on recording sound.
 - **Acceptable use:** you may not use Everkeep for unlawful surveillance, harassment, fraud, or any illegal activity, or attempt to disrupt Everkeep or Ring services. We may suspend or terminate accounts that violate these rules. Anyone may report abuse at `abuse@[domain]`.
 
 ## 4. Not a safety or alarm service

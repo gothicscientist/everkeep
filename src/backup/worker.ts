@@ -200,6 +200,7 @@ export function createBackup(options: BackupOptions) {
           start,
           duration,
           componentId: record.componentId,
+          sound: user?.saveSound,
         }),
       );
       // Never count something we cannot read as a backup.
@@ -208,13 +209,15 @@ export function createBackup(options: BackupOptions) {
       const sha256 = createHash('sha256').update(clip.data).digest('hex');
       const file: ClipFile = {
         ...clipPath(record, user?.timeZone, index + 1),
-        // A revised recording gets a new key, so it is uploaded again.
+        // A revised recording gets a new key, so it is uploaded again. So does a copy with sound:
+        // a silent one that an interrupted try left in Drive has other bytes.
         key: [
           event.id,
           record.componentId ?? '',
           start,
           duration,
           event.prerollOffset ?? 'none',
+          ...(clip.sound ? ['sound'] : []),
         ].join('|'),
         data: clip.data,
       };

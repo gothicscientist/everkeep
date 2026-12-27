@@ -180,6 +180,8 @@ const MIGRATIONS = [
     account_id TEXT NOT NULL, device_id TEXT NOT NULL, data TEXT NOT NULL,
     PRIMARY KEY (account_id, device_id));
   `,
+  // Off for customers from before, who linked while every clip was silent. New ones start with it on.
+  'ALTER TABLE users ADD COLUMN save_sound INTEGER NOT NULL DEFAULT 0',
 ];
 
 /** Clips this new are saved before any backlog. */
@@ -566,6 +568,7 @@ export function openSqliteStores(
       createdAt: Number(row.created_at),
       ...(row.time_zone === null ? {} : { timeZone: String(row.time_zone) }),
       tourSeen: Number(row.tour_seen) === 1,
+      saveSound: Number(row.save_sound) === 1,
     };
   }
 
@@ -582,7 +585,7 @@ export function openSqliteStores(
         );
         if (!claimed) return undefined;
         run(
-          `INSERT INTO users (id, email, created_at, generation) VALUES (?, ?, ?, ?)
+          `INSERT INTO users (id, email, created_at, generation, save_sound) VALUES (?, ?, ?, ?, 1)
            ON CONFLICT (email) DO NOTHING`,
           randomUUID(),
           normalized,
@@ -726,6 +729,9 @@ export function openSqliteStores(
       },
       async setTourSeen(id) {
         run('UPDATE users SET tour_seen = 1 WHERE id = ?', id);
+      },
+      async setSaveSound(id, on) {
+        run('UPDATE users SET save_sound = ? WHERE id = ?', on ? 1 : 0, id);
       },
     },
 

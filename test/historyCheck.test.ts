@@ -476,12 +476,16 @@ describe('check for missed clips', () => {
 
     it('is left alone after two more rounds when the video is really gone', async () => {
       const context = await givenUp({}, 416);
-      const first = downloads(context);
+      // A late try also asks for the clip without sound. That is one more question, not another try.
+      const tries = () =>
+        context.fake.calls('POST', DOWNLOAD).filter(({ body }) => body.includes('audio_enabled')).length;
+      const first = tries();
       expect(first).toBeLessThanOrEqual(7);
       await pass(context, 4 * 9);
+      expect(tries()).toBeGreaterThan(first);
+      expect(tries()).toBeLessThanOrEqual(3 * 7);
       const asked = downloads(context);
-      expect(asked).toBeGreaterThan(first);
-      expect(asked).toBeLessThanOrEqual(3 * 7);
+      expect(asked).toBeLessThanOrEqual(2 * tries());
 
       recover(context);
       await pass(context, 4 * 30);

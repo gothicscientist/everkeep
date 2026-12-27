@@ -429,13 +429,15 @@ ${pair('soft')}`;
       return;
     }
 
+    const connection = await stores.connections.get(record.accountId);
+    const user = connection && (await stores.users.findById(connection.userId));
     let clip;
     try {
       clip = await connections.withAuth(record.accountId, (auth) =>
         client.openClip(
           auth,
           record.deviceId,
-          { ...range, componentId: record.componentId },
+          { ...range, componentId: record.componentId, sound: user?.saveSound },
           DOWNLOAD_TIMEOUT_MS,
         ),
       );

@@ -1,7 +1,7 @@
 /**
  * Pine v4 Aurora everyday screens and live status API:
  * - / (landing redirect or calm Ring Appstore entry)
- * - /settings (plan "Paid through", destinations, cameras, sound notice, alerts, delete)
+ * - /settings (plan "Paid through", destinations, cameras, save sound, alerts, delete)
  * - /activity (7-day saved/missed bar chart + live chronological activity feed)
  * - /alerts (moved to /settings/emails)
  * - /help & /how-it-works & /onboarding (first-run guide & replayable tour)
@@ -445,6 +445,9 @@ export function uiRouter(deps: UiRouterDeps): Router {
   <ul class="rows">
     <li><div class="grow"><strong>Email alerts</strong></div><a href="/settings/emails">Manage</a></li>
     <li><div class="grow"><strong>Setup checklist</strong></div><a href="/onboarding">Open</a></li>
+    <li><form class="grow" method="post" action="/api/settings/sound">
+      <button class="switch" type="submit" role="switch" aria-checked="${user.saveSound}" name="sound" value="${user.saveSound ? 'off' : 'on'}"${req.query.sound === '1' ? ' autofocus' : ''}><strong>Save sound</strong><span aria-hidden="true"></span></button>
+    </form></li>
   </ul>
   <details class="panel inc-disclosure">
     <summary><span>Time zone</span><span class="inc-summary-hint">${escapeHtml(timeZone)}</span></summary>

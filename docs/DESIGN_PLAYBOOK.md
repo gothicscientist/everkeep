@@ -73,7 +73,7 @@ Distilled from Apple HIG, Refactoring UI, X/Reddit mobile design studies (`r/UI_
 | Fact | Place |
 |---|---|
 | Encryption (TAKE and end-to-end) | Listing text; in the app, a crisp `Encrypted` chip plus a collapsed disclosure |
-| Starts with new clips, saved without sound | Listing text and Help |
+| Starts with new clips, with sound if the camera records it | Listing text and Help |
 | Price, no free trial, cancel any time | Listing text; `$2.99/camera/mo` on Landing and Plan |
 | How to cancel (Ring My Apps) | Settings, Plan (one calm line) |
 | A clip that was not saved | On that clip, in ember |

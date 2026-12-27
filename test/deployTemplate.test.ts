@@ -73,9 +73,11 @@ describe('the uptime check', () => {
   });
 
   it('fails when nothing listens', async () => {
-    const url = await serve(() => undefined);
-    await new Promise((resolve) => server?.close(resolve));
-    await expect(uptimeCheck(url)()).rejects.toThrow('fetch failed');
+    // Port 2 is never handed out to a server that asks for any free port, as a port that was just freed can be.
+    await expect(uptimeCheck('http://127.0.0.1:2/readyz')()).rejects.toMatchObject({
+      message: 'fetch failed',
+      cause: { code: 'ECONNREFUSED' },
+    });
   });
 
   it('gives up on a silent server before AWS stops the check', async () => {

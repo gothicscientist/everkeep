@@ -9,6 +9,8 @@ export interface User {
   timeZone?: string;
   /** The first-visit tour has opened by itself. It does that once. */
   tourSeen: boolean;
+  /** Ask Ring for clips with sound. */
+  saveSound: boolean;
 }
 
 /** A token Ring has sent us that no customer has claimed yet. */
@@ -68,6 +70,7 @@ export interface UserStore {
   findByEmail(email: string): Promise<User | undefined>;
   setTimeZone(id: string, timeZone: string): Promise<void>;
   setTourSeen(id: string): Promise<void>;
+  setSaveSound(id: string, on: boolean): Promise<void>;
 }
 
 /** A one-time email sign-in challenge (hashed 6-digit code + hashed magic link). */

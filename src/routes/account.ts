@@ -692,6 +692,21 @@ ${user.tourSeen || connections.length === 0 ? '' : tour({ auto: true, pc: deps.c
     res.redirect(303, '/settings?tz=1');
   });
 
+  router.post('/api/settings/sound', form, async (req, res) => {
+    const user = await signedIn(req);
+    if (!user || req.get('origin') !== deps.publicBaseUrl) {
+      send(res, 403, 'Request refused', SIGN_IN);
+      return;
+    }
+    const sound: unknown = req.body?.sound;
+    if (sound !== 'on' && sound !== 'off') {
+      send(res, 400, 'Invalid choice', '<p><a href="/settings">Back to Settings</a></p>');
+      return;
+    }
+    await deps.stores.users.setSaveSound(user.id, sound === 'on');
+    res.redirect(303, '/settings?sound=1');
+  });
+
   router.post('/api/drive/connect', form, async (req, res) => {
     const user = await signedIn(req);
     if (!deps.drive || !user || req.get('origin') !== deps.publicBaseUrl) {
