@@ -86,7 +86,7 @@ export function compose(deps: ComposeDeps) {
     logger,
     now: deps.now,
   });
-  const client = createRingClient({ ...ring, http, now: deps.now });
+  const client = createRingClient({ ...ring, http, logger, now: deps.now });
   const connections = createRingConnections({ stores, cipher, client, logger });
   const emailTransport =
     deps.emailTransport ??

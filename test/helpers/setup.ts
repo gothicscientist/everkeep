@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import request from 'supertest';
+import { expect } from 'vitest';
 import { compose } from '../../src/compose.js';
 import {
   type CompanyDetails,
@@ -11,7 +12,7 @@ import {
 } from '../../src/config.js';
 import type { EmailTransport } from '../../src/email/ses.js';
 import type { DeviceEventHandler } from '../../src/webhooks/processor.js';
-import { silentLogger } from '../../src/log.js';
+import { createLogger, type Logger, silentLogger } from '../../src/log.js';
 import { computeNonce } from '../../src/ring/nonce.js';
 import { openSqliteStores, type SqliteStores } from '../../src/store/sqlite.js';
 import { createFakeGoogle } from './fakeGoogle.js';
@@ -32,6 +33,7 @@ export interface SetupOptions {
   ownerRetryMs?: number;
   notReady?: () => string | undefined;
   company?: CompanyDetails;
+  logger?: Logger;
   /** Pass the database, key and fakes of an earlier setup to play a restart. */
   stores?: SqliteStores;
   encryptionKey?: string;
@@ -79,6 +81,27 @@ export function setup({
   });
   return { ...services, fake, google, stores, ring, encryptionKey };
 }
+
+/** The server's own logger, and every line it wrote about sound, whole. */
+export function soundLog() {
+  const lines: string[] = [];
+  return {
+    logger: createLogger({ write: (line) => lines.push(line) }),
+    soundLines: () =>
+      lines
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter(({ message }) => message === 'clip sound'),
+  };
+}
+
+/** Such a line with nothing else in it: no customer, camera or clip. */
+export const soundLine = (result: string, status?: number) => ({
+  time: expect.any(String) as string,
+  level: 'info',
+  message: 'clip sound',
+  result,
+  ...(status !== undefined && { status }),
+});
 
 export function linkParams(account: FakeAccount, time = Date.now()) {
   return {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
+import type { Logger, LogFields } from '../log.js';
 import { peek, readBody } from '../readBody.js';
 import {
   jitterMs,
@@ -101,7 +102,7 @@ export const isMp4 = (head: Buffer): boolean => head.toString('latin1', 4, 8) ==
  * with sound never costs the customer the clip. At once when the answer would lose the clip.
  * An answer that waiting can solve gets that time first, so that the sound is not given up early.
  */
-function refusesSound(error: unknown, { start, duration }: ClipRequest): boolean {
+function refusesSound(error: unknown, { start, duration }: ClipRequest): error is RingApiError {
   if (!(error instanceof RingApiError)) return false;
   const status = error.httpStatus;
   if ([400, 403, 404, 422].includes(status)) return true;
@@ -179,6 +180,7 @@ export interface RingClientOptions {
   tokenUrl: string;
   apiBaseUrl: string;
   http: RingFetch;
+  logger?: Logger;
   now?: () => number;
   maxClipBytes?: number;
   maxPictureBytes?: number;
@@ -432,6 +434,9 @@ export function createRingClient(options: RingClientOptions) {
   /**
    * With sound if asked for. If Ring refuses that, or sends something we cannot read, the same
    * clip once more without sound.
+   *
+   * Logs how each download with sound went, so that a fault of ours shows. No camera or account
+   * in that line: it is only there to be counted. See deploy/README.md.
    */
   async function openClip(
     auth: RingAuth,
@@ -440,6 +445,7 @@ export function createRingClient(options: RingClientOptions) {
     timeoutMs = 5 * 60_000,
   ): Promise<{ response: Response; partial: boolean; sound: boolean }> {
     const sound = clip.sound === true;
+    let problem: LogFields;
     try {
       const response = await openMedia(
         'media download',
@@ -456,12 +462,21 @@ export function createRingClient(options: RingClientOptions) {
       const partial = response.status === 206;
       if (!sound) return { response, partial, sound };
       const opened = await peek(response, 8);
-      if (isMp4(opened.head)) return { response: opened.response, partial, sound };
+      if (isMp4(opened.head)) {
+        options.logger?.info('clip sound', { result: 'given' });
+        return { response: opened.response, partial, sound };
+      }
       await opened.response.body?.cancel().catch(() => {});
+      problem = { result: 'unreadable' };
     } catch (error) {
       if (!sound || !refusesSound(error, clip)) throw error;
+      problem = { result: 'refused', status: error.httpStatus };
     }
-    return openClip(auth, deviceId, { ...clip, sound: false }, timeoutMs);
+    const silent = await openClip(auth, deviceId, { ...clip, sound: false }, timeoutMs);
+    // A clip that fails without sound too says nothing about sound.
+    const { head, response } = await peek(silent.response, 8);
+    if (isMp4(head)) options.logger?.info('clip sound', problem);
+    return { ...silent, response };
   }
 
   const exchangeCode = (code: string, hardwareId: string): Promise<RingTokens> =>

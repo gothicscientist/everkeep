@@ -98,6 +98,7 @@ All in the `Terminal`.
 | Check Ring | `cd /opt/everkeep/deploy && sudo docker compose exec app node dist/ops/smokeRing.js` |
 | Run HTTP smoke tests | `node deploy/smoke-test.mjs --base-url https://<host>` (see below) |
 | See where customers drop off (totals only) | `cd /opt/everkeep/deploy && sudo docker compose exec app node dist/ops/counts.js` |
+| See how often sound fails (totals only) | In [Logs Insights](https://us-east-2.console.aws.amazon.com/cloudwatch/home?region=us-east-2#logsV2:logs-insights), log group `everkeep`, run `filter message = "clip sound" \| stats count(*) by result, status`. One line per download that asked Ring for sound, for Google Drive and PC or NAS, so a clip that is tried again counts again. `given`: Ring gave that copy. `refused` (with Ring's status) and `unreadable`: that copy failed and the one without sound worked, a fault to look into. Clips without sound while all are `given`: check the audio setting of the camera in Ring first. A clip that fails without sound too is not counted here |
 | Back up now | `cd /opt/everkeep/deploy && sudo docker compose exec app node dist/ops/db.js backup` |
 | Offer the PC and NAS programs for download | [Prepare a read-only release folder](#saver-downloads-and-smoke-checks) |
 | Read the logs | [CloudWatch, `everkeep`](https://us-east-2.console.aws.amazon.com/cloudwatch/home?region=us-east-2#logsV2:log-groups/log-group/everkeep) (kept 14 days). `app/` is Everkeep, `caddy/` is the web server. The server keeps no copy, so `docker compose logs` shows nothing |
