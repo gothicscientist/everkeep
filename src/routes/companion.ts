@@ -286,7 +286,12 @@ export function companionRouter(deps: CompanionDeps) {
   }
 
   /** `savedZone` is undefined until the customer has one: then the browser fills it in. */
-  async function section(connection: RingConnection, savedZone: string | undefined): Promise<string> {
+  async function section(
+    connection: RingConnection,
+    savedZone: string | undefined,
+    /** Only the steps to connect a first one, for a page that has a title for them. */
+    stepsOnly = false,
+  ): Promise<string> {
     const computers = await stores.companions.listByAccount(connection.accountId);
     const rows = computers
       .map((item) => {
@@ -307,6 +312,10 @@ ${timeZoneHidden(savedZone)}
 <p class="sub even">Only use a code from your own computer. It will receive your clips.</p>
 </form>`;
     const program = await programs();
+    if (stepsOnly) {
+      return `<p class="sub">${program ? 'Get the program, open it, then type its code.' : 'Type the code from the Everkeep program.'}</p>
+${program}${pair('soft')}`;
+    }
     return rows
       ? `<h2>PC or NAS</h2>
 <ul class="rows bare">${rows}</ul>

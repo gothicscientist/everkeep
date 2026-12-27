@@ -390,6 +390,23 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 /* The link is 44 px tall for the thumb. The card below it needs no more air. */
 .panel > .quiet-disclosure:last-child:not([open]) { margin-bottom: -12px; }
 
+/* Where clips are kept: one row for each place, all alike. The computer's steps open under its row. */
+.places > li { display: block; padding: 0; }
+.place { display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 12px 0; list-style: none; cursor: default; }
+summary.place { cursor: pointer; border-radius: 12px; }
+summary.place::-webkit-details-marker { display: none; }
+summary.place:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+.place > .grow { flex: 1; min-width: 0; }
+.place > .btn { flex: none; }
+.place-setup { display: grid; gap: 14px; padding: 2px 0 14px; }
+/* How much of the month's space is used. The words under it say the same. */
+.space-line { display: grid; gap: 8px; }
+.space { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.space i { display: block; height: 100%; border-radius: 4px; background: #1f9a62; }
+.space i.none { width: 0; }
+.space.high i { background: var(--amber); }
+.space.used i { background: var(--ember); }
+
 /* One card for rows and disclosures that belong together, with hairlines instead of gaps */
 .group { border-radius: 20px; background: var(--card); box-shadow: var(--lift); }
 .group > .rows, .group > .panel { border-radius: 0; background: none; box-shadow: none; }
@@ -554,6 +571,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 .inc-page .btn.sm > span { min-height: 44px; padding: 8px 16px; font-size: 14px; border-radius: 12px; }
 .inc-page .btn.sm { border-radius: 12px; }
 .inc-page .rows > li > .grow { min-width: 0; overflow-wrap: anywhere; }
+.inc-row-body > .row > a { min-width: 44px; }
 
 .inc-list { display: grid; gap: 12px; }
 .inc-card {
@@ -741,12 +759,17 @@ a.clip-main:hover .clip-title { color: #137347; }
   padding: 6px; display: grid; gap: 2px;
 }
 .clip-more.opens-up .clip-menu { top: auto; bottom: 48px; }
-.clip-menu a, .clip-menu button {
+.clip-menu a, .clip-menu button, .clip-remove > summary {
   display: flex; align-items: center; width: 100%; min-height: 44px; padding: 8px 12px;
   border: 0; border-radius: 10px; background: transparent; color: var(--ink);
   font: 600 14px/1.25 var(--body); text-align: left; text-decoration: none; cursor: pointer;
 }
-.clip-menu a:hover, .clip-menu button:hover { background: var(--ivory); color: #137347; text-decoration: none; }
+.clip-remove > summary { list-style: none; }
+.clip-remove > summary::-webkit-details-marker { display: none; }
+/* The menu grows down over its own button, so that a second tap on Delete is never on "Yes". */
+.clip-more.opens-up:has(.clip-remove[open]) .clip-menu { bottom: 4px; }
+.clip-menu a:hover, .clip-menu button:hover, .clip-remove > summary:hover { background: var(--ivory); color: #137347; text-decoration: none; }
+.clip-menu .clip-remove button { color: #a3330f; }
 .clip-menu-head { padding: 6px 12px 2px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
 
 /* Lightweight collapsible Search & Filter */

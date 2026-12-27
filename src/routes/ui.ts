@@ -17,7 +17,7 @@ import { type PcStatus, pcTick } from '../companion/status.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml, page } from '../html.js';
 import { frontPage, howItWorksPage, howItWorksSteps } from '../ui/front.js';
-import { CLOUD, type CloudPlace, PLAN_LONG } from '../ui/cloud.js';
+import { CLOUD, type CloudPlace, type CloudStatus, MONTH_USED, percentUsed, PLAN_LONG, spaceUsed } from '../ui/cloud.js';
 import { tour } from '../ui/tour.js';
 import type { Sessions } from '../session.js';
 import type { CameraRecord, Stores } from '../store/types.js';
@@ -374,6 +374,39 @@ export function uiRouter(deps: UiRouterDeps): Router {
     const planNamed = accounts.some(({ plan }) => plan === 'active' || plan === 'ended');
     const showPrice = need !== 'unknown' && need !== 'blocked';
 
+    // With several places to choose from, the first one leads. Once one is used, the rest are extras.
+    const placeUsed = accounts.some(({ place }) => place.ready);
+    const cloudRowOf = (cloud: CloudStatus, label?: string) => {
+      const row = (tick: string, words: string, way: string) =>
+        `<li>${tick}<div class="grow"><strong>${CLOUD}</strong>${label ? `<div class="sub">${escapeHtml(label)}</div>` : ''}${words}</div>${way}</li>`;
+      const manage = '<a href="/ring/linked">Manage</a>';
+      if (cloud.downloadUntil !== undefined) {
+        return row(
+          '<span class="tick gap" aria-hidden="true">!</span>',
+          `<div class="bad">Download by ${day(cloud.downloadUntil)}</div>`,
+          manage,
+        );
+      }
+      if (!cloud.chosen) {
+        return row(
+          '<span class="tick muted" aria-hidden="true">·</span>',
+          '<div class="sub">Not used</div>',
+          `<a class="btn${need === 'active' && !placeUsed ? '' : ' soft'} sm" href="/ring/linked"><span>Choose</span></a>`,
+        );
+      }
+      return cloud.month === 'used'
+        ? row('<span class="tick gap" aria-hidden="true">!</span>', `<div class="bad">${MONTH_USED}</div>`, manage)
+        : row(
+            '<span class="tick" aria-hidden="true">✓</span>',
+            `<div class="sub">${cloud.month === 'high' ? percentUsed(cloud) : spaceUsed(cloud)}</div>`,
+            manage,
+          );
+    };
+    const clouds = accounts.flatMap(({ place: { cloud }, label }) => (cloud ? [{ cloud, label }] : []));
+    const cloudRow = clouds.every(({ cloud }) => !cloud.chosen && cloud.downloadUntil === undefined)
+      ? clouds.slice(0, 1).map(({ cloud }) => cloudRowOf(cloud)).join('')
+      : clouds.map(({ cloud, label }) => cloudRowOf(cloud, several ? label : undefined)).join('');
+
     const driveRowOf = (
       { driveStatus, driveFull }: Pick<AccountState['place'], 'driveStatus' | 'driveFull'>,
       label?: string,
@@ -385,7 +418,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
           ? `<li><span class="tick" aria-hidden="true">✓</span><div class="grow">${name}<div class="sub">Connected</div></div><a href="/ring/linked">Manage</a></li>`
           : driveStatus === 'needs_reconnect'
             ? `<li><span class="tick gap" aria-hidden="true">!</span><div class="grow">${name}<div class="bad">Signed out</div></div><a class="btn sm" href="/ring/linked"><span>Reconnect</span></a></li>`
-            : `<li><span class="tick muted" aria-hidden="true">·</span><div class="grow">${name}<div class="sub">Not connected</div></div><a class="btn${need === 'active' ? '' : ' soft'} sm" href="/ring/linked"><span>Connect</span></a></li>`;
+            : `<li><span class="tick muted" aria-hidden="true">·</span><div class="grow">${name}<div class="sub">Not connected</div></div><a class="btn${need === 'active' && !deps.cloud ? '' : ' soft'} sm" href="/ring/linked"><span>Connect</span></a></li>`;
     };
     const sameDrive = accounts.every(
       ({ place }) =>
@@ -400,7 +433,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
       ? `<li>${status.pc ? pcTick(status.pc) : '<span class="tick muted" aria-hidden="true">·</span>'}<div class="grow"><strong>PC or NAS</strong><div class="${status.pc?.bad ? 'bad' : 'sub'}">${status.pc?.problem ? status.pc.label : status.pcPaired > 0 ? `${status.pcPaired} connected` : 'Not connected'}</div></div><a href="/ring/linked">Manage</a></li>`
       : '';
 
-    const readyByAccount = new Map(accounts.map(({ accountId, place }) => [accountId, place.saving && !place.resting]));
+    const readyByAccount = new Map(accounts.map(({ accountId, place }) => [accountId, place.saving && !place.resting && !place.monthUsed]));
     const cameraRows = (list: CameraRecord[]) =>
       `<ul class="rows">${list
         .map(
@@ -468,7 +501,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
 <section class="stack-sm">
   <h2>Storage</h2>
   <ul class="rows">
-    ${driveRow}
+    ${cloudRow}${driveRow}
     ${pcRow}
   </ul>
 </section>
@@ -650,7 +683,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
     </div>
   </div>
 </section>
-${tour({ pc })}`;
+${tour({ pc, cloud: deps.cloud !== undefined })}`;
 
     res.status(200).type('html').send(page('Help', body, { nav: 'help' }));
   });
@@ -790,7 +823,7 @@ ${tour({ pc })}`;
             : [need === 'ended' ? 'How to restart' : 'How to start', '/settings'],
       },
       {
-        title: pc ? 'Drive or PC' : 'Google Drive',
+        title: deps.cloud ? 'Place for clips' : pc ? 'Drive or PC' : 'Google Drive',
         done: placeDone,
         words: `${nameOf(alike)}${
           driveFull
@@ -799,11 +832,16 @@ ${tour({ pc })}`;
               ? 'Signed out'
               : placeDone
                 ? 'Connected'
-                : 'Everkeep folder'
+                : deps.cloud
+                  ? 'You choose where'
+                  : 'Everkeep folder'
         }`,
         action: driveFull
           ? ['Manage storage', GOOGLE_STORAGE]
-          : [driveStatus === 'needs_reconnect' ? 'Reconnect' : 'Connect', '/ring/linked'],
+          : [
+              driveStatus === 'needs_reconnect' ? 'Reconnect' : deps.cloud ? 'Choose' : 'Connect',
+              '/ring/linked',
+            ],
         urgent: fixDrive,
       },
       {

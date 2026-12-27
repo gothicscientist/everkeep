@@ -8,7 +8,7 @@ import { NoDestinationError } from '../backup/destination.js';
 import { GoogleAuthError, type GoogleOAuth } from '../drive/oauth.js';
 import { BASE_CSP } from '../app.js';
 import { escapeHtml, page, type PageOptions } from '../html.js';
-import { type CloudPlace, leftOut } from '../ui/cloud.js';
+import { type CloudPlace, cloudPanel, type CloudStatus, leftOut, inCloud, placeRows } from '../ui/cloud.js';
 import { tour } from '../ui/tour.js';
 import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
@@ -58,7 +58,11 @@ export interface AccountRouterDeps {
     onConnected: (accountId: string) => void;
   };
   /** Absent while the PC and NAS program is switched off. */
-  companionSection?: (connection: RingConnection, savedZone: string | undefined) => Promise<string>;
+  companionSection?: (
+    connection: RingConnection,
+    savedZone: string | undefined,
+    stepsOnly?: boolean,
+  ) => Promise<string>;
   /** Absent while Everkeep cloud is switched off. */
   cloud?: { place: CloudPlace; onStarted: (accountId: string) => void };
   now?: () => number;
@@ -257,6 +261,38 @@ ${timeZoneHidden(savedZone)}
 <div class="act"><button class="btn ${next ? 'gold' : 'soft'}" type="submit"><span>${status === 'needs_reconnect' ? 'Reconnect' : 'Connect'} Google Drive</span></button></div>
 </form>${status === 'needs_reconnect' ? disconnectForm(accountId) : ''}`;
     return { html, todo: true, isNew: status === 'none' };
+  }
+
+  /** The places this Ring account does not use yet, once there are several to choose from. */
+  async function placeChoice(
+    connection: RingConnection,
+    savedZone: string | undefined,
+    cloud: CloudStatus,
+    hasComputer: boolean,
+  ) {
+    const { accountId } = connection;
+    const driveOpen =
+      deps.drive !== undefined && (await deps.drive.destination.status(accountId)) === 'none';
+    const cloudOpen = !cloud.chosen && cloud.downloadUntil === undefined;
+    const computer = hasComputer
+      ? undefined
+      : await deps.companionSection?.(connection, savedZone, true);
+    return {
+      driveOpen,
+      /** At least one place is used already. */
+      used: !cloudOpen || hasComputer || (deps.drive !== undefined && !driveOpen),
+      /** At least one is left to add. */
+      open: cloudOpen || driveOpen || computer !== undefined,
+      rows: (lead: boolean) =>
+        placeRows({
+          accountId,
+          zone: timeZoneHidden(savedZone),
+          cloud: cloudOpen ? deps.cloud?.place.limits : undefined,
+          drive: driveOpen,
+          computer,
+          lead,
+        }),
+    };
   }
 
   async function cameraSection(
@@ -475,11 +511,14 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
         : [];
       const pc = placeStatus(computers, now());
       trouble ||= computers.some((computer) => pcStatus(computer, now()).bad);
-      const saves = driveOk || (pc !== undefined && !pc.problem);
+      const cloud = await deps.cloud?.place.status(connection.accountId);
+      const saves =
+        driveOk || (pc !== undefined && !pc.problem) || (inCloud(cloud) && cloud?.month !== 'used');
       placesSave &&= saves;
       read.push({
         connection,
         pc,
+        cloud,
         cameras: await cameraSection(connection.accountId, timeZone, saves),
       });
     }
@@ -491,7 +530,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
       })),
       timeZone,
     );
-    for (const { connection, cameras, pc } of read) {
+    for (const { connection, cameras, pc, cloud } of read) {
       const label = labels.get(connection.accountId)!;
       const plan = planState({
         ...cameras,
@@ -511,7 +550,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
             : { kept: 0 };
         unpaid[kind].push({ until, label, encrypted, kept });
       }
-      sections.push({ connection, cameras, pc, label, unknown, blocked, needsPlan });
+      sections.push({ connection, cameras, pc, cloud, label, unknown, blocked, needsPlan });
     }
     // What needs the customer comes first and stands alone. One thing at a time is marked.
     const places = await savedPlaces(
@@ -524,26 +563,55 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
       }
     }
     const showedPlanPanel = panels.length > 0;
-    for (const { connection, cameras, pc, label, unknown, blocked, needsPlan } of sections) {
+    for (const { connection, cameras, pc, cloud, label, unknown, blocked, needsPlan } of sections) {
       signedOut ||= cameras.signedOut;
       const noSavableCamera =
         blocked || (!cameras.signedOut && cameras.planActive && !cameras.savable);
       const next: boolean = !showedPlanPanel && !cameras.signedOut && !marked;
-      const drive = await driveSection(
-        connection.accountId,
-        user.timeZone,
-        next && !noSavableCamera,
-        needsPlan && !unknown,
-        several ? `<p class="sub">For the ${escapeHtml(label)}.</p>` : '',
-        pc,
-      );
+      const forWhom = several ? `<p class="sub">For the ${escapeHtml(label)}.</p>` : '';
+      const afterPlan = needsPlan && !unknown;
+      const choice = cloud && (await placeChoice(connection, user.timeZone, cloud, pc !== undefined));
+      const drive =
+        choice && !choice.used
+          ? {
+              html: afterPlan
+                ? `<div class="next-row"><div class="grow"><h2>Then choose where your clips go</h2>${forWhom}</div></div>`
+                : `<h2>Where should we keep your clips?</h2>${forWhom}${choice.rows(next && !noSavableCamera)}`,
+              todo: true,
+              isNew: true,
+            }
+          : choice?.driveOpen
+            ? { html: '', todo: false, isNew: false }
+            : await driveSection(
+                connection.accountId,
+                user.timeZone,
+                next && !noSavableCamera,
+                afterPlan,
+                forWhom,
+                pc,
+              );
       const todo: string = next && (noSavableCamera || drive.todo) ? ' todo' : '';
       marked ||= todo !== '';
       const whose = several ? `<p class="sub"><strong>${escapeHtml(label)}</strong></p>` : '';
-      const computer = await deps.companionSection?.(connection, user.timeZone);
+      // With a choice of places, the way to connect a first computer is one of its rows.
+      const computer =
+        choice && !pc ? undefined : await deps.companionSection?.(connection, user.timeZone);
+      const cloudHtml =
+        deps.cloud && cloud && (inCloud(cloud) || cloud.downloadUntil !== undefined)
+          ? `<div class="panel">${cloudPanel(
+              deps.cloud.place,
+              connection.accountId,
+              cloud,
+              forWhom,
+              (time) => dateAndTime(time, timeZone).date,
+            )}</div>`
+          : '';
+      // The clips there have a last day, so this comes before the cameras.
+      const cloudFirst = cloud?.downloadUntil !== undefined;
+      if (cloudFirst) panels.push(cloudHtml);
       planOpen ||= unknown;
       toStart ||= needsPlan && cameras.until === undefined;
-      toConnect ||= drive.isNew && !deps.companionSection;
+      toConnect ||= drive.isNew && (!deps.companionSection || choice !== undefined);
       // Then the title counts no steps: Google Drive alone would save nothing.
       noCamera ||= noSavableCamera;
       trouble ||=
@@ -575,11 +643,17 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
           panels.push(`<div class="panel${todo}">${drive.html}</div>`);
         }
         panels.push(`<div class="panel${drive.todo ? '' : todo}">${whose}${cameras.html}</div>`);
+        if (!cloudFirst) panels.push(cloudHtml);
         if (!drive.todo && drive.html) {
           panels.push(`<div class="panel">${drive.html}</div>`);
         }
       }
       if (computer) panels.push(`<div class="panel">${whose}${computer}</div>`);
+      if (choice?.used && choice.open && !afterPlan) {
+        panels.push(
+          `<div class="panel"><h2>Add another place</h2>${forWhom}${choice.rows(false)}</div>`,
+        );
+      }
     }
     if (deps.drive) {
       // The Drive form redirects to Google, which browsers check against form-action.
@@ -625,7 +699,7 @@ ${showChecked && answer === 'no_answer' ? checkButton('/ring/linked', true, 'sof
 ${showChecked && goToClips ? clipsButton : ''}
 ${done}
 ${panels.join('')}
-${user.tourSeen || connections.length === 0 ? '' : tour({ auto: true, pc: deps.companionSection !== undefined, end: left > 0 ? 'Finish setup' : 'Done' })}`,
+${user.tourSeen || connections.length === 0 ? '' : tour({ auto: true, pc: deps.companionSection !== undefined, cloud: deps.cloud !== undefined, end: left > 0 ? 'Finish setup' : 'Done' })}`,
       { nav: 'settings' },
     );
   });

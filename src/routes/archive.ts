@@ -24,7 +24,7 @@ import type {
 } from '../store/types.js';
 import { dateAndTime, DEFAULT_TIME_ZONE, intersect, timeRanges } from '../time.js';
 import { isPaid, motionOff, nextStep, WAITING_FOR_RING } from '../ui/nextStep.js';
-import { CLOUD, type CloudPlace, inCloud, leftOut, MONTH_USED } from '../ui/cloud.js';
+import { CLOUD, type CloudPlace, inCloud, leftOut, MONTH_USED, percentUsed } from '../ui/cloud.js';
 import { auroraBannerSvg } from '../ui/pine.js';
 import { motionOffNotice } from '../ui/ringSettings.js';
 import { addCamerasAnchor, clipsNotSaved, PRICE } from '../ui/plan.js';
@@ -170,7 +170,8 @@ export function gapTimes(gap: OfflineGap, timeZone: string, current = true): str
 /** Ring makes pictures only from recordings that it still has and that we can read. */
 function hasPicture(clip: ClipRecord, camera: CameraRecord | undefined, now: number): boolean {
   return (
-    clip.status !== 'not_saved' &&
+    // Someone who can still save it by hand has to see what it is.
+    (clip.status !== 'not_saved' || leftOut(clip)) &&
     clip.status !== 'removed' &&
     clip.eventTime > now - RING_KEEPS_MS &&
     camera !== undefined &&
@@ -405,7 +406,7 @@ ${active}
       open.length > 0
         ? `<div class="clip-menu-head">Add to incident</div><form method="post"><input type="hidden" name="clipId" value="${escapeHtml(clip.id)}">${open.join('')}${more ? '<a href="/incidents">All incidents</a>' : ''}</form>`
         : '';
-    const remove = held ? `<form method="post" action="/api/clips/${encodeURIComponent(clip.id)}/delete"><button type="submit">Delete from Everkeep cloud</button></form>` : '';
+    const remove = held ? `<details class="clip-remove"><summary>Delete from Everkeep cloud</summary><form method="post" action="/api/clips/${encodeURIComponent(clip.id)}/delete"><button type="submit">Yes, delete clip</button></form></details>` : '';
     const items = `${parts}${held}${remove}${inside.join('')}${incidentItems}`;
     if (!items) return '';
     return `<details class="clip-more" name="clip-actions"><summary aria-label="More options for ${escapeHtml(what)}"><span aria-hidden="true">⋯</span></summary><div class="clip-menu">${items}</div></details>`;
@@ -464,7 +465,9 @@ ${active}
     const menu =
       clip.status === 'saved'
         ? clipOverflow(clip, files, incidents, moreIncidents, `${where}, ${time}`)
-        : '';
+        : deps.cloud && leftOut(clip) && clip.eventTime > now() - RING_KEEPS_MS
+          ? `<form method="post" action="/api/cloud/save"><input type="hidden" name="clipId" value="${escapeHtml(clip.id)}"><button class="btn soft sm" type="submit"><span>Save<span class="sr-only"> ${where}, ${time}</span></span></button></form>`
+          : '';
     return `<li class="clip-row" data-clip="${escapeHtml(clip.id)}" data-status="${clip.status}">${main}${menu}</li>`;
   }
 
@@ -667,6 +670,11 @@ ${active}
         live: account?.plan === 'active' && account.place.saving,
         driveStatus: account?.place.driveStatus ?? 'none',
         driveFull: account?.place.driveFull ?? false,
+        choosePlace: deps.cloud !== undefined,
+        monthUsedUntil:
+          account?.place.monthUsed && account.place.cloud
+            ? dateAndTime(account.place.cloud.monthEnds, timeZone).date
+            : undefined,
         pcStopped: account?.place.pc?.bad ? account.place.pc.label : undefined,
         pcResting: account?.place.resting,
         planActive: account?.plan === 'active',
@@ -776,13 +784,34 @@ ${active}
       .filter(Boolean)
       .join('');
 
+    const cloudBar = (tone: string, words: string, href: string, label: string) =>
+      `<aside class="slim-bar${tone}"><span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>${words}</span></span><span class="slim-bar-actions"><a class="slim-bar-link" href="${escapeHtml(href)}">${label}</a></span></aside>`;
+    const lastDays = accounts.flatMap(({ place }) => place.cloud?.downloadUntil ?? []);
+    const lastDayHtml =
+      deps.cloud && lastDays.length > 0
+        ? cloudBar(
+            ' warn',
+            `Download clips by ${dateAndTime(Math.min(...lastDays), timeZone).date}`,
+            deps.cloud.downloadPath,
+            'Download',
+          )
+        : '';
+    // Where clips are saved somewhere else too, Settings says it and nothing is at stake here.
+    const high = accounts.find(
+      ({ place }) => inCloud(place.cloud) && place.cloud?.month === 'high' && !place.elsewhere,
+    )?.place.cloud;
+    const highHtml = high ? cloudBar('', percentUsed(high, '’s space'), '/ring/linked', 'Manage') : '';
+
     const offlineHtml =
+      // After that day the clips are gone, so nothing else comes before it.
+      lastDayHtml ||
       othersHtml ||
       (await offlineNotice(offlineNow, accountIds, timeZone)) ||
       unsureNotice(offlineBefore) ||
       // Someone can want motion off, so this is only said until the first clip. Without a
       // camera to walk past instead, the card above says it.
-      (step.live && counts.kept === 0 && motion.walkPast ? motionOffNotice(motion.off) : '');
+      (step.live && counts.kept === 0 && motion.walkPast ? motionOffNotice(motion.off) : '') ||
+      highHtml;
 
     // Never stack an upsell bar beneath an offline/status bar: at most one slim bar on screen.
     const known = accounts.filter(
