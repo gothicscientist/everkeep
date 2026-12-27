@@ -2,10 +2,12 @@
  * "Keep clips": removes clips that are older than the customer chose to keep them.
  *
  * This is the only code that takes away files a customer has, so it keeps a file whenever
- * anything is uncertain. In Google Drive a file only ever goes to the trash. On a PC or NAS
+ * anything is uncertain. In Google Drive a file only ever goes to the trash. In Everkeep cloud
+ * it is ours and nobody can have changed it, so it is deleted for good. On a PC or NAS
  * the customer's own program removes it, after the same questions (see routes/companion.ts).
  */
 import type { Billing } from '../billing/ring.js';
+import type { EverkeepCloud } from '../cloud/everkeepCloud.js';
 import { ClockError, type DriveDestination } from '../drive/destination.js';
 import type { Logger } from '../log.js';
 import type { ClipRecord, KeepMonths, Stores, User } from '../store/types.js';
@@ -47,6 +49,7 @@ export interface KeepDeps {
   stores: Stores;
   billing: Pick<Billing, 'isEntitled' | 'answered'>;
   drive?: Pick<DriveDestination, 'ready' | 'checkClipFile' | 'trashClipFile'>;
+  cloud?: Pick<EverkeepCloud, 'deleteSoon'>;
   logger: Logger;
   now?: () => number;
 }
@@ -58,7 +61,7 @@ export interface KeepRule {
 }
 
 export function createKeep(deps: KeepDeps) {
-  const { stores, billing, drive, logger } = deps;
+  const { stores, billing, drive, cloud, logger } = deps;
   const now = deps.now ?? Date.now;
   const lastRun = new Map<string, number>();
   let stopping = false;
@@ -143,8 +146,47 @@ export function createKeep(deps: KeepDeps) {
     return count;
   }
 
+  /** The cameras with old clips whose plan is paid. */
+  async function paidWithOld(
+    accountId: string,
+    asked: KeepRule,
+    where: { drive: boolean; cloud?: boolean },
+  ): Promise<string[]> {
+    const deviceIds: string[] = [];
+    for (const camera of await stores.clips.countOld(accountId, { ...asked, ...where })) {
+      if (await paid(accountId, camera)) deviceIds.push(camera.deviceId);
+    }
+    return deviceIds;
+  }
+
+  /** The store looks at the customer's choice and the incidents again in the same step. */
+  async function runCloud(accountId: string): Promise<boolean> {
+    if (!cloud) return false;
+    const asked = await rule(accountId);
+    if (!asked) return false;
+    const deviceIds = await paidWithOld(accountId, asked, { drive: false, cloud: true });
+    if (deviceIds.length === 0) return false;
+    const clips = await stores.cloud.removeOld(accountId, {
+      ...asked,
+      deviceIds,
+      limit: CLIPS_PER_RUN,
+      now: now(),
+    });
+    if (clips > 0) {
+      logger.info('old clips deleted from the cloud', { accountId, clips });
+      cloud.deleteSoon();
+    }
+    return clips === CLIPS_PER_RUN;
+  }
+
   /** True when there is more to do than fits in one run. */
   async function runAccount(accountId: string): Promise<boolean> {
+    // First, so that a problem at Google does not hold it up.
+    const more = await runCloud(accountId);
+    return (await runDrive(accountId)) || more;
+  }
+
+  async function runDrive(accountId: string): Promise<boolean> {
     if (!drive || !(await drive.ready(accountId))) return false;
     const connection = await stores.connections.get(accountId);
     const user = connection && (await stores.users.findById(connection.userId));
@@ -163,10 +205,7 @@ export function createKeep(deps: KeepDeps) {
     }
     const asked = await rule(accountId);
     if (!asked) return false;
-    const deviceIds: string[] = [];
-    for (const camera of await stores.clips.countOld(accountId, { ...asked, drive: true })) {
-      if (await paid(accountId, camera)) deviceIds.push(camera.deviceId);
-    }
+    const deviceIds = await paidWithOld(accountId, asked, { drive: true });
     const clips = await stores.clips.listOldInDrive(accountId, {
       before: asked.before,
       keptBefore: now() - LOOK_AGAIN_MS,
@@ -229,7 +268,11 @@ export function createKeep(deps: KeepDeps) {
       const before = keepCutoff(now(), months, user.timeZone);
       let total = 0;
       for (const accountId of accountIds) {
-        const cameras = await stores.clips.countOld(accountId, { before, drive: !!drive });
+        const cameras = await stores.clips.countOld(accountId, {
+          before,
+          drive: !!drive,
+          cloud: !!cloud,
+        });
         for (const { clips } of cameras) total += clips;
       }
       return total;

@@ -57,7 +57,7 @@ export interface HistoryCheckOptions {
   client: RingClient;
   connections: RingConnections;
   billing: Billing;
-  destination: Destination;
+  destination: Pick<Destination, 'ready'>;
   /** Whether Ring answered the latest questions about the plan and the cameras. */
   isCurrent: (accountId: string) => boolean;
   logger: Logger;
@@ -376,6 +376,7 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
     }
     // Nowhere to save: what is missed until then is found once there is.
     const drive = await destination.ready(accountId);
+    const cloud = (await stores.cloud.get(accountId))?.connectedAt ?? 0;
     const computers = await stores.companions.listByAccount(accountId);
     if (!drive && computers.length === 0) return;
 
@@ -391,6 +392,7 @@ export function createHistoryCheck(options: HistoryCheckOptions) {
       roomAt: newest?.saved?.files?.[0]?.savedAt ?? 0,
       connectedAt: Math.max(
         (drive && (await stores.drive.get(accountId))?.connectedAt) || 0,
+        drive ? cloud : 0,
         ...computers.map(({ pairedAt }) => pairedAt),
       ),
     };

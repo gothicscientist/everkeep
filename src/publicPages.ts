@@ -4,6 +4,7 @@
  * Markup inside the texts: **bold**, `code`, [email:kind], [page:slug|label], [link:url|label] and
  * [app:path|label], a page of the app itself.
  */
+import type { CloudLimits } from './cloud/state.js';
 import type { CompanyDetails } from './config.js';
 import { escapeHtml } from './html.js';
 import { auroraIconSvg } from './ui/pine.js';
@@ -28,21 +29,39 @@ const NAV = [
   ['support', 'Support'],
 ];
 
-/** `pc`: the PC and NAS program is offered. Without it no page mentions one. */
-export function publicPages(pc: boolean): PublicPage[] {
-  const where = pc ? 'your Google Drive and your own PC or NAS' : 'your own Google Drive';
+/**
+ * `pc`: the PC and NAS program is offered. Without it no page mentions one. The same for `cloud`,
+ * Everkeep cloud: there we hold the video, so with it these pages must not say that we never do.
+ */
+export function publicPages(pc: boolean, cloud?: CloudLimits): PublicPage[] {
+  /** Places of the customer's own. */
+  const own = pc ? 'your Google Drive and your own PC or NAS' : 'your own Google Drive';
+  const ownShort = pc ? 'your Google Drive or PC/NAS' : 'your Google Drive';
+  const all = pc
+    ? 'your Google Drive, your own PC or NAS, or Everkeep cloud'
+    : 'your Google Drive or Everkeep cloud';
+  const where = cloud ? `the places you choose (${all})` : own;
+  const whereShort = cloud ? all : ownShort;
+  const days = cloud?.daysAfterPlan;
+  const only = <T>(...items: T[]): T[] => (cloud ? items : []);
+  /** Said wherever a page tells where the video is. */
+  const held =
+    'If you choose **Everkeep cloud**, we store your video for you at Amazon Web Services in the United States. It is encrypted there, but it is **not end-to-end encrypted**: our systems can read it, because they save it, play it and put it in your downloads.';
+  const straight = `If you choose ${ownShort}, new clips pass through server memory straight there and are not stored on our disk.`;
+  const afterPlan = `When your plan ends, Everkeep cloud saves nothing new. We email you the date on which your clips there are deleted, at least ${days} days later, and until then you can download them.`;
   const linkedApps = '[link:https://myaccount.google.com/connections|linked apps page]';
   const logs = 'Encrypted database backups are deleted within 14 days, and server logs after about 14 days.';
   const mark =
     'For up to 14 days we also keep a coded mark of the deletion, so that if we restore a backup, we can delete the account again.';
-  const whereShort = pc ? 'your Google Drive or PC/NAS' : 'your Google Drive';
 
   const privacy: PublicPage = {
     slug: 'privacy',
     title: 'Privacy Policy',
     lead: 'Plain English about what Everkeep collects, what stays on your side, and how you delete it.',
     glance: [
-      '**No video library on our servers.** New clips pass through server memory straight to ' + where + ' and are not stored on our disk.',
+      cloud
+        ? `**You choose where your video is.** ${straight} ${held}`
+        : '**No video library on our servers.** New clips pass through server memory straight to ' + where + ' and are not stored on our disk.',
       '**No ads, no data sales, no AI training, no biometrics.** We never build profiles, sell data, run facial recognition, or train AI models on your footage.',
       '**Narrow Google Drive access.** We ask Google only for the files and folders that Everkeep creates, so we cannot see the rest of your Drive.',
       '**Delete anytime.** Delete your account in Settings. If you have one linked Ring account, removing Everkeep in the Ring app under **My Apps** also deletes your Everkeep account.',
@@ -66,13 +85,14 @@ export function publicPages(pc: boolean): PublicPage[] {
             '**Each camera and doorbell:** its name and identifier, the identifier of the Ring location it is at (not the address), and the names and identifiers of its camera modules if it has more than one.',
             '**Camera status:** whether it is online, and when it went offline or came back. Also whether motion detection is turned off, and whether its video encryption is on.',
             '**Motion and doorbell events:** the time and identifier, and what Ring says caused it, such as a person, a vehicle or a package.',
-            '**New clips:** MP4 files, with sound if your camera records it and **Save sound** is on in Settings. They only pass through our server memory while they are being saved.',
+            '**New clips:** MP4 files, with sound if your camera records it and **Save sound** is on in Settings. ' + (cloud ? 'They pass through our server memory while they are being saved. We store them only if you choose Everkeep cloud.' : 'They only pass through our server memory while they are being saved.'),
           ]],
           ['p', '**From other places:**'],
           ['ul', [
             '**Google Drive (after you connect it):** the encrypted keys that let Everkeep save to your Drive (never your Google password).',
             '**Files in your Drive:** the names, identifiers, sizes and fingerprints (SHA-256) of files Everkeep creates. We only request `https://www.googleapis.com/auth/drive.file`, so we cannot see or read your other Drive files.',
             ...(pc ? ['**Optional PC or NAS saver (if paired):** a record of the computer (which you can remove), when we last heard from it, whether it can save, and the size and SHA-256 fingerprint of each saved file. It never receives Ring or Google keys.'] : []),
+            ...only('**Everkeep cloud (if you choose it):** your clips and the MP4 files you add, their sizes and SHA-256 fingerprints, and how much space you use each month.'),
             '**Incidents you create:** folder names, notes you write on incidents, and external MP4 files you manually add (`Added by you`, stored in ' + whereShort + ') with the camera name, date and time you enter.',
             '**Your settings and messages:** your time zone, your sound choice, how long to keep clips, your email alert choices and the alerts we sent, and messages you send to support or abuse channels.',
             '**Your email (if Ring does not share it):** if we don\'t have your email and Ring doesn\'t share it, we ask for it and confirm it with a code before linking.',
@@ -89,7 +109,7 @@ export function publicPages(pc: boolean): PublicPage[] {
             'Transfer new motion and doorbell clips to ' + where + ' as plain MP4 files.',
             'Show your searchable clip index, camera online/offline gaps, and subscription status. The small pictures next to your clips come from Ring when you open the page; our servers do not store them.',
             'Group clips into incidents and generate downloadable case exports and clear summaries when you ask.',
-            'Send sign-in codes, and the emails you can turn off in Settings: once when your first clip is saved, when saving stops, once when a camera you add is not in your plan, when a camera goes offline or comes back, and a monthly summary.',
+            'Send sign-in codes, and the emails you can turn off in Settings: once when your first clip is saved, when saving stops, once when a camera you add is not in your plan, when a camera goes offline or comes back, and a monthly summary.' + (cloud ? ' If you use Everkeep cloud, we also email you when most of the month\'s space is used, and when your plan has ended and your clips there will be deleted.' : ''),
             'Count totals, such as how many customers saved a clip, to improve Everkeep. The totals name nobody.',
             'Protect accounts against unauthorized access, troubleshoot issues you report, and meet legal obligations.',
           ]],
@@ -108,7 +128,7 @@ export function publicPages(pc: boolean): PublicPage[] {
         blocks: [
           ['p', 'We share data only with the infrastructure providers required to deliver Everkeep:'],
           ['ul', [
-            '**Amazon Web Services (AWS, US):** server hosting, encrypted database storage and backups, the key that locks our access to your Ring and Google accounts, and email delivery.',
+            '**Amazon Web Services (AWS, US):** server hosting, encrypted database storage and backups, the key that locks our access to your Ring and Google accounts, and email delivery.' + (cloud ? ' If you choose Everkeep cloud, also the storage of your video.' : ''),
             '**Google LLC (Google Drive API):** uploads clips and incident files directly into your own Drive at your direction.',
             '**Cloudflare, Inc. and Google LLC (Gmail):** when you email us, Cloudflare forwards your message and Gmail holds it.',
             '**Ring / Amazon:** handles account linking, sends us camera and event information, and bills you. Everkeep never receives or stores your payment card.',
@@ -120,7 +140,13 @@ export function publicPages(pc: boolean): PublicPage[] {
         heading: '6. Security and retention',
         blocks: [
           ['ul', [
-            '**No video library on our servers:** clips pass through memory straight to ' + where + ' and are not stored on our disk.',
+            cloud
+              ? `**Where your video is:** ${straight} ${held}`
+              : '**No video library on our servers:** clips pass through memory straight to ' + where + ' and are not stored on our disk.',
+            ...only(
+              '**Who can open video in Everkeep cloud:** only you, signed in. A link to a clip works for a few minutes. Nobody at Everkeep watches your clips unless you give explicit agreement for a specific support request, or it is required for security or by law.',
+              `**How long Everkeep cloud keeps video:** while your plan runs, or for the time you choose under **Keep clips**. ${afterPlan} When you delete a clip, everything in Everkeep cloud or your account, we delete the video with every copy and show you a page that confirms it. We keep a record that a deletion was asked for and done. It does not say whose it was.`,
+            ),
             '**Encryption:** connections are encrypted (HTTPS). The keys to your Ring and Google accounts are stored encrypted, and the database and its backups are encrypted too.',
             '**How long we keep it:** we keep your account information while your account is active. When you delete it, it is gone from our database at once. ' + logs + ' ' + mark,
             '**Messages you send us:** we delete support messages within 12 months after your case is closed.',
@@ -144,7 +170,7 @@ export function publicPages(pc: boolean): PublicPage[] {
     glance: [
       '**$2.99 per camera, per month.** Billed monthly by Ring with **no free trial**. Manage or cancel anytime in Ring `My Apps`.',
       '**Starts with new clips.** Everkeep saves new motion and doorbell clips recorded after you link, with sound if your camera records it.',
-      '**Your files stay yours.** Clips saved to ' + where + ' are plain MP4 files that remain yours even if you cancel.',
+      '**Your files stay yours.** Clips saved to ' + own + ' are plain MP4 files that remain yours even if you cancel.' + (cloud ? ` Clips in Everkeep cloud can be downloaded for at least ${days} days after your plan ends, and are then deleted.` : ''),
       '**Not an emergency service.** Everkeep is a backup and documentation tool, not a monitored alarm or safety system.',
     ],
     sections: [
@@ -168,7 +194,7 @@ export function publicPages(pc: boolean): PublicPage[] {
             '**Price:** Everkeep costs **$2.99 per covered camera or doorbell, per month**, with **no free trial**. Billing begins when you subscribe.',
             '**Billed by Ring:** Ring handles your subscription and your payment method. Everkeep never sees your card details.',
             '**Manage or cancel:** add cameras, remove cameras, or cancel anytime in the Ring app under **My Apps → Everkeep**. Everkeep cannot cancel or change your Ring subscription on your behalf.',
-            '**Access after cancellation:** if you cancel, Everkeep continues working through your **Paid through** date shown in Settings. Files already saved to ' + where + ' remain yours.',
+            '**Access after cancellation:** if you cancel, Everkeep continues working through your **Paid through** date shown in Settings. Files already saved to ' + own + ' remain yours.' + (cloud ? ` ${afterPlan}` : ''),
             '**Encrypted cameras and billing:** skipping an encrypted camera inside Everkeep does not cancel its billing in Ring. Remove the camera from your plan in Ring `My Apps` to stop charges for it.',
             '**Refunds:** billing disputes and refunds are governed by Ring Appstore billing policies.',
           ]],
@@ -179,8 +205,9 @@ export function publicPages(pc: boolean): PublicPage[] {
         blocks: [
           ['ul', [
             '**You own your footage:** you keep full ownership of clips stored in ' + where + '. You grant us only the limited permission needed to copy, index, and export clips at your direction.',
-            '**Storage space:** you are responsible for keeping enough free space and an active connection in ' + whereShort + '.',
-            '**Keep clips:** Everkeep keeps your saved clips unless you choose a shorter time under **Keep clips** in Settings. Then it moves older clips to the trash in your Google Drive' + (pc ? ' and deletes them from your PC or NAS' : '') + '. Clips in an incident, and files that you moved, renamed or changed, stay.',
+            '**Storage space:** you are responsible for keeping enough free space and an active connection in ' + ownShort + '.',
+            ...only(`**Space in Everkeep cloud:** up to ${(cloud?.bytesPerCamera ?? 0) / 1e9} GB of new video a month for each camera in your plan, shared by all your cameras. We email you when most of it is used. Over the limit, doorbell presses are still saved. Other clips are listed as **Monthly space used**, and you can save them yourself while Ring still has them. Nothing that is saved is deleted because of this limit.`),
+            '**Keep clips:** Everkeep keeps your saved clips unless you choose a shorter time under **Keep clips** in Settings. Then it moves older clips to the trash in your Google Drive' + (pc ? ' and deletes them from your PC or NAS' : '') + (cloud ? ', and deletes them from Everkeep cloud' : '') + '. Clips in an incident, and files that you moved, renamed or changed, stay.',
             '**Lawful use and notice:** you must own or have authorization for every camera you link. If you use cameras in a workplace, rental, or shared space, you are responsible for giving any notices and obtaining any consents required by local, state, or federal law. This includes laws on recording sound.',
             '**Acceptable use:** you may not use Everkeep for unlawful surveillance, harassment, fraud, or any illegal activity, or attempt to disrupt Everkeep or Ring services. We may suspend or terminate accounts that violate these rules. Anyone may report abuse at [email:abuse].',
           ]],
@@ -216,7 +243,8 @@ export function publicPages(pc: boolean): PublicPage[] {
     glance: [
       '**Fastest way:** open Everkeep → **Settings → Delete my account**. Your account is deleted from our database at once.',
       '**Also cancel billing in Ring:** deleting your Everkeep account does **not** cancel your Ring subscription. Cancel in Ring `My Apps`.',
-      '**Your MP4 files stay safe:** clips already saved in ' + where + ' stay there unless you also choose to move the `Everkeep` folder in your Drive to the trash.',
+      '**Your MP4 files stay safe:** clips already saved in ' + own + ' stay there unless you also choose to move the `Everkeep` folder in your Drive to the trash.',
+      ...only('**Except in Everkeep cloud:** clips there are deleted with your account. Download the ones you want to keep first.'),
     ],
     sections: [
       {
@@ -225,15 +253,16 @@ export function publicPages(pc: boolean): PublicPage[] {
           ['ol', [
             'Sign in to Everkeep and open **Settings**.',
             'Choose **[app:/account/delete|Delete my account]**, tick **Delete my Everkeep account**, then press **Delete my account**.',
-            'Everkeep stops saving at once and deletes your account, camera list, clip list, offline history, incident notes, and the keys to your Ring and Google accounts from our database. Then you see a confirmation.',
+            'Everkeep stops saving at once and deletes your account, camera list, clip list, offline history, incident notes, and the keys to your Ring and Google accounts from our database. Then you see a confirmation.' + (cloud ? ' If you had video in Everkeep cloud, it has a link to a page that shows when that video is deleted.' : ''),
           ]],
+          ...only<Block>(['p', 'You can also delete video from Everkeep cloud and keep your account: one clip, or everything there at once. Either way you get a page that shows when it is done.']),
           ['callout:warn', '**Deleting your Everkeep account does not cancel billing.** Only Ring can stop your subscription and remove the app from your Ring account. To stop future $2.99/camera/month charges, open the Ring app → **My Apps** → **Everkeep** → cancel and remove the app.'],
         ],
       },
       {
         heading: '2. Remove Everkeep from the Ring app',
         blocks: [
-          ['p', 'If you remove Everkeep in Ring **My Apps** first, Ring ends our access to that Ring account and tells Everkeep automatically. When we get that message, we delete the data for that Ring account. If it was your last linked Ring account, we delete your Everkeep account too.'],
+          ['p', 'If you remove Everkeep in Ring **My Apps** first, Ring ends our access to that Ring account and tells Everkeep automatically. When we get that message, we delete the data for that Ring account. If it was your last linked Ring account, we delete your Everkeep account too.' + (cloud ? ' Video of that Ring account in Everkeep cloud is deleted as well.' : '')],
         ],
       },
       {
@@ -247,6 +276,7 @@ export function publicPages(pc: boolean): PublicPage[] {
         blocks: [
           ['ul', [
             '**Saved clips:** your clips stay in your Google Drive unless you also tick the box that moves the `Everkeep` folder to the trash. Google empties the trash after 30 days.' + (pc ? ' Clips on your PC or NAS stay there.' : ''),
+            ...only('**Everkeep cloud:** we delete the video there with every copy and every unfinished upload. This starts at once and goes on until nothing is left, also if our server restarts.'),
             '**Google Drive access:** we ask Google to end our access. Other Ring accounts using the same Google login also lose Drive access. To check, open your Google Account\'s ' + linkedApps + '. If Everkeep is still there, choose it, then **See details** and **Remove access**.',
             '**Backups and logs:** ' + logs + ' ' + mark + ' The log line for your deletion shows when it happened, not whose account it was.',
           ]],
@@ -267,12 +297,12 @@ export function publicPages(pc: boolean): PublicPage[] {
     faqs: [
       ['Does Everkeep save older clips from before I signed up?', 'No. Ring only lets apps like Everkeep download new motion and doorbell clips recorded after you link your account. Everkeep cannot recover older history or deleted clips.'],
       ['Why is one of my cameras not saving clips?', 'Check two things: first, confirm the camera is included in your $2.99/camera/month plan in the Ring app under My Apps → Everkeep. Second, check in the Ring app whether end-to-end encryption or TAKE ("Throw Away the Key Encryption") is on for that camera. Everkeep cannot read encrypted video, and a camera with end-to-end encryption does not appear in Everkeep at all. Turn off end-to-end encryption or pause TAKE, and new clips can be saved.'],
-      ['How do I add another camera or cancel my subscription?', 'Open the Ring app → My Apps → Everkeep. You can add or remove cameras or cancel anytime. After cancelling, Everkeep keeps working through your Paid through date, and files already in ' + whereShort + ' stay yours.'],
+      ['How do I add another camera or cancel my subscription?', 'Open the Ring app → My Apps → Everkeep. You can add or remove cameras or cancel anytime. After cancelling, Everkeep keeps working through your Paid through date, and files already in ' + ownShort + ' stay yours.' + (cloud ? ` ${afterPlan}` : '')],
       ['Do saved clips include audio?', 'Yes, if your camera records it, which you choose in the Ring app. To save new clips without sound, turn off Save sound in Settings.'],
       ['Why is there a Ring watermark on my saved clips?', 'Ring adds it (its logo, the camera\'s ID, the app\'s name and the time) to every clip it gives to apps like Everkeep. We cannot remove it.'],
       ['What happens if Google Drive is full or disconnected?', 'Everkeep pauses saving, shows a notice in the app, and emails you unless you turned that email off. Once you free up space or reconnect Drive, new clips start saving again.'],
-      ['Can Everkeep remove old clips for me?', 'Yes. Choose 1 year, 6 months or 3 months under Keep clips in Settings. Older clips then go to the trash in Google Drive' + (pc ? ' and are deleted from your PC or NAS, if the program there is up to date' : '') + '. Clips in an incident stay. Google empties the trash after 30 days, and only then is the space free. To free it sooner, empty the trash in Google Drive.'],
-      ['Where do my videos live?', 'Directly in ' + where + ' as plain playable MP4 files. Everkeep does not keep a video library on our servers.'],
+      ['Can Everkeep remove old clips for me?', 'Yes. Choose 1 year, 6 months or 3 months under Keep clips in Settings. Older clips then go to the trash in Google Drive' + (pc ? ' and are deleted from your PC or NAS, if the program there is up to date' : '') + (cloud ? ', and are deleted from Everkeep cloud' : '') + '. Clips in an incident stay. Google empties the trash after 30 days, and only then is the space free. To free it sooner, empty the trash in Google Drive.'],
+      ['Where do my videos live?', cloud ? `In ${where}, as plain playable MP4 files. ${straight} ${held}` : 'Directly in ' + where + ' as plain playable MP4 files. Everkeep does not keep a video library on our servers.'],
       ['How do I delete my Everkeep account and data?', 'Go to Settings → Delete my account in Everkeep, then cancel billing in Ring My Apps. Full steps are on our [page:delete-data|Data Deletion Instructions] page.'],
     ],
     sections: [

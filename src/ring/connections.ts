@@ -214,12 +214,18 @@ export function createRingConnections(options: ConnectionsOptions) {
       logger.info('ring account removed', { source: 'ring' });
     },
 
-    /** Deletes a customer with every Ring account they linked, in one step. */
-    async removeCustomer(userId: string): Promise<void> {
+    /**
+     * Deletes a customer with every Ring account they linked, in one step. Returns the receipt
+     * for their video in Everkeep cloud, if there was any.
+     */
+    async removeCustomer(userId: string): Promise<string | undefined> {
+      let receipt: string | undefined;
       for (const [accountId, erased] of await stores.eraseCustomer(userId, now())) {
+        receipt ??= erased.receipt;
         for (const hook of removalHooks) await hook(accountId, erased);
       }
       logger.info('ring account removed', { source: 'customer' });
+      return receipt;
     },
   };
 }

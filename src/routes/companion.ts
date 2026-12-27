@@ -509,6 +509,7 @@ ${pair('soft')}`;
       latest &&
       latest.recording?.version === expectedVersion &&
       !latest.saved &&
+      !latest.cloud &&
       !hasPc &&
       latest.status === 'waiting' &&
       (latest.nextAttemptAt === undefined || latest.reason === 'waiting_for_pc')

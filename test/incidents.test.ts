@@ -685,7 +685,7 @@ describe('incidents, timeline, manual MP4 drop-in and case export', () => {
       .attach('file', original, 'side-gate.mp4')
       .expect(303);
     const [manual] = await context.stores.incidents.listManualClips(id);
-    context.google.setFileData(manual!.driveFileId, makeMp4('altered-after-save'));
+    context.google.setFileData(manual!.driveFileId!, makeMp4('altered-after-save'));
 
     const zipRes = await request(context.app)
       .get(`/incidents/${id}/export.zip`)

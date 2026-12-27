@@ -321,6 +321,91 @@ export function renderSavingStoppedEmail(input: {
   return { subject, html, text, headers: unsubscribeHeaders(input.stopUrl) };
 }
 
+interface CloudEmail {
+  openUrl: string;
+  emailsUrl: string;
+  companyName: string;
+  postalAddress: string;
+}
+
+function renderCloudEmail(
+  words: { subject: string; tone: 'quiet' | 'warn'; headline: string; lines: string[]; button: string },
+  input: CloudEmail,
+): RenderedEmail {
+  const { subject, tone, headline, lines, button } = words;
+  const html = wrapHtml({
+    title: subject,
+    preview: lines[0]!,
+    bannerTone: tone,
+    headline,
+    subline: '',
+    bodyHtml: lines
+      .map((line, i) => `<p style="margin:${i ? 12 : 0}px 0 0;font-size:17px;">${escapeHtml(line)}</p>`)
+      .join(''),
+    cta: { label: button, url: input.openUrl },
+    // About video that would be lost, so it cannot be switched off.
+    footer: {
+      emailsUrl: input.emailsUrl,
+      companyName: input.companyName,
+      postalAddress: input.postalAddress,
+    },
+  });
+  const legal = [input.companyName, input.postalAddress].filter(Boolean).join(', ');
+  const text = [
+    'EVERKEEP',
+    '',
+    headline,
+    ...lines,
+    '',
+    `${button}: ${input.openUrl}`,
+    '',
+    `Change emails: ${input.emailsUrl}`,
+    ...(legal ? [legal] : []),
+  ].join('\n');
+  return { subject, html, text };
+}
+
+/** Once a month, from 80% of the month's space on. */
+export function renderCloudSpaceEmail(
+  input: CloudEmail & { percent: number; full: boolean; resetsOn: string },
+): RenderedEmail {
+  const { full, resetsOn } = input;
+  return renderCloudEmail(
+    {
+      subject: full
+        ? 'Everkeep: Monthly space used, only doorbell presses are saved'
+        : `Everkeep: ${input.percent}% of your monthly space is used`,
+      tone: 'warn',
+      headline: full ? 'Monthly space used' : `${input.percent}% of your monthly space is used`,
+      lines: [
+        full
+          ? `Until ${resetsOn}, Everkeep cloud saves doorbell presses only.`
+          : `When it is full, Everkeep cloud saves doorbell presses only, until ${resetsOn}.`,
+        'You can still save other clips yourself while Ring has them. Saved clips stay.',
+      ],
+      button: 'See your clips',
+    },
+    input,
+  );
+}
+
+/** Once, when the plan ended and there are clips in Everkeep cloud. */
+export function renderCloudPlanEndedEmail(input: CloudEmail & { deletedOn: string }): RenderedEmail {
+  return renderCloudEmail(
+    {
+      subject: `Everkeep: Download your clips before ${input.deletedOn}`,
+      tone: 'warn',
+      headline: 'Your plan ended',
+      lines: [
+        `Download the clips you want to keep. On ${input.deletedOn} we delete all clips in Everkeep cloud, and nobody can bring them back.`,
+        'If your plan starts again before then, they stay.',
+      ],
+      button: 'See your clips',
+    },
+    input,
+  );
+}
+
 /** Ring no longer accepts our access. Only the Ring app can fix it, so there is no button. */
 export function renderRingLinkEndedEmail(input: {
   emailsUrl: string;
@@ -678,7 +763,7 @@ export function renderMonthlyDigestEmail(input: {
   companyName: string;
   postalAddress: string;
   /** Where the clips of this month are. */
-  savedIn: 'drive' | 'pc' | 'either';
+  savedIn: 'drive' | 'pc' | 'either' | 'cloud' | 'several';
   /** The plan was on and Ring told us of nothing, so a zero is not a fault. */
   quiet?: boolean;
 }): RenderedEmail {
@@ -696,6 +781,8 @@ export function renderMonthlyDigestEmail(input: {
             drive: 'Safe in your Google Drive.',
             pc: 'Safe on your PC or NAS.',
             either: 'Safe in your Google Drive, PC or NAS.',
+            cloud: 'Saved in Everkeep cloud.',
+            several: 'Saved in the places you chose.',
           }[input.savedIn]
         : input.quiet
           ? 'Ring reported no activity.'

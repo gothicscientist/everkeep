@@ -84,7 +84,7 @@ export interface LiveStatus {
 }
 
 async function readLiveStatus(
-  deps: Pick<UiRouterDeps, 'stores' | 'drive' | 'pc'>,
+  deps: Pick<UiRouterDeps, 'stores' | 'drive' | 'cloud' | 'pc'>,
   accountIds: string[],
   now: number,
 ): Promise<LiveStatus> {
@@ -213,7 +213,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
     res
       .status(200)
       .type('html')
-      .send(frontPage({ pc, app: true }));
+      .send(frontPage({ pc, app: true, cloud: !!deps.cloud }));
   });
 
   router.get('/api/status', async (req, res) => {
@@ -614,7 +614,7 @@ export function uiRouter(deps: UiRouterDeps): Router {
               const name = byId.get(clip.deviceId)?.name ?? clip.deviceName ?? 'Camera';
               const extra =
                 clip.status === 'saved'
-                  ? pc && item.onPc && !clip.saved
+                  ? pc && item.onPc && !clip.saved && !clip.cloud
                     ? 'On PC · '
                     : ''
                   : `${clipStatus(clip, item.onPc)} · `;
@@ -690,10 +690,10 @@ ${tour({ pc, cloud: deps.cloud !== undefined })}`;
 
   router.get('/how-it-works', async (req, res) => {
     if (!(await signedIn(req))) {
-      res.status(200).type('html').send(howItWorksPage(pc));
+      res.status(200).type('html').send(howItWorksPage(pc, !!deps.cloud));
       return;
     }
-    const steps = howItWorksSteps(pc)
+    const steps = howItWorksSteps(pc, !!deps.cloud)
       .map(
         ({ title, words }, index) =>
           `<li><span class="tick" aria-hidden="true">${index + 1}</span><div class="grow"><strong>${title}</strong><div class="sub">${words}</div></div></li>`,
