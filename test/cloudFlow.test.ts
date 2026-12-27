@@ -62,7 +62,7 @@ function world({
     return hostname.endsWith('googleapis.com') ? google.fetch(input, init) : fake.fetch(input, init);
   };
   const options = {
-    fake, google, stores, fetch, cloud, companion: true,
+    fake, google, stores, fetch, cloudStorage: cloud, companion: true,
     emailTransport: {
       async send(message: EmailMessage) {
         mail.push(message);
@@ -71,7 +71,7 @@ function world({
     },
   };
   const context = setup(options);
-  return { ...context, cloud: context.cloud!, mail, s3 };
+  return { ...context, cloud: context.everkeepCloud!, mail, s3 };
 }
 
 const cookieOf = (res: request.Response) => res.headers['set-cookie']![0]!.split(';')[0]!;

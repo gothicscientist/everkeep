@@ -77,7 +77,7 @@ async function start() {
     billing: loadBillingConfig(env),
     drive: loadDriveConfig(env),
     email: loadEmailConfig(env),
-    cloud,
+    cloudStorage: cloud,
     companion,
     companionPackagesDir: loadCompanionPackagesDir(env),
     company,
@@ -140,8 +140,8 @@ async function start() {
   // Also at startup: a server that restarts often must still refresh tokens.
   maintain().catch(() => logger.error('scheduled work failed'));
   void backUpDatabase();
-  const deleteFromCloud = async () => services.cloud?.runDeletions();
-  const reportUnknown = async () => services.cloud?.reportUnknown();
+  const deleteFromCloud = async () => services.everkeepCloud?.runDeletions();
+  const reportUnknown = async () => services.everkeepCloud?.reportUnknown();
   // A deletion that a restart stopped goes on at once.
   deleteFromCloud().catch(() => logger.error('cloud deletions failed'));
   reportUnknown().catch(() => logger.error('cloud folders not compared'));
@@ -166,7 +166,7 @@ async function start() {
       stopping = true;
       services.historyCheck.stop();
       services.keep.stop();
-      services.cloud?.stop();
+      services.everkeepCloud?.stop();
       timers.forEach(clearInterval);
     },
     clips: services.backup.stop,
@@ -177,7 +177,7 @@ async function start() {
         services.maintainIdle(),
         services.alerts.idle(),
         services.keep.idle(),
-        services.cloud?.idle(),
+        services.everkeepCloud?.idle(),
         databaseBackup?.idle(),
       ]);
       // Flush deletion records last so any in-flight removal or deletion above is persisted off-machine.

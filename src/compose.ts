@@ -47,6 +47,7 @@ import { ringWebhookRouter } from './routes/webhooks.js';
 import { createSessions } from './session.js';
 import type { Stores, User } from './store/types.js';
 import { dateAndTime, DEFAULT_TIME_ZONE } from './time.js';
+import type { CloudPlace } from './ui/cloud.js';
 import { createRingEventProcessor, type DeviceEventHandler } from './webhooks/processor.js';
 import { createQueue } from './webhooks/queue.js';
 import type { RingEvent } from './webhooks/ringEvent.js';
@@ -62,14 +63,16 @@ export interface ComposeDeps {
   billing: BillingConfig;
   drive?: DriveConfig;
   email?: EmailConfig;
-  /** Everkeep cloud. Also with its switch off, so that what was deleted still goes. */
-  cloud?: CloudConfig;
+  /** Where Everkeep cloud keeps clips. Also with its switch off, so what was deleted still goes. */
+  cloudStorage?: CloudConfig;
   /** Optional custom email transport (used by tests). */
   emailTransport?: EmailTransport;
   /** Lets customers pair the PC and NAS program. */
   companion?: boolean;
   /** Optional directory containing built companion saver zips + manifest.json. */
   companionPackagesDir?: string;
+  /** Lets customers keep clips in Everkeep cloud. Absent while it is switched off. */
+  cloud?: CloudPlace;
   /** Published on the public pages. */
   company?: CompanyDetails;
   stores: Stores;
@@ -138,7 +141,7 @@ export function compose(deps: ComposeDeps) {
       publicBaseUrl: config.publicBaseUrl,
       clientId: ring.clientId,
       logger,
-      cloud: deps.cloud?.enabled === true,
+      cloud: deps.cloud !== undefined || deps.cloudStorage?.enabled === true,
       now: deps.now,
     }),
     authRouter({
@@ -188,7 +191,7 @@ export function compose(deps: ComposeDeps) {
     now: deps.now,
   });
 
-  const cloud = deps.cloud && createCloud(deps.cloud);
+  const cloud = deps.cloudStorage && createCloud(deps.cloudStorage);
   function createCloud(settings: CloudConfig) {
     /** Sends an email about the clips we hold. Without a mail service it is tried again later. */
     const write = async (
@@ -239,7 +242,7 @@ export function compose(deps: ComposeDeps) {
   if (cloud) connections.onRemoval(async () => cloud.deleteSoon());
   /** For the pages: only with the switch on. */
   const shownCloud = cloud?.enabled ? cloud : undefined;
-  const cloudPlace = shownCloud?.place(RING_KEEPS_MS);
+  const cloudPlace = deps.cloud ?? shownCloud?.place(RING_KEEPS_MS);
 
   /** Google Drive, Everkeep cloud or a computer was connected since the last check for missed clips. */
   const justConnected = new Set<string>();
@@ -414,7 +417,7 @@ export function compose(deps: ComposeDeps) {
     publicPagesRouter({
       company: deps.company,
       pc: companion !== undefined,
-      cloud: shownCloud && deps.cloud?.limits,
+      cloud: shownCloud && deps.cloudStorage?.limits,
       app: true,
     }),
   );
@@ -566,7 +569,7 @@ export function compose(deps: ComposeDeps) {
     checkNew,
     cipher,
     client,
-    cloud,
+    everkeepCloud: cloud,
     connections,
     coverage,
     emailAuth,

@@ -8,6 +8,7 @@ import { NoDestinationError } from '../backup/destination.js';
 import { GoogleAuthError, type GoogleOAuth } from '../drive/oauth.js';
 import { BASE_CSP } from '../app.js';
 import { escapeHtml, page, type PageOptions } from '../html.js';
+import { type CloudPlace, leftOut } from '../ui/cloud.js';
 import { tour } from '../ui/tour.js';
 import type { Logger } from '../log.js';
 import type { Sessions } from '../session.js';
@@ -41,10 +42,7 @@ import {
 } from '../ui/ringSettings.js';
 import { accountLabels, planState, savedPlaces } from './accountState.js';
 
-import { type CloudPlace, leftOut } from '../ui/cloud.js';
-
 export interface AccountRouterDeps {
-  cloud?: { place: CloudPlace; onStarted: (accountId: string) => void };
   sessions: Sessions;
   stores: Stores;
   cipher: TokenCipher;
@@ -61,6 +59,8 @@ export interface AccountRouterDeps {
   };
   /** Absent while the PC and NAS program is switched off. */
   companionSection?: (connection: RingConnection, savedZone: string | undefined) => Promise<string>;
+  /** Absent while Everkeep cloud is switched off. */
+  cloud?: { place: CloudPlace; onStarted: (accountId: string) => void };
   now?: () => number;
 }
 
@@ -189,8 +189,8 @@ export function accountRouter(deps: AccountRouterDeps): Router {
   const router = Router();
   const now = deps.now ?? Date.now;
   const form = express.urlencoded({ extended: false, limit: '4kb' });
-  const toClips = '<p><a href="/clips">Back to Clips</a></p>';
   const back = '<p><a href="/ring/linked">Back to your cameras</a></p>';
+  const toClips = '<p><a href="/clips">Back to Clips</a></p>';
 
   async function signedIn(req: Request) {
     const userId = deps.sessions.read(req);
