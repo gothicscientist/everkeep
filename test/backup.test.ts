@@ -2,7 +2,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { safeName } from '../src/backup/naming.js';
 import { fakeMp4 } from './helpers/fakeRing.js';
-import { link, ORIGIN, setup } from './helpers/setup.js';
+import { link, ORIGIN, setup, soundLine, soundLog } from './helpers/setup.js';
 import { deliver, ringPayload } from './helpers/webhooks.js';
 
 const account = { accountId: 'ava1.ring.account.backup', email: 'customer@example.com' };
@@ -31,7 +31,8 @@ const recording = {
 };
 
 async function linked(options: { plan?: boolean; encrypted?: boolean } = {}) {
-  const context = setup();
+  const { logger, soundLines } = soundLog();
+  const context = setup({ logger });
   vi.setSystemTime(NOW - 60 * SECOND); // linked before anything is recorded
   const response = await link(context, account);
   vi.setSystemTime(NOW);
@@ -44,7 +45,7 @@ async function linked(options: { plan?: boolean; encrypted?: boolean } = {}) {
     options.plan === false ? [] : [{ devices: ['d1'], expiresAt: NOW + 40 * 24 * 60 * MINUTE }],
   );
   context.fake.setEvents('d1', [recording]);
-  return { ...context, cookie };
+  return { ...context, cookie, soundLines };
 }
 
 type Context = Awaited<ReturnType<typeof linked>>;
@@ -127,6 +128,7 @@ describe('backup to Google Drive', () => {
       await motion(context);
       await context.backup.runDue();
       expect(inDrive(context)).toEqual([withSound]);
+      expect(context.soundLines()).toEqual([soundLine('given')]);
 
       const [record] = await records(context);
       const incident = (
@@ -159,6 +161,7 @@ describe('backup to Google Drive', () => {
       await context.backup.runDue();
       expect(inDrive(context)).toEqual([silent]);
       expect(askedForSound(context)).toEqual([false]);
+      expect(context.soundLines()).toEqual([]);
     });
 
     it('may be missing: that clip is saved like any other', async () => {
@@ -179,6 +182,7 @@ describe('backup to Google Drive', () => {
       expect(inDrive(context)).toEqual([silent]);
       expect(askedForSound(context)).toEqual([true, false]);
       expect(await records(context)).toMatchObject([{ status: 'saved' }]);
+      expect(context.soundLines()).toEqual([soundLine('refused', status)]);
     });
 
     it('says why there is no clip when Ring refuses it without sound too', async () => {
@@ -187,6 +191,7 @@ describe('backup to Google Drive', () => {
       await motion(context);
       await context.backup.runDue();
       expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'unreadable' }]);
+      expect(context.soundLines()).toEqual([]); // not a problem with sound
     });
 
     it('never costs the clip when we cannot read the file with sound', async () => {
@@ -197,6 +202,7 @@ describe('backup to Google Drive', () => {
       expect(inDrive(context)).toEqual([silent]);
       expect(askedForSound(context)).toEqual([true, false]);
       expect(await records(context)).toMatchObject([{ status: 'saved' }]);
+      expect(context.soundLines()).toEqual([soundLine('unreadable')]);
 
       later(6 * MINUTE);
       await context.backup.runDue(); // the second look adds no other file
@@ -216,6 +222,7 @@ describe('backup to Google Drive', () => {
       await context.backup.runDue();
       expect(inDrive(context)).toEqual([]);
       expect(askedForSound(context)).toEqual(asked);
+      expect(context.soundLines()).toEqual([]);
       expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'unreadable' }]);
     });
 

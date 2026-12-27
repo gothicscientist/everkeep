@@ -48,7 +48,7 @@ import {
   unpair,
 } from '../src/companion/sync.js';
 import { fakeMp4 } from './helpers/fakeRing.js';
-import { link, ORIGIN, setup } from './helpers/setup.js';
+import { link, ORIGIN, setup, soundLine, soundLog } from './helpers/setup.js';
 import { deliver, ringPayload } from './helpers/webhooks.js';
 
 const account = { accountId: 'ava1.ring.account.pc', email: 'customer@example.com' };
@@ -88,7 +88,8 @@ const content = (start = recording.start, end = recording.end) =>
   fakeMp4(`d1|${start}|${end - start}`);
 
 async function linked(options: { companion?: boolean } = {}) {
-  const context = setup({ companion: options.companion ?? true });
+  const { logger, soundLines } = soundLog();
+  const context = setup({ companion: options.companion ?? true, logger });
   vi.setSystemTime(NOW - 60 * SECOND); // linked before anything is recorded
   const response = await link(context, account);
   vi.setSystemTime(NOW);
@@ -105,7 +106,7 @@ async function linked(options: { companion?: boolean } = {}) {
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const folder = mkdtempSync(join(tmpdir(), 'everkeep-pc-'));
   folders.push(folder);
-  return { ...context, cookie, url, folder };
+  return { ...context, cookie, url, folder, soundLines };
 }
 
 type Context = Awaited<ReturnType<typeof linked>>;
@@ -267,24 +268,44 @@ describe('PC and NAS copies', () => {
       if (refusals.length > 0) context.fake.failNext(`POST ${DOWNLOAD}`, ...refusals);
       expect(await sync()).toBe(1);
       expect((await records(context))[0]).toMatchObject({ status: 'saved' });
-      return { asked: asked(context), data: readFileSync(join(context.folder, expected)) };
+      return {
+        asked: asked(context),
+        data: readFileSync(join(context.folder, expected)),
+        lines: context.soundLines(),
+      };
     }
     const withSound = fakeMp4(`d1|${recording.start}|${recording.end - recording.start}|sound`);
 
     it('is in the copy on the computer', async () => {
-      expect(await saved(true, true)).toEqual({ asked: [on], data: withSound });
+      expect(await saved(true, true)).toEqual({
+        asked: [on],
+        data: withSound,
+        lines: [soundLine('given')],
+      });
     });
 
     it('is not asked for when the customer turned it off', async () => {
-      expect(await saved(true, false)).toEqual({ asked: [undefined], data: content() });
+      expect(await saved(true, false)).toEqual({
+        asked: [undefined],
+        data: content(),
+        lines: [],
+      });
     });
 
     it('may be missing: that clip is saved like any other', async () => {
-      expect(await saved(false, true)).toEqual({ asked: [on], data: content() });
+      expect(await saved(false, true)).toEqual({
+        asked: [on],
+        data: content(),
+        lines: [soundLine('given')], // Ring did what we asked: the camera records none
+      });
     });
 
     it.each([400, 403, 404, 422])('never costs the clip when Ring refuses it with %i', async (status) => {
-      expect(await saved(true, true, status)).toEqual({ asked: [on, undefined], data: content() });
+      expect(await saved(true, true, status)).toEqual({
+        asked: [on, undefined],
+        data: content(),
+        lines: [soundLine('refused', status)],
+      });
     });
 
     /** One motion on a camera with sound, while Ring sends files that we cannot read. */
@@ -307,6 +328,7 @@ describe('PC and NAS copies', () => {
       expect(files(context.folder)).toEqual(['13-59-35 Motion.mp4']);
       expect(readFileSync(join(context.folder, expected))).toEqual(content());
       expect((await records(context))[0]).toMatchObject({ status: 'saved' });
+      expect(context.soundLines()).toEqual([soundLine('unreadable')]);
     });
 
     it.each([
@@ -316,6 +338,7 @@ describe('PC and NAS copies', () => {
       const { context, counts } = await unreadable('all', choice);
       expect(counts).toEqual([0, 0]);
       expect(asked(context)).toEqual(expectedAsks);
+      expect(context.soundLines()).toEqual([]);
       expect(files(context.folder)).toEqual([]);
       expect((await records(context))[0]).toMatchObject({
         status: 'not_saved',
