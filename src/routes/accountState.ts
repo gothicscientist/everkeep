@@ -3,6 +3,7 @@
  * One customer can have several, and what holds for one says nothing about another.
  */
 import type { Coverage } from '../backup/coverage.js';
+import { type PcStatus, placeStatus } from '../companion/status.js';
 import type { DriveDestination } from '../drive/destination.js';
 import type { CameraRecord, RingConnection, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
@@ -16,8 +17,14 @@ export interface Place {
   /** Clips are waiting because Google Drive has no room for them. */
   driveFull: boolean;
   pcPaired: number;
-  /** New clips have somewhere to go right now. */
+  /** How saving to those goes. Undefined without any. */
+  pc?: PcStatus;
+  /** New clips have somewhere to go. */
   ready: boolean;
+  /** And they get there: it is not only a computer that stopped saving. */
+  saving: boolean;
+  /** The next ones wait: the only place is a computer that is off, as at night. */
+  resting: boolean;
 }
 
 export async function readPlace(
@@ -29,12 +36,17 @@ export async function readPlace(
   // They wait for up to a day, so an older one is not about now.
   const driveFull =
     driveStatus === 'active' && (await deps.stores.clips.waitingForSpace(accountId, now - 3 * DAY_MS));
-  const pcPaired = deps.pc ? (await deps.stores.companions.listByAccount(accountId)).length : 0;
+  const computers = deps.pc ? await deps.stores.companions.listByAccount(accountId) : [];
+  const pc = placeStatus(computers, now);
+  const inDrive = driveStatus === 'active' && !driveFull;
   return {
     driveStatus,
     driveFull,
-    pcPaired,
-    ready: (driveStatus === 'active' && !driveFull) || pcPaired > 0,
+    pcPaired: computers.length,
+    pc,
+    ready: inDrive || computers.length > 0,
+    saving: inDrive || pc?.bad === false,
+    resting: !inDrive && pc?.problem === 'off' && !pc.bad,
   };
 }
 

@@ -1,6 +1,7 @@
 /** The signed-in first screen and Google Drive connection. */
 import express, { type Request, type Response, Router } from 'express';
 import type { Camera, Coverage } from '../backup/coverage.js';
+import { pcStatus, placeStatus } from '../companion/status.js';
 import type { TokenCipher } from '../crypto.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { NoDestinationError } from '../backup/destination.js';
@@ -461,13 +462,15 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
         deps.drive !== undefined &&
         (await deps.drive.destination.status(connection.accountId)) === 'active' &&
         !(await deps.stores.clips.waitingForSpace(connection.accountId, now() - 3 * DAY_MS));
-      const pcOk =
-        deps.companionSection !== undefined &&
-        (await deps.stores.companions.listByAccount(connection.accountId)).length > 0;
+      const computers = deps.companionSection
+        ? await deps.stores.companions.listByAccount(connection.accountId)
+        : [];
+      const pc = placeStatus(computers, now());
+      trouble ||= computers.some((computer) => pcStatus(computer, now()).bad);
       read.push({
         connection,
-        pcOk,
-        cameras: await cameraSection(connection.accountId, timeZone, driveOk || pcOk),
+        pc,
+        cameras: await cameraSection(connection.accountId, timeZone, driveOk || (pc !== undefined && !pc.problem)),
       });
     }
     const labels = accountLabels(
@@ -478,7 +481,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
       })),
       timeZone,
     );
-    for (const { connection, cameras, pcOk } of read) {
+    for (const { connection, cameras, pc } of read) {
       const label = labels.get(connection.accountId)!;
       const plan = planState({
         ...cameras,
@@ -498,7 +501,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
             : { kept: 0 };
         unpaid[kind].push({ until, label, encrypted, kept });
       }
-      sections.push({ connection, cameras, pcOk, label, unknown, blocked, needsPlan });
+      sections.push({ connection, cameras, pc, label, unknown, blocked, needsPlan });
     }
     // What needs the customer comes first and stands alone. One thing at a time is marked.
     const places = await savedPlaces(
@@ -511,7 +514,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
       }
     }
     const showedPlanPanel = panels.length > 0;
-    for (const { connection, cameras, pcOk, label, unknown, blocked, needsPlan } of sections) {
+    for (const { connection, cameras, pc, label, unknown, blocked, needsPlan } of sections) {
       signedOut ||= cameras.signedOut;
       const noSavableCamera =
         blocked || (!cameras.signedOut && cameras.planActive && !cameras.savable);
@@ -522,7 +525,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
         next && !noSavableCamera,
         needsPlan && !unknown,
         several ? `<p class="sub">For the ${escapeHtml(label)}.</p>` : '',
-        pcOk,
+        pc !== undefined,
       );
       const todo: string = next && (noSavableCamera || drive.todo) ? ' todo' : '';
       marked ||= todo !== '';

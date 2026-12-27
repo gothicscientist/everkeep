@@ -5,14 +5,16 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import {
   checkFolder,
+  checkWritable,
   claimFolder,
   FolderError,
   folderError,
+  type FolderIssue,
   placeNow,
   placeOf,
   removeUnfinished,
 } from './folder.js';
-import type { PairStart } from './protocol.js';
+import type { PairStart, SaverState } from './protocol.js';
 import type { Settings, SettingsStore } from './settings.js';
 import {
   checkPairing,
@@ -27,6 +29,12 @@ const POLL_MS = 30_000;
 const SLOWEST_MS = 10 * 60_000;
 /** An unattended computer must not hold a pairing place on the server for ever. */
 const MAX_CODES = 3;
+
+const TOLD = {
+  missing: 'folder_missing',
+  full: 'disk_full',
+  read_only: 'read_only',
+} as const satisfies Record<FolderIssue, SaverState>;
 
 export type Phase =
   | 'starting'
@@ -105,6 +113,19 @@ export async function run(options: RunOptions): Promise<boolean> {
     const already = status.phase === 'offline';
     enter('offline', 'Cannot reach Everkeep. Trying again until it works.');
     if (!already && error instanceof Error) log(`Details: ${error.message}`);
+  }
+
+  /**
+   * Tells Everkeep what keeps clips from being saved here, so that the customer finds out
+   * without looking at this computer. Throws only when the customer removed it.
+   */
+  async function tell(health: SaverState, token: string): Promise<void> {
+    try {
+      await checkPairing({ server, token, health, signal, fetch: options.fetch });
+    } catch (error) {
+      if (error instanceof NotPairedError) throw error;
+      // No connection: it is said again the next time.
+    }
   }
 
   /** Nothing more to do until the customer starts the program again. */
@@ -206,6 +227,9 @@ export async function run(options: RunOptions): Promise<boolean> {
     } catch (error) {
       if (!(error instanceof FolderError)) throw error;
       trouble(error);
+      const known = await store.load().catch(() => undefined);
+      // A removed computer finds that out below, once it has a folder.
+      if (known?.server === server) await tell(TOLD[error.issue], known.token).catch(() => {});
       await pause();
     }
   }
@@ -219,11 +243,15 @@ export async function run(options: RunOptions): Promise<boolean> {
   const state = await store.loadState();
   let swept = false;
   while (!signal.aborted) {
+    const { folderId, token } = settings;
+    /** What Everkeep heard this time round. */
+    let told: SaverState | undefined;
     try {
-      const { folderId } = settings;
+      let health: SaverState = state.unwritable ?? 'ok';
       await checkFolder(folder, folderId).catch((error: unknown) => {
         // `syncOnce` can make room first, and then says so when there is still none.
         if (!(error instanceof FolderError && error.issue === 'full')) throw error;
+        health = 'disk_full';
       });
       if (!swept) await removeUnfinished(folder);
       swept = true;
@@ -235,18 +263,22 @@ export async function run(options: RunOptions): Promise<boolean> {
           await store.save(settings).catch(() => {}); // no reason to stop saving clips
         }
       }
-      await syncOnce({
+      told = health;
+      let waiting = 0;
+      const saved = await syncOnce({
         server,
-        token: settings.token,
+        token,
         folder,
         place: settings.place,
         state,
+        health,
         signal,
         fetch: options.fetch,
         saveState: (next) => store.saveState(next),
         checkFolder: () => checkFolder(folder, folderId),
         log,
-        onContact: () => {
+        onContact: (offered) => {
+          waiting = offered;
           status.lastContactAt = Date.now();
           enter('saving', `Saving new clips in ${folder}`);
         },
@@ -256,9 +288,33 @@ export async function run(options: RunOptions): Promise<boolean> {
           options.onStatus?.({ ...status });
         },
       });
+      // A clip that was saved shows that writing works again. With none to save, try it.
+      if (state.unwritable && (saved > 0 || waiting === 0)) {
+        if (saved === 0) await checkWritable(folder);
+        delete state.unwritable;
+        await store.saveState(state).catch(() => {});
+      }
       failures = 0;
       await sleep(POLL_MS);
-    } catch (error) {
+    } catch (thrown) {
+      if (signal.aborted) break;
+      let error: unknown = thrown;
+      const problem = folderError(thrown);
+      if (problem) {
+        // The check sees a missing folder or a full disk each time. What it does not see is
+        // remembered, or Everkeep would hear that all is well until the next clip fails.
+        const seen = await checkFolder(folder, folderId).then(() => false, () => true);
+        if (!seen && problem.issue !== 'missing') {
+          state.unwritable = TOLD[problem.issue];
+          await store.saveState(state).catch(() => {});
+        }
+        const health = TOLD[problem.issue];
+        if (health !== told) {
+          await tell(health, token).catch((removed: unknown) => {
+            error = removed;
+          });
+        }
+      }
       if (signal.aborted) break;
       if (error instanceof NotPairedError) {
         await store.forget();

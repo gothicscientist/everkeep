@@ -215,6 +215,12 @@ The server keeps the Ring download URL private. Local saves use server bandwidth
 
 The customer can remove a computer from `/ring/linked`. This revokes the token and leaves existing files on disk.
 
+**When a PC or NAS stops saving** (`src/companion/status.ts`)
+- With each question for jobs the saver sends one word: `ok`, `folder_missing`, `disk_full` or `read_only`. No path, file name or error text. A saver from before this sends none, which counts as `ok`; with a missing folder it does not ask at all, so it shows as Off.
+- The page shows Working, Off, Folder missing, Disk full or Can't save to folder. Off means that nothing was heard for 35 minutes, because one large download can take 30. It turns red only after three days, since computers sleep. The other three are red at once.
+- One email goes out when none of the customer's computers could save for three days and a clip at least that old is saved nowhere, also not in Google Drive. No second one until a computer has worked again. None without an active plan or after the computer was removed.
+- **Why three days:** a weekend off is about 63 hours. Ring keeps clips for 1 to 180 days, as the customer set there, and does not tell us which. With 7 days, four are left to fix it. With 1 or 3 days the email is too late.
+
 **Keep clips** (`src/backup/keep.ts`, `src/routes/keep.ts`)
 - One setting per customer: Forever (default, stored as no value), 1 year, 6 months or 3 months. A shorter time shows how many clips go and is stored only after a yes. A longer one counts at once.
 - "Older" means before midnight, that many calendar months ago, in the customer's time zone.
@@ -305,7 +311,7 @@ The customer can remove a computer from `/ring/linked`. This revokes the token a
 | `devices` | Ring device ID, name, components, status, encryption flag |
 | `events` | event ID, device, type, start, end |
 | `backup_jobs` | event, state, attempts, checksum, size |
-| `companions` | pairing, last seen, revocation |
+| `companions` | pairing, last seen, last word about saving, revocation |
 | `entitlements` | per device: source (Ring), status, expiry |
 | `webhook_receipts` | `request_id`, short expiry |
 | `audit_log` | deletions, sign-ins, access to the customer's data (also feeds the activity page) |

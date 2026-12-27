@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import type { Coverage } from '../backup/coverage.js';
+import { pcTick } from '../companion/status.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml } from '../html.js';
 import type { Logger } from '../log.js';
@@ -626,9 +627,11 @@ ${active}
       const isOffline = (camera: { deviceId: string }) =>
         offline.some(({ deviceId }) => deviceId === camera.deviceId);
       return nextStep({
-        live: account?.plan === 'active' && account.place.ready,
+        live: account?.plan === 'active' && account.place.saving,
         driveStatus: account?.place.driveStatus ?? 'none',
         driveFull: account?.place.driveFull ?? false,
+        pcStopped: account?.place.pc?.bad ? account.place.pc.label : undefined,
+        pcResting: account?.place.resting,
         planActive: account?.plan === 'active',
         planUnknown: account?.plan === 'unknown',
         planEnded:
@@ -659,12 +662,13 @@ ${active}
     // before a plan that Ring has not confirmed.
     const losing = ({ accountId, plan, place }: AccountState) =>
       plan === 'active' &&
-      !place.ready &&
+      !place.saving &&
       (place.driveStatus === 'needs_reconnect' || waiting.get(accountId)! > 0);
     const rank = ({ account, step }: (typeof each)[number]) =>
       losing(account) ? -1 : order.indexOf(account.plan) * 2 + (step.action ? 0 : 1);
     const leader =
       each.find(({ account }) => account.plan === 'signed_out') ??
+      each.find(({ account, step }) => step.live && !account.place.resting) ??
       each.find(({ step }) => step.live) ??
       [...each].sort((a, b) => rank(a) - rank(b))[0];
     const about = each
@@ -707,9 +711,15 @@ ${active}
           `<aside class="slim-bar warn"><span class="slim-bar-text"><span class="slim-bar-dot" aria-hidden="true"></span><span>${escapeHtml(`${other.status} · ${account.label}`)}</span></span><span class="slim-bar-actions"><a class="slim-bar-link" href="${escapeHtml(other.action!.href)}">${escapeHtml(other.action!.label)}</a></span></aside>`,
       )
       .join('');
-    const statusPill = `<span class="pill ${step.live ? 'live' : 'warn'}"><span class="beat" aria-hidden="true"></span><span>${escapeHtml(step.status)}</span></span>`;
+    /** The status is that the computer is off, so nothing here says that clips are on their way. */
+    const resting = step.live && leader?.account.place.resting === true;
+    const statusPill = resting
+      ? `<span class="pill"><span class="tick muted" aria-hidden="true">·</span>${escapeHtml(step.status)}</span>`
+      : `<span class="pill ${step.live ? 'live' : 'warn'}"><span class="beat" aria-hidden="true"></span><span>${escapeHtml(step.status)}</span></span>`;
 
     const places = about.map(({ place }) => place);
+    const pcs = places.flatMap(({ pc: one }) => one ?? []);
+    const pc = pcs.find(({ bad }) => bad) ?? pcs.find(({ problem }) => problem) ?? pcs[0];
     const destPills = [
       places.some(({ driveFull }) => driveFull)
         ? step.live
@@ -718,8 +728,9 @@ ${active}
         : places.some(({ driveStatus }) => driveStatus === 'active')
           ? '<span class="pill"><span class="tick" aria-hidden="true">✓</span>Google Drive</span>'
           : '',
-      places.some(({ pcPaired }) => pcPaired > 0)
-        ? '<span class="pill"><span class="tick" aria-hidden="true">✓</span>PC or NAS</span>'
+      // While nothing is saved, the status above says what is wrong with it.
+      pc && !resting && (step.live || !pc.bad)
+        ? `<span class="pill">${pcTick(pc)}PC or NAS${pc.problem ? `: ${pc.label}` : ''}</span>`
         : '',
     ]
       .filter(Boolean)
@@ -774,7 +785,7 @@ ${active}
       : '';
     const words = step.headline
       ? `<p class="headline">${escapeHtml(step.headline)}</p>`
-      : `<div class="vault-stat"><div class="num">${number(counts.kept)}</div><p class="what">${counts.kept === 1 ? 'clip saved' : 'clips saved'}${step.live && copying ? ` · ${number(copying)} copying` : ''}</p></div>`;
+      : `<div class="vault-stat"><div class="num">${number(counts.kept)}</div><p class="what">${counts.kept === 1 ? 'clip saved' : 'clips saved'}${step.live && copying ? ` · ${number(copying)} ${resting ? 'waiting' : 'copying'}` : ''}</p></div>`;
     // The total alone does not say what the last bill paid for. In the first month it is the same number.
     const recent =
       step.live && !step.headline
@@ -787,7 +798,7 @@ ${active}
     const action = step.action
       ? `<a class="btn gold" href="${escapeHtml(step.action.href)}"><span>${escapeHtml(step.action.label)}</span></a>`
       : '';
-    const hero = `class="vault m-live${step.live ? ' is-live' : ''}${step.first ? ' m-first' : ''}" data-state="${step.live && copying > 0 ? 'copying' : 'idle'}" data-kept="${counts.kept}">
+    const hero = `class="vault m-live${step.live ? ' is-live' : ''}${step.first ? ' m-first' : ''}" data-state="${step.live && !resting && copying > 0 ? 'copying' : 'idle'}" data-kept="${counts.kept}">
   ${auroraBannerSvg(960, 220, 'cl', true)}
   <div class="pills">${statusPill}${destPills}${older}</div>
   <div>

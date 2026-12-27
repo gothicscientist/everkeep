@@ -24,6 +24,7 @@ import {
   PARTIAL_HEADER,
   type RemovalAnswer,
   type RemovalResult,
+  type SaverState,
 } from './protocol.js';
 
 const CALL_TIMEOUT_MS = 30_000;
@@ -45,6 +46,11 @@ export interface State {
   clips: Record<string, SavedFile[]>;
   /** Recordings whose files are going. After a crash, a file that is gone was one of ours. */
   removing?: string[];
+  /**
+   * Writing failed although the folder looks fine. Kept here, so that a restart does not tell
+   * Everkeep that all is well.
+   */
+  unwritable?: 'disk_full' | 'read_only';
 }
 
 /** The customer removed this computer on the Everkeep page. */
@@ -152,16 +158,21 @@ export async function pair(options: {
   throw new CodeExpiredError();
 }
 
-const jobsUrl = (server: string) => `${server}/api/companion/jobs?can=${CAN_REMOVE}`;
+const jobsUrl = (server: string, health?: SaverState) =>
+  `${server}/api/companion/jobs?can=${CAN_REMOVE}${health ? `&state=${health}` : ''}`;
 
-/** Throws `NotPairedError` when the customer removed this computer. */
+/**
+ * Asks for jobs and leaves them. Throws `NotPairedError` when the customer removed this
+ * computer.
+ */
 export async function checkPairing(options: {
   server: string;
   token: string;
+  health?: SaverState;
   fetch?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<void> {
-  const response = await (options.fetch ?? fetch)(jobsUrl(serverUrl(options.server)), {
+  const response = await (options.fetch ?? fetch)(jobsUrl(serverUrl(options.server), options.health), {
     headers: { Authorization: `Bearer ${options.token}` },
     signal: limit(CALL_TIMEOUT_MS, options.signal),
   });
@@ -252,6 +263,8 @@ export interface SyncOptions {
    */
   place?: string;
   state: State;
+  /** What to tell Everkeep about saving on this computer. */
+  health?: SaverState;
   saveState: (state: State) => Promise<void>;
   log?: (message: string) => void;
   fetch?: typeof fetch;
@@ -259,8 +272,8 @@ export interface SyncOptions {
   signal?: AbortSignal;
   /** Asked before each recording. Throws when the folder cannot take one. */
   checkFolder?: () => Promise<void>;
-  /** The server answered. */
-  onContact?: () => void;
+  /** The server answered, and the folder can take clips. `waiting`: how many it offers. */
+  onContact?: (waiting: number) => void;
   onSaved?: () => void;
   now?: () => number;
 }
@@ -277,7 +290,7 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
   const now = options.now ?? Date.now;
   const authorization = { Authorization: `Bearer ${token}` };
 
-  const listed = await fetcher(jobsUrl(server), {
+  const listed = await fetcher(jobsUrl(server, options.health), {
     headers: authorization,
     signal: limit(CALL_TIMEOUT_MS, signal),
   });
@@ -568,7 +581,7 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
     }
     await options.checkFolder(); // says so when the disk is still full
   }
-  options.onContact?.();
+  options.onContact?.(jobs.length);
 
   let count = 0;
   for (const job of jobs) {

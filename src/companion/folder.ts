@@ -3,7 +3,7 @@
  * not mounted, and then the same path is an empty folder on the wrong disk. A small
  * marker file tells the two apart, so clips never go where the customer won't find them.
  */
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, realpath, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 
@@ -132,6 +132,23 @@ export async function checkFolder(
   });
   // Some network shares do not report a size.
   if (disk.blocks > 0 && disk.bavail * disk.bsize < reserve) throw new FolderError('full');
+}
+
+/**
+ * Throws unless a file can be written in the folder. Asked only after a write failed: doing it
+ * all the time would keep the disk of a NAS awake.
+ */
+export async function checkWritable(folder: string): Promise<void> {
+  // The name of an unfinished download, so that one left behind is cleared like any other.
+  const path = join(folder, `.${randomBytes(6).toString('hex')}.part`);
+  try {
+    await writeFile(path, 'Everkeep');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new FolderError('missing');
+    throw folderError(error) ?? error;
+  } finally {
+    await rm(path, { force: true }).catch(() => {});
+  }
 }
 
 /**

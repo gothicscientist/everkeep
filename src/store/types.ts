@@ -1,6 +1,8 @@
 /**
  * Storage contracts. sqlite.ts implements them.
  */
+import type { SaverState } from '../companion/protocol.js';
+
 export interface User {
   id: string;
   email: string;
@@ -634,7 +636,12 @@ export interface Companion {
   /** SHA-256 of the program's sign-in token. The token itself is never stored. */
   tokenHash: string;
   pairedAt: number;
+  /** The last time it asked for anything. */
   lastSeenAt?: number;
+  /** What it last said about saving. An older program says nothing, which counts as "ok". */
+  state?: SaverState;
+  /** The last time it could save, also while there was nothing to save. */
+  workingAt?: number;
   /** This version of the program can remove old clips. An older one keeps everything. */
   canRemove?: boolean;
 }
@@ -679,13 +686,23 @@ export interface CompanionStore {
   deletePairing(secretHash: string): Promise<void>;
   /** False once the Ring account is gone. */
   add(companion: Companion): Promise<boolean>;
-  /** `canRemove`: this version of the program can remove old clips. */
-  setLastSeen(id: string, at: number, canRemove?: boolean): Promise<void>;
+  /**
+   * It asked for clips. `canRemove`: this version of the program can remove old ones. `state`:
+   * whether it can save.
+   */
+  setLastSeen(id: string, at: number, canRemove?: boolean, state?: SaverState): Promise<void>;
+  /** It is busy with a clip. `saved`: that clip is on its disk now. */
+  setBusy(id: string, at: number, saved: boolean): Promise<void>;
   findByTokenHash(tokenHash: string): Promise<Companion | undefined>;
   listByAccount(accountId: string): Promise<Companion[]>;
   delete(id: string): Promise<void>;
   /** Recordings since `since` that this computer has not handled yet, newest first. */
   pending(companion: Companion, since: number, limit: number): Promise<ClipRecord[]>;
+  /**
+   * One clip of each camera that a computer could still copy and that is saved nowhere yet, of
+   * those from after `since` up to `until`.
+   */
+  unsaved(accountId: string, since: number, until: number): Promise<ClipRecord[]>;
   /** Ignored once the recording's record is gone. */
   putCopy(copy: LocalCopy): Promise<void>;
   /**

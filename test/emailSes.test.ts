@@ -458,6 +458,10 @@ describe('email config and SES v2 transport', () => {
       ['storage_full', 'Free up space to keep saving to Drive.', 'Manage storage', 'https://one.google.com/storage'],
       ['drive_disconnected', 'Reconnect to keep saving to Drive.', 'Reconnect Drive', 'https://everkeep.test/ring/linked'],
       ['no_destination', 'Connect Google Drive to save them.', 'Connect Drive', 'https://everkeep.test/ring/linked'],
+      ['pc_off', 'Check that it is on and Everkeep is running, before Ring deletes your clips.', 'Check PC or NAS', 'https://everkeep.test/ring/linked'],
+      ['pc_folder_missing', 'Connect its drive or share again, before Ring deletes your clips.', 'Check PC or NAS', 'https://everkeep.test/ring/linked'],
+      ['pc_disk_full', 'Free up space there, before Ring deletes your clips.', 'Check PC or NAS', 'https://everkeep.test/ring/linked'],
+      ['pc_read_only', 'Let Everkeep write in that folder again, before Ring deletes your clips.', 'Check PC or NAS', 'https://everkeep.test/ring/linked'],
     ] as const)('says one thing above one button: %s', (reason, line, label, url) => {
       const mail = renderSavingStoppedEmail({ ...footer, reason, openUrl: 'https://everkeep.test/ring/linked' });
       const body = mail.html.slice(mail.html.indexOf('</h1>'), mail.html.indexOf('Change emails'));
