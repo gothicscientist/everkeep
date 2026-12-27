@@ -23,7 +23,7 @@ trap cleanup EXIT
 wait_for() { # what, then the command that has to succeed
   local what=$1
   shift
-  for _ in $(seq 60); do
+  for _ in $(seq "${tries:-60}"); do
     if "$@" >/dev/null 2>&1; then return 0; fi
     sleep 0.5
   done
@@ -121,6 +121,30 @@ echo "--- A NAS whose administrator is root"
 unpack "$tmp/root" 0:0
 start "$tmp/root/Everkeep"
 wait_for "Not saving as root" everkeep status
+
+echo "--- Keep clips leaves a clips folder alone that was moved on the NAS"
+unpack "$tmp/moved" 1026:100
+home="$tmp/moved/Everkeep"
+touch "$tmp/server/offer-old"
+start "$home"
+old() { find "$1" -name old.mp4 | grep . ; }
+wait_for "The old clip was not saved" old "$home/clips"
+wait_for "Everkeep was not told of the old clip" grep -q 'clip-old/done$' "$tmp/server/requests.txt"
+# The container still has the folder, and its path inside does not change.
+mv "$home/clips" "$tmp/moved/attic"
+touch "$tmp/server/remove-old"
+tries=120 wait_for "Nobody asked about the old clip" grep -q 'clip-old/removed$' "$tmp/server/requests.txt"
+old "$tmp/moved/attic" >/dev/null || fail "A clip went from a folder that was moved"
+[ "$(asked 'clip-old/remove$')" = 0 ] || fail "It wanted to remove a clip from a moved folder"
+logged "Old clips stay" || fail "No word about the moved folder"
+# Back where the customer connected it, the old clip goes.
+docker stop --time 10 everkeep >/dev/null
+mv "$tmp/moved/attic" "$home/clips"
+start "$home"
+wait_for "The old clip was not asked about again" grep -q 'clip-old/remove$' "$tmp/server/requests.txt"
+gone() { ! old "$home/clips"; }
+wait_for "The old clip is still there" gone
+rm "$tmp/server/offer-old" "$tmp/server/remove-old"
 
 echo "--- Says what is wrong before anyone types a code"
 unpack "$tmp/mixed" 1026:100

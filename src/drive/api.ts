@@ -370,19 +370,30 @@ export function createDriveApi(
     }
   }
 
+  /** The ids of our own files with this marker. */
+  async function marked(accessToken: string, key: string, value: string, more = '') {
+    const url = new URL(`${apiBaseUrl}/drive/v3/files`);
+    url.search = new URLSearchParams({
+      q: `appProperties has { key='${key}' and value='${value}' } and trashed = false${more}`,
+      fields: 'files(id)',
+    }).toString();
+    const response = await request(accessToken, url.toString());
+    const { files } = (await response.json()) as { files?: { id?: string }[] };
+    return files?.map(({ id }) => id) ?? [];
+  }
+
   return {
     /** Finds one of our own files by the marker we put on it. */
     async find(accessToken: string, key: string, value: string): Promise<string | undefined> {
-      const url = new URL(`${apiBaseUrl}/drive/v3/files`);
-      url.search = new URLSearchParams({
-        q: `appProperties has { key='${key}' and value='${value}' } and trashed = false`,
-        fields: 'files(id)',
-      }).toString();
-      const response = await request(accessToken, url.toString());
-      const { files } = (await response.json()) as {
-        files?: { id?: string }[];
-      };
-      return files?.[0]?.id;
+      return (await marked(accessToken, key, value))[0];
+    },
+
+    /**
+     * Whether one of our own files is directly in My Drive. We may not look at My Drive
+     * itself, so its id means nothing to us: Google has to compare. False when it does not say.
+     */
+    async isAtTop(accessToken: string, id: string, key: string, value: string): Promise<boolean> {
+      return (await marked(accessToken, key, value, " and 'root' in parents")).includes(id);
     },
 
     async createFolder(

@@ -3,7 +3,15 @@
  * when needed, copies what the server offers, waits out trouble and says what is wrong.
  */
 import { setTimeout as wait } from 'node:timers/promises';
-import { checkFolder, claimFolder, FolderError, folderError, removeUnfinished } from './folder.js';
+import {
+  checkFolder,
+  claimFolder,
+  FolderError,
+  folderError,
+  placeNow,
+  placeOf,
+  removeUnfinished,
+} from './folder.js';
 import type { PairStart } from './protocol.js';
 import type { Settings, SettingsStore } from './settings.js';
 import {
@@ -104,6 +112,15 @@ export async function run(options: RunOptions): Promise<boolean> {
     while (!signal.aborted) await sleep(SLOWEST_MS);
   }
 
+  /**
+   * The customer chose this folder in the program's settings. Only this writes down its place,
+   * so a folder that is somewhere else later was moved, not chosen.
+   */
+  async function choose(): Promise<Pick<Settings, 'folder' | 'folderId' | 'place'>> {
+    const folderId = await claimFolder(folder);
+    return { folder, folderId, place: await placeOf(folder).catch(() => undefined) };
+  }
+
   async function connect(): Promise<Settings | undefined> {
     // Windows can be slow to unseal the token just after sign-in, and setup may be running.
     while (options.pairing === 'never' && !signal.aborted) {
@@ -117,7 +134,7 @@ export async function run(options: RunOptions): Promise<boolean> {
     }
     for (let codes = 0; codes < MAX_CODES && !signal.aborted; ) {
       try {
-        const folderId = await claimFolder(folder); // before anyone types a code for nothing
+        const chosen = await choose(); // before anyone types a code for nothing
         const token = await pair({
           server,
           name: options.name,
@@ -130,7 +147,7 @@ export async function run(options: RunOptions): Promise<boolean> {
             enter('pairing', `Open ${start.approveUrl} and type this code: ${start.code}`);
           },
         });
-        const settings = { server, folder, folderId, token };
+        const settings = { server, ...chosen, token };
         await store.save(settings);
         failures = 0;
         return settings;
@@ -152,7 +169,7 @@ export async function run(options: RunOptions): Promise<boolean> {
     const settings = await store.load();
     if (settings?.server !== server) return undefined;
     if (settings.folder === folder && !options.newFolder) return settings;
-    const moved = { ...settings, folder, folderId: await claimFolder(folder) };
+    const moved = { ...settings, ...(await choose()) };
     await store.save(moved);
     return moved;
   }
@@ -210,10 +227,19 @@ export async function run(options: RunOptions): Promise<boolean> {
       });
       if (!swept) await removeUnfinished(folder);
       swept = true;
+      if (!settings.place) {
+        // Chosen before places were written down.
+        const place = await placeNow(folder);
+        if (place) {
+          settings = { ...settings, place };
+          await store.save(settings).catch(() => {}); // no reason to stop saving clips
+        }
+      }
       await syncOnce({
         server,
         token: settings.token,
         folder,
+        place: settings.place,
         state,
         signal,
         fetch: options.fetch,

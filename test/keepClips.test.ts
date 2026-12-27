@@ -4,11 +4,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, sy
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keepCutoff } from '../src/backup/keep.js';
-import { checkFolder, claimFolder, FolderError, MARKER } from '../src/companion/folder.js';
+import { checkFolder, claimFolder, FolderError, MARKER, placeOf } from '../src/companion/folder.js';
 import { pair, type State, syncOnce } from '../src/companion/sync.js';
 import type { KeepMonths } from '../src/store/types.js';
 import { link, ORIGIN, setup } from './helpers/setup.js';
@@ -418,6 +418,90 @@ describe('Google Drive', () => {
     });
   });
 
+  describe('the whole Everkeep folder', () => {
+    type Folder = NonNullable<ReturnType<Context['google']['file']>>;
+    type Change = (context: Context, folder: Folder) => void;
+    const topOf = async (context: Context, id: string) => {
+      let at = await fileOf(context, id);
+      while (at.parentId) at = context.google.file(at.parentId)!;
+      return at;
+    };
+    const move: Change = (context, folder) => {
+      context.google.putFile({ id: 'attic', name: 'Attic', appProperties: {} });
+      folder.parentId = 'attic';
+    };
+
+    it.each<[string, Change]>([
+      ['moved', move],
+      ['renamed', (_, folder) => void (folder.name = 'Ring evidence')],
+      ['renamed by one capital letter', (_, folder) => void (folder.name = 'everkeep')],
+      ['at a place that Google does not tell us', ({ google }) => google.hideTop()],
+    ])('%s: every clip in it stays, and new ones are still saved', async (_, alter) => {
+      const context = await linked();
+      const ids = [await motion(context), await motion(context, NOW + DAY)];
+      const folder = await topOf(context, ids[0]!);
+      alter(context, folder);
+      await travel(context, SPRING);
+      await choose(context, 3);
+      await context.keep.runDue();
+      expect(context.google.trashed()).toEqual([]);
+      for (const id of ids) expect((await clip(context, id)).status).toBe('saved');
+
+      const recent = await motion(context);
+      expect((await clip(context, recent)).status).toBe('saved');
+      expect(await topOf(context, recent)).toBe(folder.parentId ? context.google.file('attic') : folder);
+
+      // Asked about again after a month, and still theirs.
+      const looks = context.google.lookedUp.length;
+      later(DAY);
+      await context.keep.runDue();
+      expect(context.google.lookedUp).toHaveLength(looks);
+      later(31 * DAY);
+      await plan(context);
+      await context.keep.runDue();
+      expect(context.google.lookedUp.length).toBeGreaterThan(looks);
+      expect(context.google.trashed()).toEqual([]);
+
+      // Put back as it was, it is ours to clean up again.
+      Object.assign(folder, { name: 'Everkeep', parentId: undefined });
+      context.google.hideTop(false);
+      later(31 * DAY);
+      await plan(context);
+      await context.keep.runDue();
+      for (const id of ids) expect((await clip(context, id)).status).toBe('removed');
+    });
+
+    it.each<[string, Change]>([
+      ['moved', move],
+      ['renamed', (_, folder) => void (folder.name = 'Ring evidence')],
+    ])('%s during a removal: what is not in the trash yet stays', async (_, alter) => {
+      const context = await linked();
+      const long = await motion(context, NOW, 20 * MINUTE); // two files
+      const other = await motion(context, NOW + DAY);
+      const folder = await topOf(context, long);
+      await travel(context, SPRING);
+      await choose(context, 3);
+      context.google.onTrash(() => alter(context, folder));
+      await context.keep.runDue();
+      expect(context.google.trashed()).toHaveLength(1);
+      expect((await clip(context, long)).status).toBe('saved');
+      expect((await clip(context, long)).saved!.fileIds).toHaveLength(1);
+      expect((await clip(context, other)).status).toBe('saved');
+    });
+
+    it('untouched: old clips go, also when there is another folder with that name', async () => {
+      const context = await linked();
+      const old = await motion(context);
+      context.google.putFile({ id: 'mine', name: 'Everkeep', appProperties: {} });
+      await travel(context, SPRING);
+      await choose(context, 3);
+      await context.keep.runDue();
+      expect((await clip(context, old)).status).toBe('removed');
+      expect(context.google.trashed()).toHaveLength(1);
+      expect(context.google.file('mine')!.trashed).toBeFalsy();
+    });
+  });
+
   it('keeps everything after the plan ended', async () => {
     const context = await linked();
     await motion(context);
@@ -591,6 +675,7 @@ describe('PC or NAS', () => {
     const folder = mkdtempSync(join(tmpdir(), 'everkeep-keep-'));
     folders.push(folder);
     const folderId = await claimFolder(folder);
+    const place = await placeOf(folder);
     let code = '';
     const token = await pair({
       server: url,
@@ -612,6 +697,7 @@ describe('PC or NAS', () => {
         server: url,
         token,
         folder,
+        place,
         state,
         saveState: async () => {},
         checkFolder: () => checkFolder(folder, folderId, 0),
@@ -859,6 +945,115 @@ describe('PC or NAS', () => {
       renameSync(away, context.folder);
       await context.sync();
       expect(existsSync(context.path)).toBe(false);
+    });
+  });
+
+  describe('the whole folder', () => {
+    /** A link to a folder. Windows lets everybody make this kind. */
+    const leaveLink = (from: string, to: string) => symlinkSync(to, from, 'junction');
+    const awayFrom = (folder: string) => {
+      const away = `${folder}-moved`;
+      folders.push(away);
+      return away;
+    };
+    const inside = (folder: string) => join(folder, ...expected);
+
+    it.each(['moved', 'renamed'])('%s: its clips stay, and the program says it is gone', async (how) => {
+      const context = await paired();
+      let away = awayFrom(context.folder);
+      if (how === 'moved') {
+        mkdirSync(away);
+        away = join(away, basename(context.folder));
+      }
+      renameSync(context.folder, away);
+      await expect(context.sync()).rejects.toThrow(FolderError);
+      expect(existsSync(inside(away))).toBe(true);
+      expect(existsSync(context.folder)).toBe(false); // and it makes no new one
+      expect((await clip(context, context.old)).status).toBe('saved');
+    });
+
+    it('moved, with a link at its old place: its clips stay, and new ones are still saved', async () => {
+      const context = await paired();
+      const recent = await motion(context);
+      const away = awayFrom(context.folder);
+      renameSync(context.folder, away);
+      leaveLink(context.folder, away);
+      const log: string[] = [];
+      expect(await context.sync({ log: (line) => log.push(line) })).toBe(1);
+      expect(existsSync(inside(away))).toBe(true);
+      expect((await clip(context, context.old)).status).toBe('saved');
+      expect((await copyOf(context))!.keptAt).toBeDefined();
+      expect((await copyOf(context, recent))!.status).toBe('saved');
+      expect(log[0]).toContain('Old clips stay, because the Everkeep folder may have been moved.');
+      // Asked about again after a month, and still theirs.
+      later(31 * DAY);
+      await plan(context);
+      await context.sync();
+      expect(existsSync(inside(away))).toBe(true);
+
+      // Until the customer chooses that folder in the program's own settings.
+      later(31 * DAY);
+      await plan(context);
+      await context.sync({
+        folder: away,
+        place: await placeOf(away),
+        checkFolder: () => checkFolder(away, context.folderId, 0),
+      });
+      expect(existsSync(inside(away))).toBe(false);
+      expect((await clip(context, context.old)).status).toBe('removed');
+    });
+
+    // Elsewhere, that is another path: "renamed" above.
+    it.skipIf(process.platform === 'linux')('renamed by capital letters only', async () => {
+      const context = await paired();
+      const renamed = join(dirname(context.folder), basename(context.folder).toUpperCase());
+      renameSync(context.folder, renamed);
+      await context.sync();
+      expect(existsSync(inside(renamed))).toBe(true);
+      expect((await clip(context, context.old)).status).toBe('saved');
+    });
+
+    it.each([
+      ['camera', 1],
+      ['date', 2],
+    ])('stays, but its %s folder was moved, with a link at the old place', async (_, depth) => {
+      const context = await paired();
+      const from = join(context.folder, ...expected.slice(0, depth));
+      const away = awayFrom(context.folder);
+      renameSync(from, away);
+      leaveLink(from, away);
+      await context.sync();
+      expect(existsSync(join(away, ...expected.slice(depth)))).toBe(true);
+      expect((await clip(context, context.old)).status).toBe('saved');
+    });
+
+    it.each([
+      ['with', true],
+      ['without', false],
+    ])('moved during a removal, %s a link: its clips stay', async (_, link) => {
+      const context = await paired();
+      const away = awayFrom(context.folder);
+      const moving = context.sync({
+        fetch: (input, init) => {
+          if (String(input).endsWith('/remove')) {
+            renameSync(context.folder, away);
+            if (link) leaveLink(context.folder, away);
+          }
+          return fetch(input, init);
+        },
+      });
+      if (link) await moving;
+      else await expect(moving).rejects.toThrow(FolderError);
+      expect(existsSync(inside(away))).toBe(true);
+      expect((await clip(context, context.old)).status).toBe('saved');
+      expect(context.state.removing).toEqual([]);
+    });
+
+    it('at a place that was never written down: its clips stay', async () => {
+      const context = await paired();
+      await context.sync({ place: undefined });
+      expect(existsSync(context.path)).toBe(true);
+      expect((await clip(context, context.old)).status).toBe('saved');
     });
   });
 

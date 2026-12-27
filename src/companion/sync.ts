@@ -13,7 +13,7 @@ import { dirname, extname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as wait } from 'node:timers/promises';
-import { FolderError, folderError } from './folder.js';
+import { FolderError, folderError, isInside, placeOf } from './folder.js';
 import {
   CAN_REMOVE,
   type ClipDone,
@@ -246,6 +246,11 @@ export interface SyncOptions {
   token: string;
   /** Where the customer wants their clips. */
   folder: string;
+  /**
+   * Where that folder really was when they chose it, from `placeOf`. When it is unknown or
+   * somewhere else now, nothing in the folder is removed.
+   */
+  place?: string;
   state: State;
   saveState: (state: State) => Promise<void>;
   log?: (message: string) => void;
@@ -424,6 +429,10 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
       throw error;
     });
 
+  /** Whether the customer left the whole folder where it was when they chose it. */
+  const folderStayed = async () =>
+    options.place !== undefined && (await placeOf(options.folder)) === options.place;
+
   /** The files that are there and exactly as we wrote them. Undefined when any is not. */
   async function unchanged(files: SavedFile[], resumed: boolean) {
     const found = [];
@@ -431,8 +440,9 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
       const path = join(options.folder, ...names);
       const before = await look(path);
       if (!before && resumed) continue;
-      if (!before?.isFile() || (await hashFile(path)) !== sha256) return undefined;
-      found.push({ path, before });
+      if (!before?.isFile() || !(await isInside(options.folder, names))) return undefined;
+      if ((await hashFile(path)) !== sha256) return undefined;
+      found.push({ path, names, before });
     }
     return found;
   }
@@ -482,7 +492,7 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
     const resumed = options.state.removing?.includes(clipId) === true;
     let found;
     try {
-      if (isOld(old, files)) found = await unchanged(files, resumed);
+      if (isOld(old, files) && (await folderStayed())) found = await unchanged(files, resumed);
     } catch {
       // A file that we cannot read is one that we are not sure of.
     }
@@ -497,7 +507,7 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
     const asked = performance.now();
     let gone = 0;
     if (await mayRemove(clipId)) {
-      for (const { path, before } of found) {
+      for (const { path, names, before } of found) {
         if (signal?.aborted || performance.now() - asked > YES_LASTS_MS) break;
         try {
           const latest = await look(path);
@@ -505,7 +515,8 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
             latest?.isFile() &&
             latest.size === before.size &&
             latest.mtimeMs === before.mtimeMs;
-          if (!same) break;
+          // The place last: a folder can be moved at any moment.
+          if (!same || !(await isInside(options.folder, names)) || !(await folderStayed())) break;
           await rm(path);
           gone += 1;
         } catch {
@@ -543,6 +554,11 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
     try {
       await folderIsThere();
       await finishRemovals();
+      if (remove.length > 0 && !(await folderStayed().catch(() => false))) {
+        log(
+          'Old clips stay, because the Everkeep folder may have been moved. Choose the folder again when you set up Everkeep if they may go.',
+        );
+      }
       for (const old of remove) await removeOld(old);
     } catch (error) {
       if (signal?.aborted || error instanceof NotPairedError || error instanceof FolderError) {

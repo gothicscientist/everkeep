@@ -129,3 +129,5 @@ Point the server at that folder with `COMPANION_PACKAGES_DIR` (when `COMPANION_E
 
 ## Moving to a new folder on purpose
 If you intentionally move to a brand-new empty folder (or replace a drive) while keeping the same pairing, pass `--new-folder` once (or set `EVERKEEP_NEW_FOLDER` to `"1"` for one start on a NAS) so Everkeep creates a new `.everkeep` marker there.
+
+That is also how **Keep clips** tells a choice from a move. Everkeep writes down where the folder really is only when it is chosen: in setup, with another `--folder`, or with `--new-folder`. A folder that is somewhere else later (moved or renamed with a link at the old place, or moved on the NAS while the container runs) was moved by the owner. New clips are still saved there, but no old clip is removed until the folder is chosen again. Moved without a link, the folder is missing and Everkeep does nothing until it is back.

@@ -10,6 +10,8 @@ export interface Settings {
   folder: string;
   /** The folder's marker. */
   folderId: string;
+  /** Where the folder really was when the customer chose it. See `placeOf`. */
+  place?: string;
   token: string;
 }
 
@@ -74,14 +76,14 @@ export class SettingsStore {
   async load(): Promise<Settings | undefined> {
     const stored = (await this.#read(this.#settings)) as Partial<Stored> | undefined;
     if (!stored?.server || !stored.folder || !stored.folderId) return undefined;
-    const { server, folder, folderId } = stored;
+    const { server, folder, folderId, place } = stored;
     let { token } = stored;
     if (stored.protectedToken) {
       if (!this.protector) return undefined;
       // Copied from another computer or user: only pairing again helps.
       token = await this.protector.unprotect(stored.protectedToken).catch(() => undefined);
     }
-    return token ? { server, folder, folderId, token } : undefined;
+    return token ? { server, folder, folderId, ...(place && { place }), token } : undefined;
   }
 
   async save({ token, ...rest }: Settings): Promise<void> {
