@@ -356,7 +356,7 @@ describe('companion server route hardening', () => {
         ...latest!,
         recording: { ...latest!.recording!, version: newVersion },
       });
-      context.fake.failNext('POST /v1/devices/d1/media/video/download', 422);
+      context.fake.failNext('POST /v1/devices/d1/media/video/download', 422, 422); // also without sound
       return origOpenClip(...args);
     };
 
@@ -384,6 +384,7 @@ describe('companion server route hardening', () => {
     let cancelled = false;
     context.client.openClip = async () => ({
       partial: false,
+      sound: false,
       response: new Response(
         new ReadableStream({
           start(controller) {

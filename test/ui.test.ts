@@ -1093,6 +1093,46 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     expect(again).not.toContain('data-guess-zone');
   });
 
+  it('has one switch for sound, on for a new account, that works without a script', async () => {
+    const context = await linked(true);
+    const saveSound = async () => (await context.stores.users.findByEmail(alice.email))!.saveSound;
+    const button = async (path = '/settings') => {
+      const found = (await read(context, path)).match(/<button[^>]*role="switch"[^>]*>.*?<\/button>/g)!;
+      expect(found).toHaveLength(1);
+      expect(found[0]!.replace(/<[^>]+>/g, '')).toBe('Save sound');
+      return found[0]!;
+    };
+    const press = (sound: string, origin = ORIGIN) =>
+      request(context.app)
+        .post('/api/settings/sound')
+        .set('Cookie', context.cookie)
+        .set('Origin', origin)
+        .type('form')
+        .send({ sound });
+
+    expect(await saveSound()).toBe(true);
+    expect(await button()).toMatch(/aria-checked="true" name="sound" value="off">/);
+    await press('off').expect(303).expect('Location', '/settings?sound=1');
+    expect(await saveSound()).toBe(false);
+    // The page comes back with the switch in focus, so its new state is heard as well as seen.
+    expect(await button('/settings?sound=1')).toMatch(
+      /aria-checked="false" name="sound" value="on" autofocus>/,
+    );
+    expect(await button()).not.toContain('autofocus');
+
+    await press('on', 'https://evil.test').expect(403);
+    await press('maybe').expect(400);
+    await request(context.app)
+      .post('/api/settings/sound')
+      .set('Origin', ORIGIN)
+      .type('form')
+      .send({ sound: 'on' })
+      .expect(403);
+    expect(await saveSound()).toBe(false);
+    await press('on').expect(303);
+    expect(await saveSound()).toBe(true);
+  });
+
   it('keeps the plain tile when Ring does not give the picture', async () => {
     const context = await linked(false);
     await connectDrive(context);
@@ -1334,7 +1374,7 @@ describe('Pine v4 Aurora pass 2 fixes: an open page stays true', () => {
     const paths = ['/clips', '/incidents', '/settings', '/ring/linked', '/account/delete'];
     for (const path of paths) {
       const buttons = (await read(context, path)).match(/<button[^>]*>/g) ?? [];
-      for (const button of buttons) expect(button, path).toMatch(/class="(btn|icon-btn|cam-recheck)/);
+      for (const button of buttons) expect(button, path).toMatch(/class="(btn|icon-btn|cam-recheck|switch)/);
     }
     expect(await read(context, '/ring/linked')).toContain('Recheck<span class="sr-only"> Encrypted Shed</span>');
   });

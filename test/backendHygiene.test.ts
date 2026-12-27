@@ -356,7 +356,7 @@ describe('Backup worker recheck cancellation, E2EE, and clean stop', () => {
       },
       downloadClip: async () => {
         downloadCalls += 1;
-        return { data: fakeMp4('revised'), partial: false };
+        return { data: fakeMp4('revised'), partial: false, sound: false };
       },
     };
 
@@ -429,7 +429,7 @@ describe('Backup worker recheck cancellation, E2EE, and clean stop', () => {
         downloadClip: async () => {
           downloadCalls += 1;
           if (mode === 'ring_422') throw new RingApiError('media download', 422);
-          return { data: fakeMp4('revised'), partial: false };
+          return { data: fakeMp4('revised'), partial: false, sound: false };
         },
       };
 

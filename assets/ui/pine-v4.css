@@ -362,6 +362,17 @@ input[type="text"], input[type="email"], input[type="date"], input[type="time"],
   border: 1.5px solid #ddd1b6; border-radius: 12px; padding: 9px 12px; min-height: 44px;
 }
 select, input { max-width: 100%; }
+/* A whole row that turns one setting on or off. It is a submit button, so it needs no script. */
+.switch { scroll-margin-block: 120px; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.switch > span { flex: none; box-sizing: border-box; width: 52px; height: 32px; padding: 4px; border-radius: 16px; background: var(--ink-2); border: 0 solid transparent; }
+.switch > span::before { content: ""; display: block; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); }
+.switch[aria-checked="true"] > span { background: var(--green); }
+.switch[aria-checked="true"] > span::before { transform: translateX(20px); }
+.switch:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; border-radius: 8px; }
+@media (forced-colors: active) {
+  .switch > span { border: 1px solid ButtonText; padding: 3px; }
+  .switch > span::before { background: ButtonText; forced-color-adjust: none; }
+}
 textarea { width: 100%; resize: vertical; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
 

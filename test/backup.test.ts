@@ -101,6 +101,144 @@ describe('backup to Google Drive', () => {
     expect(JSON.parse(downloads(context)[0]!.body)).toEqual({
       timestamp: recording.start,
       duration: 25_000,
+      audio_options: { audio_enabled: true },
+    });
+  });
+
+  describe('sound', () => {
+    const DOWNLOAD = 'POST /v1/devices/d1/media/video/download';
+    const silent = fakeMp4(`d1|${recording.start}|25000`);
+    const withSound = fakeMp4(`d1|${recording.start}|25000|sound`);
+    const askedForSound = (context: Context) =>
+      downloads(context).map(({ body }) => 'audio_options' in (JSON.parse(body) as object));
+    const inDrive = (context: Context) => context.google.videos().map(({ data }) => data);
+
+    async function ready(hasSound: boolean, choice = true) {
+      const context = await linked();
+      context.fake.setDevices(account.accountId, [{ id: 'd1', name: 'Front Door', hasSound }]);
+      const user = (await context.stores.users.findByEmail(account.email))!;
+      if (!choice) await context.stores.users.setSaveSound(user.id, false);
+      await connectDrive(context);
+      return context;
+    }
+
+    it('is in the copy in Google Drive, and in the ZIP of an incident', async () => {
+      const context = await ready(true);
+      await motion(context);
+      await context.backup.runDue();
+      expect(inDrive(context)).toEqual([withSound]);
+
+      const [record] = await records(context);
+      const incident = (
+        await request(context.app)
+          .post('/api/incidents')
+          .set('Cookie', context.cookie)
+          .set('Origin', ORIGIN)
+          .type('form')
+          .send({ title: 'Porch' })
+          .expect(303)
+      ).headers.location!;
+      const id = incident.split('/').pop()!;
+      await context.stores.incidents.addClip(id, record!.id, account.accountId, Date.now());
+      const zip = await request(context.app)
+        .get(`${incident}/export.zip`)
+        .set('Cookie', context.cookie)
+        .buffer(true)
+        .parse((res, done) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('end', () => done(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      expect((zip.body as Buffer).includes(withSound)).toBe(true); // stored, not compressed
+    });
+
+    it('is not asked for when the customer turned it off', async () => {
+      const context = await ready(true, false);
+      await motion(context);
+      await context.backup.runDue();
+      expect(inDrive(context)).toEqual([silent]);
+      expect(askedForSound(context)).toEqual([false]);
+    });
+
+    it('may be missing: that clip is saved like any other', async () => {
+      const context = await ready(false);
+      await motion(context);
+      await context.backup.runDue();
+      expect(inDrive(context)).toEqual([silent]);
+      const [record] = await records(context);
+      expect(record).toMatchObject({ status: 'saved' });
+      expect(record!.reason).toBeUndefined();
+    });
+
+    it.each([400, 403, 404, 422])('never costs the clip when Ring refuses it with %i', async (status) => {
+      const context = await ready(true);
+      context.fake.failNext(DOWNLOAD, status);
+      await motion(context);
+      await context.backup.runDue();
+      expect(inDrive(context)).toEqual([silent]);
+      expect(askedForSound(context)).toEqual([true, false]);
+      expect(await records(context)).toMatchObject([{ status: 'saved' }]);
+    });
+
+    it('says why there is no clip when Ring refuses it without sound too', async () => {
+      const context = await ready(true);
+      context.fake.failNext(DOWNLOAD, 403, 422);
+      await motion(context);
+      await context.backup.runDue();
+      expect(await records(context)).toMatchObject([{ status: 'not_saved', reason: 'unreadable' }]);
+    });
+
+    it.each([
+      ['not ready', 425, 10 * SECOND],
+      ['not found yet', 416, 10 * SECOND],
+      ['busy', 503, 60 * MINUTE],
+      ['failing', 500, 60 * MINUTE],
+    ])('is not given up while Ring is only %s', async (_name, status, wait) => {
+      const context = await ready(true);
+      context.fake.failNext(DOWNLOAD, status);
+      await motion(context);
+      await context.backup.runDue();
+      expect(inDrive(context)).toEqual([]);
+      later(wait);
+      await context.backup.runDue();
+      expect(inDrive(context)).toEqual([withSound]);
+      expect(askedForSound(context)).toEqual([true, true]);
+    });
+
+    it.each([
+      ['finds nothing', 416, 3 * MINUTE],
+      ['fails', 500, 70 * MINUTE],
+    ])('is given up for the clip when Ring still %s with it later', async (_name, status, wait) => {
+      const context = await ready(true);
+      await motion(context);
+      later(wait);
+      context.fake.failNext(DOWNLOAD, status);
+      await context.backup.runDue();
+      expect(inDrive(context)).toEqual([silent]);
+      expect(askedForSound(context)).toEqual([true, false]);
+    });
+
+    it('does not take a silent file for the one with sound after an interrupted try', async () => {
+      const context = await ready(true);
+      context.fake.failNext(DOWNLOAD, 422);
+      await motion(context);
+      // Google has the silent file, but the server stops before it can note that.
+      const update = context.stores.clips.update;
+      context.stores.clips.update = async (record) => {
+        if (record.saved) throw new Error('stopped');
+        return update(record);
+      };
+      await context.backup.runDue().catch(() => {});
+      expect(inDrive(context)).toEqual([silent]);
+      context.stores.clips.update = update;
+
+      later(60 * MINUTE);
+      await context.backup.runDue();
+      const [record] = await records(context);
+      expect(record).toMatchObject({ status: 'saved' });
+      expect(record!.saved!.files![0]!.bytes).toBe(withSound.length);
+      expect(inDrive(context)).toContainEqual(withSound);
     });
   });
 

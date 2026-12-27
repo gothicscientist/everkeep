@@ -226,7 +226,7 @@ Confirmed through the `ring-appstore-knowledge` MCP and consistent with the Core
 | Only motion and doorbell recordings | Never "24/7", "continuous" or "every moment". |
 | Permanent overlay with Ring logo, device ID, app name and time | Never "original", "unaltered" or "court-ready". **Final app name before certification.** |
 | Encrypted cameras (E2EE or TAKE) are unsupported | Say so on the listing, which people see before paying. In the app, show it only when an encrypted camera is found, on that camera. |
-| Audio is off by default | MVP saves without audio and says so. Changing this needs a new board. |
+| Ring leaves sound out unless asked | Ask for it (DEC-015). Say "with sound if your camera records it", never that every clip has sound. |
 | Live view stops at 30 s (battery) or 60 s (wired) | Not used. |
 | Up to 1080p and 15 minutes per request | Do not promise 4K copies. |
 | We cannot unlink the account from Ring | "Delete account" erases our data, then guides the customer to cancel and unlink in Ring My Apps. |

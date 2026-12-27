@@ -80,7 +80,7 @@ Detailed description (500 characters allowed):
 >
 > $2.99 per camera, per month. No free trial. Cancel any time.
 >
-> Good to know: Everkeep starts with new clips and saves them without sound. It can't save cameras that use end-to-end or TAKE encryption.
+> Good to know: Everkeep starts with new clips, with sound if your camera records it. It can't save cameras that use end-to-end or TAKE encryption.
 
 ### Google Drive only if Ring objects
 
@@ -98,7 +98,7 @@ Detailed description:
 >
 > $2.99 per camera, per month. No free trial. Cancel any time.
 >
-> Good to know: Everkeep starts with new clips and saves them without sound. It can't save cameras that use end-to-end or TAKE encryption.
+> Good to know: Everkeep starts with new clips, with sound if your camera records it. It can't save cameras that use end-to-end or TAKE encryption.
 
 Listing frame 2 becomes [this one](pine-v4-full/png/drive-only-listing-2-saves-itself.png). Frames 1, 3, 4 and 5 do not change. Every app screen that changes is in [Board 003, section 9](003-app-states-identity-and-video.md#9-google-drive-only).
 

@@ -49,7 +49,7 @@
 
 | Topic | Fact |
 |---|---|
-| Clip download | `POST /v1/devices/{id}/media/video/download` with `timestamp` (ms) and `duration` (1 to 900000 ms). Optional codec `avc`/`hevc`, frame rate 1 to 25, resolution up to 1920x1080, `audio_enabled` (default **false**), one component. |
+| Clip download | `POST /v1/devices/{id}/media/video/download` with `timestamp` (ms) and `duration` (1 to 900000 ms). Optional codec `avc`/`hevc`, frame rate 1 to 25, resolution up to 1920x1080, `audio_options.audio_enabled` (default **false**), one component. |
 | Response | `303` to a pre-signed URL. The URL itself needs no authentication. |
 | **No backfill** | Time must be within the last **180 days and after the consent date** (`403 TIME_RANGE_NOT_AUTHORIZED`). Video from before linking cannot be fetched. |
 | What gets recorded | Only motion and doorbell events create recordings. |
@@ -106,7 +106,7 @@ When motion or a doorbell press reaches Everkeep before Ring confirms a purchase
 3. **Only motion and doorbell recordings.** Not continuous recording. Clip availability also depends on the customer's Ring plan (retention per plan not checked).
 4. **Watermark stays**, including the app name. Do not market clips as "original" or "court-ready". Final name matters before certification.
 5. **Encrypted-video (E2EE/TAKE) customers are excluded.** Say so on the listing and in onboarding.
-6. **Audio is off by default.** Turning it on needs a product decision.
+6. **Clips are saved with sound** (DEC-015) if the camera records it, with one **Save sound** switch in Settings. Ring leaves sound out unless asked. If Ring refuses a clip with sound, the clip is saved without it.
 7. **Ring bills, per camera.** Decided in Design Board v1: one monthly price per camera or doorbell, no free trial, **$2.99 (locked by the Founder)**. The plan cannot be edited after it is submitted.
 8. **A PC or NAS must be on** to receive its copy. It can catch up later, within 180 days and whatever Ring still retains. Google Drive does not need a PC.
 9. **"Delete my account" cannot unlink Ring.** The screen must send the customer to Ring My Apps.

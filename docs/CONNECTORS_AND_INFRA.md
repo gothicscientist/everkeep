@@ -81,4 +81,4 @@ Marketing accounts (analytics, waitlist email, ads, social) are listed in the Gr
 | Final name and domain | Founder | Before creating the public app |
 | Launch price: **locked at $2.99** per camera or doorbell per month, no free trial | Founder (decided) | Done |
 | Include local saving alongside Drive. Disable it if Ring objects. | Core Engineer | [Saver review](SAVER_REVIEW.md) |
-| Audio in backups (off by default) | Product Lead | Design Board v1 |
+| Sound in backups: **on**, with one switch in Settings (DEC-015) | Founder (decided) | Done |

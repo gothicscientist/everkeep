@@ -80,7 +80,7 @@ Now served by the app from one source, [`src/publicPages.ts`](../../src/publicPa
 | Route | Text | Key Requirements Covered |
 |---|---|---|
 | `/privacy` | [`privacy.md`](../public-pages/privacy.md) | Ring Content Policy 4.1, 5-tab Privacy & Legal Questionnaire, verbatim Google Drive `drive.file` Limited Use disclosure + link, no server video library, no ads/biometrics/AI training, COPPA (<13) |
-| `/terms` | [`terms.md`](../public-pages/terms.md) | `$2.99/cam/mo`, no free trial, Native Ring Billing, Ring `My Apps` cancel path, `Paid through` access, forward-only/E2EE/no-audio/watermark/"clear record" limits, non-alarm disclaimer (Program Requirements 2.8) |
+| `/terms` | [`terms.md`](../public-pages/terms.md) | `$2.99/cam/mo`, no free trial, Native Ring Billing, Ring `My Apps` cancel path, `Paid through` access, forward-only/E2EE/sound/watermark/"clear record" limits, non-alarm disclaimer (Program Requirements 2.8) |
 | `/delete-data` | [`delete-data.md`](../public-pages/delete-data.md) | Ring Content Policy 4.1.3 & Program Requirements 2.11, in-app deletion steps, explicit "does not cancel billing" warning, email fallback, backups gone within 14 days |
 | `/support` | [`support.md`](../public-pages/support.md) | Ring SLA (`24 hours` urgent / `1 to 5 business days` general), public `abuse@` channel (Program Requirements 2.14), zero-JS `<details>` FAQ |
 

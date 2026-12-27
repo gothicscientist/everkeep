@@ -228,14 +228,54 @@ describe('PC and NAS copies', () => {
     expect(await sync()).toBe(0);
     later(6 * MINUTE);
     await context.backup.runDue();
-    context.fake.failNext(download, 416);
+    context.fake.failNext(download, 416, 416); // with sound, and without
     expect(await sync()).toBe(0);
     expect((await records(context))[0]).toMatchObject({
       status: 'not_saved',
       reason: 'no_recording',
     });
     expect(await sync()).toBe(0);
-    expect(context.fake.calls('POST', '/v1/devices/d1/media/video/download')).toHaveLength(2);
+    expect(context.fake.calls('POST', '/v1/devices/d1/media/video/download')).toHaveLength(3);
+  });
+
+  describe('sound', () => {
+    const DOWNLOAD = '/v1/devices/d1/media/video/download';
+    const asked = (context: Context) =>
+      context.fake
+        .calls('POST', DOWNLOAD)
+        .map(({ body }) => (JSON.parse(body) as { audio_options?: object }).audio_options);
+    const on = { audio_enabled: true };
+
+    /** What is in the folder after one motion, for this camera and this choice. */
+    async function saved(hasSound: boolean, choice: boolean, ...refusals: number[]) {
+      const context = await linked();
+      context.fake.setDevices(account.accountId, [{ id: 'd1', name: 'Front Door', hasSound }]);
+      const user = (await context.stores.users.findByEmail(account.email))!;
+      if (!choice) await context.stores.users.setSaveSound(user.id, false);
+      const { sync } = await paired(context);
+      await motion(context);
+      if (refusals.length > 0) context.fake.failNext(`POST ${DOWNLOAD}`, ...refusals);
+      expect(await sync()).toBe(1);
+      expect((await records(context))[0]).toMatchObject({ status: 'saved' });
+      return { asked: asked(context), data: readFileSync(join(context.folder, expected)) };
+    }
+    const withSound = fakeMp4(`d1|${recording.start}|${recording.end - recording.start}|sound`);
+
+    it('is in the copy on the computer', async () => {
+      expect(await saved(true, true)).toEqual({ asked: [on], data: withSound });
+    });
+
+    it('is not asked for when the customer turned it off', async () => {
+      expect(await saved(true, false)).toEqual({ asked: [undefined], data: content() });
+    });
+
+    it('may be missing: that clip is saved like any other', async () => {
+      expect(await saved(false, true)).toEqual({ asked: [on], data: content() });
+    });
+
+    it.each([400, 403, 404, 422])('never costs the clip when Ring refuses it with %i', async (status) => {
+      expect(await saved(true, true, status)).toEqual({ asked: [on, undefined], data: content() });
+    });
   });
 
   it('writes nothing back for an account removed while Ring was answering', async () => {
@@ -246,7 +286,7 @@ describe('PC and NAS copies', () => {
     context.client.openClip = async (...args) => {
       await context.connections.remove(account.accountId);
       context.fake.corruptMedia();
-      context.fake.failNext('POST /v1/devices/d1/media/video/download', 422);
+      context.fake.failNext('POST /v1/devices/d1/media/video/download', 422, 422);
       return openClip(...args);
     };
     expect(await sync()).toBe(0);

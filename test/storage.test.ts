@@ -237,14 +237,20 @@ describe('after a restart', () => {
       DROP TABLE history_positions;
       DROP INDEX incident_clips_clip;
       ALTER TABLE users DROP COLUMN tour_seen;
+      ALTER TABLE users DROP COLUMN save_sound;
       PRAGMA user_version = 8;`);
     db.close();
 
     const upgraded = opened(path);
-    expect(await upgraded.users.findById(user.id)).toEqual({ ...user, tourSeen: false });
+    expect(await upgraded.users.findById(user.id)).toEqual({
+      ...user,
+      tourSeen: false,
+      saveSound: false, // they linked while every clip was silent, so it stays that way until they choose
+    });
     expect((await upgraded.alerts.getPrefs(user.id)).offlineEvery).toBe('week');
     await upgraded.users.setTourSeen(user.id);
-    expect((await upgraded.users.findById(user.id))?.tourSeen).toBe(true);
+    await upgraded.users.setSaveSound(user.id, true);
+    expect(await upgraded.users.findById(user.id)).toMatchObject({ tourSeen: true, saveSound: true });
   });
 
   it('refuses a different encryption key', () => {

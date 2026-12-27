@@ -20,7 +20,7 @@ These are design mockups, not pictures of a working app. Clips, dates, counts, f
 
 ![Five everyday phone screens](pine-v4-full/png/sheet-everyday.png)
 
-- **Sound is a notice, not a switch.** Clips are saved without sound. A switch would be a separate product and legal decision.
+- **Sound is one switch.** Clips are saved with sound if the camera records it, and **Save sound** in Settings turns it off (DEC-015). The pictures above are from before that decision.
 - **At most one routine email a day.** Only "saving has stopped" goes out at once.
 - **Activity shows saves, gaps, sign-ins and downloads,** so customers can see everything done with their footage.
 - **The tour can be replayed from Help.** It can be skipped on first run.
@@ -144,7 +144,7 @@ Ring asks for this 10 to 12 business days before publishing. We plan to send it 
 | 0:36 to 0:42 | [$2.99 per camera, per month](pine-v4-full/png/video-6-price.png) | The price holds. Aurora breathing, nothing else | "Two ninety-nine per camera, per month. Cancel any time. Keep your files." |
 | 0:42 to 0:48 | [Everkeep](pine-v4-full/png/video-7-close.png) | Name and Ring Appstore badge | "Everkeep. Your footage, kept. Available in the Ring Appstore." |
 
-**Shot 6 is now only the price.** The list of limits is gone from the video. The same facts (no trial, no encrypted cameras, no older clips, no sound) stay in the long description and the app, where people read before they pay.
+**Shot 6 is now only the price.** The list of limits is gone from the video. The same facts (no trial, no encrypted cameras, no older clips) stay in the long description and the app, where people read before they pay.
 
 ### 30 seconds for the listing
 

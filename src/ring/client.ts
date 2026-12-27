@@ -74,6 +74,8 @@ export interface ClipRequest {
   duration: number;
   /** Required on multi-camera devices. */
   componentId?: string;
+  /** Ask for sound too. Whether there is any is up to the camera's own setting in Ring. */
+  sound?: boolean;
 }
 
 export interface PictureRequest {
@@ -87,6 +89,22 @@ export interface RingClip {
   data: Buffer;
   /** Ring could only return part of the range. */
   partial: boolean;
+  /** Ring gave the copy we asked for with sound. The camera may still have recorded none. */
+  sound: boolean;
+}
+
+/**
+ * Whether a clip that Ring refuses with sound is worth asking for without it, so that a problem
+ * with sound never costs the customer the clip. At once when the answer would lose the clip.
+ * An answer that waiting can solve gets that time first, so that the sound is not given up early.
+ */
+function refusesSound(error: unknown, { start, duration }: ClipRequest): boolean {
+  if (!(error instanceof RingApiError)) return false;
+  const status = error.httpStatus;
+  if ([400, 403, 404, 422].includes(status)) return true;
+  const age = Date.now() - (start + duration);
+  if (status === 416) return age >= 2 * 60_000;
+  return status >= 500 && status !== 503 && age >= 60 * 60_000;
 }
 
 function relatedIds(relation: unknown): string[] {
@@ -408,21 +426,32 @@ export function createRingClient(options: RingClientOptions) {
   const module = (componentId?: string) =>
     componentId && { components: [{ component_id: componentId }] };
 
-  /** No audio is requested. */
+  /** With sound if asked for. If Ring refuses that, the same clip without sound. */
   async function openClip(
     auth: RingAuth,
     deviceId: string,
     clip: ClipRequest,
     timeoutMs = 5 * 60_000,
-  ): Promise<{ response: Response; partial: boolean }> {
-    const response = await openMedia(
-      'media download',
-      auth,
-      `${encodeURIComponent(deviceId)}/media/video/download`,
-      { timestamp: clip.start, duration: clip.duration, ...module(clip.componentId) },
-      timeoutMs,
-    );
-    return { response, partial: response.status === 206 };
+  ): Promise<{ response: Response; partial: boolean; sound: boolean }> {
+    const sound = clip.sound === true;
+    try {
+      const response = await openMedia(
+        'media download',
+        auth,
+        `${encodeURIComponent(deviceId)}/media/video/download`,
+        {
+          timestamp: clip.start,
+          duration: clip.duration,
+          ...module(clip.componentId),
+          ...(sound && { audio_options: { audio_enabled: true } }),
+        },
+        timeoutMs,
+      );
+      return { response, partial: response.status === 206, sound };
+    } catch (error) {
+      if (!sound || !refusesSound(error, clip)) throw error;
+      return openClip(auth, deviceId, { ...clip, sound: false }, timeoutMs);
+    }
   }
 
   const exchangeCode = (code: string, hardwareId: string): Promise<RingTokens> =>
@@ -565,8 +594,8 @@ export function createRingClient(options: RingClientOptions) {
       eventPage(auth, deviceId, 'motion,ding', key),
 
     async downloadClip(auth: RingAuth, deviceId: string, clip: ClipRequest): Promise<RingClip> {
-      const { response, partial } = await openClip(auth, deviceId, clip);
-      return { data: await readMedia(response, maxClipBytes, 'media download'), partial };
+      const { response, partial, sound } = await openClip(auth, deviceId, clip);
+      return { data: await readMedia(response, maxClipBytes, 'media download'), partial, sound };
     },
 
     /**

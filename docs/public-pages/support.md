@@ -26,7 +26,7 @@ Open the Ring app → My Apps → Everkeep. You can add or remove cameras or can
 
 ### Do saved clips include audio?
 
-No. Clips are saved without sound.
+Yes, if your camera records it, which you choose in the Ring app. To save new clips without sound, turn off Save sound in Settings.
 
 ### Why is there a Ring watermark on my saved clips?
 
