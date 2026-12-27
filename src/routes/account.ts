@@ -448,6 +448,8 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
     // The page says that something is wrong, so nothing on it may say that all is well.
     let trouble = connections.length === 0;
     let allSaving = true;
+    /** Drive or a computer takes clips right now. One that is only off does not. */
+    let placesSave = true;
     const answers: PlanAnswer[] = [];
     // Two Ring accounts can both need Google Drive. Only the first is the next thing to do.
     let marked = false;
@@ -469,10 +471,12 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
         : [];
       const pc = placeStatus(computers, now());
       trouble ||= computers.some((computer) => pcStatus(computer, now()).bad);
+      const saves = driveOk || (pc !== undefined && !pc.problem);
+      placesSave &&= saves;
       read.push({
         connection,
         pc,
-        cameras: await cameraSection(connection.accountId, timeZone, driveOk || (pc !== undefined && !pc.problem)),
+        cameras: await cameraSection(connection.accountId, timeZone, saves),
       });
     }
     const labels = accountLabels(
@@ -612,7 +616,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
       200,
       ['Your cameras', 'One step left', 'Two steps left'][left]!,
       `${signedOut ? RING_SIGNED_OUT : ''}
-${showChecked ? checkedNotice(answer, goToClips && !trouble, answers.length) : ''}
+${showChecked ? checkedNotice(answer, goToClips && !trouble && placesSave, answers.length) : ''}
 ${showChecked && answer === 'no_answer' ? checkButton('/ring/linked', true, 'soft') : ''}
 ${showChecked && goToClips ? clipsButton : ''}
 ${done}

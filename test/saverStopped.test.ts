@@ -386,6 +386,25 @@ describe('what Everkeep says about a PC or NAS', () => {
     expect(await drive()).toBe('gold first');
   });
 
+  it('says "Saving new clips" after paying only while something saves', async () => {
+    const context = await linked();
+    const token = await pairAs(context, 'Home PC');
+    await ask(context, token, 'ok');
+    /** What the page says about the plan. Clips are one click away each time. */
+    const notice = async () => {
+      const text = await context.page('/ring/linked?checked=1');
+      expect(text).toContain('<span>Go to Clips</span>');
+      return /<p class="notice" role="status">([^<]+)</.exec(text)![1];
+    };
+    expect(await notice()).toBe('Plan active. Saving new clips.');
+    later(10 * HOUR); // off, and the only place
+    expect(await notice()).toBe('Plan active.');
+    await context.stores.drive.put({
+      accountId: account.accountId, sealedTokens: 'sealed-drive', status: 'active', connectedAt: NOW,
+    });
+    expect(await notice()).toBe('Plan active. Saving new clips.'); // to Google Drive
+  });
+
   it('reads computers from before this was written down', async () => {
     const context = await linked();
     const token = await pairAs(context, 'Old NAS');
