@@ -65,6 +65,7 @@ interface World {
   database: boolean;
   github: boolean;
   releaseOk: boolean;
+  saversOk: boolean;
   refused: boolean;
   smokeOk: boolean;
   putFails?: boolean;
@@ -83,6 +84,7 @@ function world(overrides: Partial<World> = {}) {
     database: false,
     github: true,
     releaseOk: true,
+    saversOk: true,
     refused: false,
     smokeOk: true,
     ...overrides,
@@ -195,7 +197,13 @@ function world(overrides: Partial<World> = {}) {
         const { commands } = input.Parameters as { commands: string[] };
         if (commands.some((line) => line.includes('everkeep-stop')) && !state.hangs) state.server = 'stopped';
         const isRelease = commands.some((line) => line.includes('sudo everkeep-release'));
-        output = isRelease
+        const isSavers = commands.some((line) => line.includes('build-all.mjs'));
+        output = isSavers
+          ? {
+              Status: state.saversOk ? 'Success' : 'Failed',
+              StandardOutputContent: state.saversOk ? 'programs made\n' : 'no room on the disk\n',
+            }
+          : isRelease
           ? {
               Status: state.releaseOk ? 'Success' : 'Failed',
               StandardOutputContent: state.releaseOk ? '==> Live: abc123\n' : 'FAILED: No backup\n',
@@ -345,6 +353,32 @@ describe('the staging deploy', () => {
     expect(put.Type).toBe('SecureString');
     expect(put).not.toHaveProperty('Overwrite');
     expect(smoke).toEqual([]); // a command of its own
+  });
+
+  it('publishes the PC and NAS programs only when they are switched on', async () => {
+    const savers = (calls: { input?: Record<string, unknown> }[]) =>
+      calls
+        .map(({ input }) => (input?.Parameters as { commands?: string[] } | undefined)?.commands?.join('\n') ?? '')
+        .filter((text) => text.includes('build-all.mjs'));
+    const off = world();
+    expect((await off.run('deploy')).code).toBe(0);
+    expect(savers(off.calls)).toEqual([]);
+    const no = world({ settings: `${PLACE + COMPANY + SECRETS}COMPANION_ENABLED=false\n` });
+    expect((await no.run('deploy')).code).toBe(0);
+    expect(savers(no.calls)).toEqual([]);
+
+    const settings = `${PLACE + COMPANY + SECRETS}COMPANION_ENABLED=true\n`;
+    const on = world({ settings });
+    const { code, text } = await on.run('deploy');
+    expect(code).toBe(0);
+    expect(text.indexOf('Live: abc123')).toBeLessThan(text.indexOf('programs made'));
+    expect(savers(on.calls)).toHaveLength(1);
+    expect(savers(on.calls)[0]).toContain('COMPANION_PACKAGES_DIR=$dir');
+
+    const full = await world({ settings, saversOk: false }).run('deploy');
+    expect(full.code).toBe(1);
+    expect(full.text).toContain('no room on the disk');
+    expect(full.text).toContain('Stopped: The PC and NAS programs could not be published.');
   });
 
   it('never shows a secret, on screen or on a command line', async () => {

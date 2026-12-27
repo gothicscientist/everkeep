@@ -73,7 +73,10 @@ COMPANY_SINCE_YEAR=
 CONTACT_EMAIL_DOMAIN=
 PAGES_EFFECTIVE_DATE=
 BILLING_TEST_ACCOUNT_IDS=
+COMPANION_ENABLED=true
 ```
+
+`COMPANION_ENABLED=true` offers saving to the customer's own PC or NAS, part of the app we submit. With `false`, or without the line, Everkeep saves to Google Drive only: no page, email or address mentions a PC or NAS. That one setting is the way back if Ring objects. The customer gets the programs from [a folder on the server](#saver-downloads-and-smoke-checks).
 
 The Google sign-in needs the redirect URI `https://geteverkeep.app/api/drive/callback`, exactly.
 
@@ -96,7 +99,7 @@ All in the `Terminal`.
 | Run HTTP smoke tests | `node deploy/smoke-test.mjs --base-url https://<host>` (see below) |
 | See where customers drop off (totals only) | `cd /opt/everkeep/deploy && sudo docker compose exec app node dist/ops/counts.js` |
 | Back up now | `cd /opt/everkeep/deploy && sudo docker compose exec app node dist/ops/db.js backup` |
-| Serve companion downloads (optional) | [Prepare a read-only release folder](#saver-downloads-and-smoke-checks) |
+| Offer the PC and NAS programs for download | [Prepare a read-only release folder](#saver-downloads-and-smoke-checks) |
 | Read the logs | [CloudWatch, `everkeep`](https://us-east-2.console.aws.amazon.com/cloudwatch/home?region=us-east-2#logsV2:log-groups/log-group/everkeep) (kept 14 days). `app/` is Everkeep, `caddy/` is the web server. The server keeps no copy, so `docker compose logs` shows nothing |
 
 A release backs up the database, waits for a clip on its way to be saved, and starts the new version. If that does not start, the version and settings from before come back by themselves. Requests wait for a moment meanwhile, and Ring repeats any webhook that was missed.
@@ -104,6 +107,8 @@ A release backs up the database, waits for a clip on its way to be saved, and st
 If the new version already changed the database's structure, the older one refuses it. Restore the backup that the release made.
 
 ## Saver downloads and smoke checks
+
+On staging, `npm run staging deploy` and `run` do steps 1 and 2 themselves when `COMPANION_ENABLED=true`: they make the four programs on the server from the commit that is live. On the live server:
 
 1. On a build machine, [build and verify the packages](../companion/README.md#building-all-packages-at-once-with-manifestjson) for the exact public origin. Use a fresh folder per release. Place the verified files in a dedicated directory on the host outside the database volume, for example `/srv/saver-packages/r1`. The app user (UID 1000) needs read access. Keep older folders available for rollback.
 2. Set `COMPANION_PACKAGES_DIR=/srv/saver-packages/r1` in `/etc/everkeep/server.env`. Use an absolute path without spaces or symlinks. Set `COMPANION_ENABLED=true` in the settings parameter and release normally. Compose mounts this folder read-only. Omitting the folder keeps pairing available without downloads. Removing the flag disables both.
@@ -159,7 +164,7 @@ sudo chown -R 1000:1000 /srv/everkeep/backups
 | **GuardFailed** (staging) | Run `npm run staging status`, and `down` if it is on. Then the log group [`everkeep-guard`](https://us-east-2.console.aws.amazon.com/cloudwatch/home?region=us-east-2#logsV2:log-groups/log-group/everkeep-guard). |
 | **Down** | `https://<host>/readyz`. No answer: `sudo docker compose ps`, then the logs. `database`: the disk (`df -h`). `not_configured`: the Ring keys are missing. If the page opens for you, read what the check saw in [`everkeep-uptime`](https://us-east-2.console.aws.amazon.com/cloudwatch/home?region=us-east-2#logsV2:log-groups/log-group/everkeep-uptime). It runs every minute in the same AWS Region, so it stays silent if the whole Region is down. |
 | **NoBackup** | The logs for `database backup failed`: its `reason` names the step. `deletion record not stored` usually has the same cause, and is tried again every 15 seconds. |
-| **RingRefreshFailed** | The logs for `ring refresh rejected` or `ring refresh failed`. A single rejected account means the customer has to link Ring again; many accounts at once points to Ring credentials or a Ring outage (`node dist/ops/smokeRing.js`). |
+| **RingRefreshFailed** | The logs for `ring refused our client id or secret`: the Ring keys in the settings are wrong or were replaced, and nothing saves until they are right. Else `ring refresh rejected` or `ring refresh failed`. A single rejected account means the customer has to link Ring again; many accounts at once points to Ring credentials or a Ring outage (`node dist/ops/smokeRing.js`). |
 | **RingBlocked** | Ring returned HTTP 406 (firewall or IP block, not retryable). Check the logs for `ring request blocked`, then contact Ring Developer Support with the stack's `IpAddress` output and the time it started. |
 | **ServerErrors** | The logs for `request failed` with `status >= 500`, and check `/readyz` plus disk space (`df -h`). |
 | **AppCrashed** | The logs for `crashed` (stack frames in `at`) or `could not start` (`reason` names the missing or invalid setting). |

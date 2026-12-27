@@ -101,6 +101,31 @@ describe('authenticated package delivery', () => {
     }
   });
 
+  it('shows the customer where to get the program, before and after a computer is connected', async () => {
+    const page = async () => (await signed('/ring/linked').expect(200)).text;
+    const links = (text: string) => [...text.matchAll(/href="(\/api\/companion\/download\/[^"]+)"/g)].map(([, to]) => to);
+    const all = packages.map(({ id }) => get + id);
+    const first = await page();
+    expect(links(first)).toEqual(all);
+    expect(first).toContain('Get the Everkeep program, open it, then type its code here.');
+    for (const path of all) await request(context.app).head(path).set('Cookie', cookie).expect(200);
+
+    await context.stores.companions.add({
+      id: 'home-pc', accountId: account.accountId, name: 'Home PC', tokenHash: 'x', pairedAt: 1,
+    });
+    const later = await page();
+    expect(later).toContain('Connect another computer');
+    expect(links(later)).toEqual(all);
+
+    // Only what can really be downloaded is offered.
+    rmSync(file);
+    expect(links(await page())).toEqual(all.slice(1));
+    rmSync(manifest);
+    const none = await page();
+    expect(links(none)).toEqual([]);
+    expect(none).toContain('PC or NAS');
+  });
+
   it('does not accept aliases, separators or traversal in a URL or manifest', async () => {
     for (const id of ['macos', 'windows.zip', 'WINDOWS', 'windows%00', '..%5Csecret', '..%2Fmanifest.json', 'constructor']) {
       await signed(get + id).expect(404);

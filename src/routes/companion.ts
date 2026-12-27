@@ -55,6 +55,14 @@ const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
 /** Matches Ring client clip cap so a runaway stream cannot cause unbounded egress. */
 const DEFAULT_MAX_CLIP_BYTES = 512 * 1024 * 1024;
 
+/** The names of the packages in src/companion/packages.ts, for people. */
+const PROGRAMS: Record<string, { name: string; needs: string }> = {
+  windows: { name: 'Windows', needs: 'Windows 10 or 11' },
+  'macos-arm64': { name: 'Mac with an Apple chip', needs: 'M1 or newer' },
+  'macos-x64': { name: 'Mac with an Intel chip', needs: 'Older Macs' },
+  nas: { name: 'NAS', needs: 'Needs Docker' },
+};
+
 export interface CompanionDeps {
   sessions: Sessions;
   stores: Stores;
@@ -101,6 +109,7 @@ export function companionRouter(deps: CompanionDeps) {
   const allowPairPoll = createRateLimit(MAX_PAIR_POLLS_PER_IP, POLL_WINDOW_MS);
   const allowPackageList = createRateLimit(MAX_PACKAGE_LISTS_PER_USER, POLL_WINDOW_MS);
   const allowPackageDownload = createRateLimit(MAX_PACKAGE_DOWNLOADS_PER_USER, DOWNLOAD_WINDOW_MS);
+  const packages = packagesDir ? createPackageStore(packagesDir, publicBaseUrl) : undefined;
 
   // ---- pairing
 
@@ -247,6 +256,19 @@ export function companionRouter(deps: CompanionDeps) {
     res.redirect(303, '/ring/linked');
   });
 
+  /** Where the program comes from. Empty while no packages are published. */
+  async function programs(): Promise<string> {
+    const published = (await packages?.list())?.packages ?? [];
+    const rows = published
+      .map(({ id, bytes, downloadPath }) => {
+        const { name, needs } = PROGRAMS[id]!;
+        const size = bytes < 1_000_000 ? 'under 1 MB' : `${Math.round(bytes / 1_000_000)} MB`;
+        return `<li><div class="grow"><strong>${name}</strong><div class="sub">${needs} · ${size}</div></div><a href="${downloadPath}">Download<span class="sr-only"> for ${name}</span></a></li>`;
+      })
+      .join('');
+    return rows ? `<ul class="rows bare">${rows}</ul>` : '';
+  }
+
   /** `savedZone` is undefined until the customer has one: then the browser fills it in. */
   async function section(connection: RingConnection, savedZone: string | undefined): Promise<string> {
     const computers = await stores.companions.listByAccount(connection.accountId);
@@ -266,15 +288,24 @@ ${timeZoneHidden(savedZone)}
 <button class="btn ${look}" type="submit"><span>Connect</span></button>
 <p class="sub even">Only use a code from your own computer. It will receive your clips.</p>
 </form>`;
+    const program = await programs();
     return rows
       ? `<h2>PC or NAS</h2>
 <ul class="rows bare">${rows}</ul>
 <details class="quiet-disclosure">
 <summary>Connect another computer</summary>
-<div class="quiet-disclosure-body">${pair('soft')}</div>
+<div class="quiet-disclosure-body">${program}${pair('soft')}</div>
 </details>`
       : `<h2>PC or NAS</h2>
-<p class="sub">Type the code from the Everkeep program.</p>
+${
+          program
+            ? `<p class="sub">Get the Everkeep program, open it, then type its code here.</p>
+<details class="quiet-disclosure">
+<summary>Get the program</summary>
+<div class="quiet-disclosure-body">${program}</div>
+</details>`
+            : '<p class="sub">Type the code from the Everkeep program.</p>'
+        }
 ${pair('soft')}`;
   }
 
@@ -550,8 +581,7 @@ ${pair('soft')}`;
   });
 
   // Downloads require a current browser session. Pairing tokens do not grant access.
-  if (packagesDir) {
-    const packages = createPackageStore(packagesDir, publicBaseUrl);
+  if (packages) {
     function authorize(req: Request, res: Response, allow: typeof allowPackageList) {
       const user = sessions.read(req);
       if (!user) {
