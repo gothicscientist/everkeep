@@ -14,6 +14,7 @@ import type { EmailTransport } from '../../src/email/ses.js';
 import type { DeviceEventHandler } from '../../src/webhooks/processor.js';
 import { createLogger, type Logger, silentLogger } from '../../src/log.js';
 import { computeNonce } from '../../src/ring/nonce.js';
+import type { CloudPlace } from '../../src/ui/cloud.js';
 import { openSqliteStores, type SqliteStores } from '../../src/store/sqlite.js';
 import { createFakeGoogle } from './fakeGoogle.js';
 import { createFakeRing, type FakeAccount } from './fakeRing.js';
@@ -26,6 +27,7 @@ export interface SetupOptions {
   onDeviceEvent?: DeviceEventHandler;
   companion?: boolean;
   companionPackagesDir?: string;
+  cloud?: CloudPlace;
   emailTransport?: EmailTransport;
   trustedProxies?: number;
   now?: () => number;

@@ -2,6 +2,7 @@
  * What Clips shows in the hero card: one calm status, and at most one next step.
  */
 import type { BillingRecord, CameraRecord } from '../store/types.js';
+import { MONTH_USED } from './cloud.js';
 import { DO_NOT_PAY_AGAIN, ENCRYPTED_BEFORE, PRICE } from './plan.js';
 import { ALL_ENCRYPTED, RING_RECORDS, THESE_ENCRYPTED } from './ringSettings.js';
 
@@ -39,10 +40,14 @@ export interface Situation {
   live: boolean;
   driveStatus: 'none' | 'active' | 'needs_reconnect';
   driveFull: boolean;
+  /** No place is used yet, and Google Drive is one of several to choose from. */
+  choosePlace?: boolean;
   /** The only place for clips is a PC or NAS that stopped saving. This says why. */
   pcStopped?: string;
   /** The only place for clips is a PC or NAS that is off, as at night. Nothing is wrong. */
   pcResting?: boolean;
+  /** The only place for clips is Everkeep cloud, and this month's space is used until then. */
+  monthUsedUntil?: string;
   planActive: boolean;
   planUnknown?: boolean;
   planEnded?: string;
@@ -137,7 +142,18 @@ function problem(now: Situation): NextStep | undefined {
     );
   }
   if (now.live) {
-    if (!now.allOffline) return undefined;
+    if (!now.allOffline) {
+      return now.monthUsedUntil
+        ? {
+            live: false,
+            status: MONTH_USED,
+            headline: 'Doorbell presses still save',
+            // With clips there is no headline, so this says it all.
+            detail: `${now.kept > 0 ? 'Doorbell presses still save. ' : ''}Everything again ${now.monthUsedUntil}.`,
+            action: { label: 'Add another place', href: '/ring/linked' },
+          }
+        : undefined;
+    }
     return now.camerasUnsure
       ? { live: false, status: 'Offline', headline: WAITING_FOR_RING }
       : { live: false, status: 'Offline', headline: 'Cameras offline' };
@@ -172,9 +188,9 @@ function problem(now: Situation): NextStep | undefined {
   return {
     live: false,
     status: 'Setup',
-    headline: 'Connect Google Drive',
+    headline: now.choosePlace ? 'Where should we keep your clips?' : 'Connect Google Drive',
     detail: waiting ?? 'One step left to start saving.',
-    action: { label: 'Connect Drive', href: '/ring/linked' },
+    action: { label: now.choosePlace ? 'Choose' : 'Connect Drive', href: '/ring/linked' },
   };
 }
 

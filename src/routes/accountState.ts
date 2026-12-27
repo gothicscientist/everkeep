@@ -7,6 +7,7 @@ import { type PcStatus, placeStatus } from '../companion/status.js';
 import type { DriveDestination } from '../drive/destination.js';
 import type { CameraRecord, RingConnection, Stores } from '../store/types.js';
 import { dateAndTime } from '../time.js';
+import { type CloudPlace, type CloudStatus, inCloud } from '../ui/cloud.js';
 import { allEncrypted, isPaid } from '../ui/nextStep.js';
 import type { SavedPlaces } from '../ui/plan.js';
 
@@ -19,6 +20,12 @@ export interface Place {
   pcPaired: number;
   /** How saving to those goes. Undefined without any. */
   pc?: PcStatus;
+  /** Undefined while Everkeep cloud is switched off. */
+  cloud?: CloudStatus;
+  /** Google Drive or a computer saves new clips now. */
+  elsewhere: boolean;
+  /** The month's space there is used and nothing else saves: doorbell presses still do. */
+  monthUsed: boolean;
   /** New clips have somewhere to go. */
   ready: boolean;
   /** And they get there: it is not only a computer that stopped saving. */
@@ -28,7 +35,7 @@ export interface Place {
 }
 
 export async function readPlace(
-  deps: { stores: Stores; drive?: DriveDestination; pc: boolean },
+  deps: { stores: Stores; drive?: DriveDestination; pc: boolean; cloud?: CloudPlace },
   accountId: string,
   now: number,
 ): Promise<Place> {
@@ -38,28 +45,48 @@ export async function readPlace(
     driveStatus === 'active' && (await deps.stores.clips.waitingForSpace(accountId, now - 3 * DAY_MS));
   const computers = deps.pc ? await deps.stores.companions.listByAccount(accountId) : [];
   const pc = placeStatus(computers, now);
+  const cloud = await deps.cloud?.status(accountId);
+  // Neither of these is ever off for the night.
   const inDrive = driveStatus === 'active' && !driveFull;
+  const elsewhere = inDrive || pc?.bad === false;
+  const online = inDrive || inCloud(cloud);
   return {
     driveStatus,
     driveFull,
     pcPaired: computers.length,
     pc,
-    ready: inDrive || computers.length > 0,
-    saving: inDrive || pc?.bad === false,
-    resting: !inDrive && pc?.problem === 'off' && !pc.bad,
+    cloud,
+    elsewhere,
+    monthUsed: inCloud(cloud) && cloud?.month === 'used' && !elsewhere,
+    ready: online || computers.length > 0,
+    saving: online || pc?.bad === false,
+    resting: !online && pc?.problem === 'off' && !pc.bad,
   };
 }
 
 /** Where the clips saved so far are, whatever is connected now. */
-export async function savedPlaces(stores: Stores, accountIds: string[]): Promise<SavedPlaces> {
-  const places = { drive: false, pc: false };
+export async function savedPlaces(
+  { stores, cloud }: { stores: Stores; cloud?: CloudPlace },
+  accountIds: string[],
+): Promise<SavedPlaces> {
+  const places: SavedPlaces = { drive: false, pc: false };
   for (const accountId of accountIds) {
+    const held = await cloud?.status(accountId);
+    const cloudHas = cloud !== undefined && held !== undefined && (held.chosen || held.hasClips);
+    if (cloudHas) {
+      const until = [places.cloud?.until, held.downloadUntil].filter((time) => time !== undefined);
+      places.cloud = {
+        days: cloud.limits.downloadDays,
+        // Of two last days, the first one is the one to know.
+        until: until.length > 0 ? Math.min(...until) : undefined,
+      };
+    }
     const inDrive = (await stores.clips.firstInDrive(accountId)) !== undefined;
     places.drive ||= inDrive;
     places.pc ||=
       (await stores.companions.listByAccount(accountId)).length > 0 ||
       // Its computer was disconnected, and the files are still there.
-      (!inDrive && (await stores.clips.firstSaved(accountId)) !== undefined);
+      (!inDrive && !cloudHas && (await stores.clips.firstSaved(accountId)) !== undefined);
   }
   return places;
 }
@@ -97,6 +124,7 @@ export async function readAccounts(
     stores: Stores;
     drive?: DriveDestination;
     pc: boolean;
+    cloud?: CloudPlace;
     coverage: Pick<Coverage, 'isPlanCurrent'>;
   },
   connections: RingConnection[],

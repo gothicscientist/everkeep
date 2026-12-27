@@ -390,6 +390,23 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 /* The link is 44 px tall for the thumb. The card below it needs no more air. */
 .panel > .quiet-disclosure:last-child:not([open]) { margin-bottom: -12px; }
 
+/* Where clips are kept: one row for each place, all alike. The computer's steps open under its row. */
+.places > li { display: block; padding: 0; }
+.place { display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 12px 0; list-style: none; cursor: default; }
+summary.place { cursor: pointer; border-radius: 12px; }
+summary.place::-webkit-details-marker { display: none; }
+summary.place:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+.place > .grow { flex: 1; min-width: 0; }
+.place > .btn { flex: none; }
+.place-setup { display: grid; gap: 14px; padding: 2px 0 14px; }
+/* How much of the month's space is used. The words under it say the same. */
+.space-line { display: grid; gap: 8px; }
+.space { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.space i { display: block; height: 100%; border-radius: 4px; background: #1f9a62; }
+.space i.none { width: 0; }
+.space.high i { background: var(--amber); }
+.space.used i { background: var(--ember); }
+
 /* One card for rows and disclosures that belong together, with hairlines instead of gaps */
 .group { border-radius: 20px; background: var(--card); box-shadow: var(--lift); }
 .group > .rows, .group > .panel { border-radius: 0; background: none; box-shadow: none; }

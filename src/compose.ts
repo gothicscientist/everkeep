@@ -41,6 +41,7 @@ import { uiRouter } from './routes/ui.js';
 import { ringWebhookRouter } from './routes/webhooks.js';
 import { createSessions } from './session.js';
 import type { Stores } from './store/types.js';
+import type { CloudPlace } from './ui/cloud.js';
 import { createRingEventProcessor, type DeviceEventHandler } from './webhooks/processor.js';
 import { createQueue } from './webhooks/queue.js';
 import type { RingEvent } from './webhooks/ringEvent.js';
@@ -62,6 +63,8 @@ export interface ComposeDeps {
   companion?: boolean;
   /** Optional directory containing built companion saver zips + manifest.json. */
   companionPackagesDir?: string;
+  /** Lets customers keep clips in Everkeep cloud. Absent while it is switched off. */
+  cloud?: CloudPlace;
   /** Published on the public pages. */
   company?: CompanyDetails;
   stores: Stores;
@@ -130,6 +133,7 @@ export function compose(deps: ComposeDeps) {
       publicBaseUrl: config.publicBaseUrl,
       clientId: ring.clientId,
       logger,
+      cloud: deps.cloud !== undefined,
       now: deps.now,
     }),
     authRouter({
@@ -176,7 +180,7 @@ export function compose(deps: ComposeDeps) {
     now: deps.now,
   });
 
-  /** Google Drive or a computer was connected since the last check for missed clips. */
+  /** Google Drive, Everkeep cloud or a computer was connected since the last check for missed clips. */
   const justConnected = new Set<string>();
   let drive;
   if (deps.drive) {
@@ -260,6 +264,10 @@ export function compose(deps: ComposeDeps) {
       coverage,
       drive,
       companionSection: companion?.section,
+      cloud: deps.cloud && {
+        ...deps.cloud,
+        onStarted: (accountId) => void justConnected.add(accountId),
+      },
     }),
     archiveRouter({
       sessions,
@@ -269,6 +277,7 @@ export function compose(deps: ComposeDeps) {
       logger,
       drive: drive?.destination,
       pc: companion !== undefined,
+      cloud: deps.cloud,
       coverage,
     }),
     uiRouter({
@@ -277,6 +286,7 @@ export function compose(deps: ComposeDeps) {
       coverage,
       drive: drive?.destination,
       pc: companion !== undefined,
+      cloud: deps.cloud,
     }),
     keepRouter({
       sessions,
