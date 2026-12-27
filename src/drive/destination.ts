@@ -143,7 +143,11 @@ export function createDriveDestination(options: DriveDestinationOptions) {
     for (const [index, { name, value }] of levels.entries()) {
       parentId =
         found[index] ??
-        (await api.createFolder(token, name, parentId, { everkeep_folder: value }));
+        (await api.createFolder(token, name, parentId, {
+          everkeep_folder: value,
+          // The name we gave it, so that we can tell later whether the customer changed it.
+          everkeep_name: marker(accountId, name),
+        }));
     }
     return parentId!;
   }
@@ -265,14 +269,17 @@ export function createDriveDestination(options: DriveDestinationOptions) {
     /**
      * Whether a saved clip's file is still exactly what we made, where we put it. "keep" for
      * anything that is different or not certain: moved, renamed, edited, somebody else's,
-     * not found, or in an Everkeep folder that was itself moved or renamed. Throws when our
+     * not found, or in a folder of ours that was itself moved or renamed. Throws when our
      * clock does not agree with Google's: then no clip is old.
      */
     async checkClipFile(
       accountId: string,
       file: { id: string; name: string; bytes: number; sha256: string; happenedAt: number },
-      /** The folders it can be in, from the top. Each level lists the keys that are right. */
-      levels: string[][],
+      /**
+       * The folders it can be in, from the top. Each level lists the ones that are right. The
+       * names only count for a folder from before we wrote down in Drive what we called it.
+       */
+      levels: ClipFile['folders'][],
     ): Promise<'ours' | 'trashed' | 'keep'> {
       return withAccessToken(accountId, async (token) => {
         const found = await api.entry(token, file.id);
@@ -289,19 +296,29 @@ export function createDriveDestination(options: DriveDestinationOptions) {
           found.sha256 === file.sha256.toLowerCase();
         if (!ours) return 'keep';
         let { parents } = found;
-        let top = { id: '', name: '' as string | undefined };
-        for (const keys of [[ROOT.key], ...levels].reverse()) {
-          const id = parents.length === 1 ? parents[0]! : undefined;
-          const parent = id === undefined ? undefined : await api.entry(token, id);
-          const value = parent?.appProperties.everkeep_folder;
-          if (!keys.some((key) => marker(accountId, key) === value)) return 'keep';
-          top = { id: id!, name: parent!.name };
-          parents = parent!.parents;
+        let topId = '';
+        for (const level of [[ROOT], ...levels].reverse()) {
+          if (parents.length !== 1) return 'keep';
+          topId = parents[0]!;
+          const parent = await api.entry(token, topId);
+          if (parent?.name === undefined) return 'keep';
+          const { everkeep_folder: value, everkeep_name: given } = parent.appProperties;
+          const right = level.find(({ key }) => marker(accountId, key) === value);
+          // Not the name of the camera now: that changes in Ring, and the folder stays as it is.
+          const named =
+            given === undefined
+              ? parent.name === right?.name
+              : given === marker(accountId, parent.name);
+          if (!right || !named) return 'keep';
+          parents = parent.parents;
         }
         // Asked last, so that a folder that moves meanwhile is noticed.
-        const inPlace =
-          top.name === ROOT.name &&
-          (await api.isAtTop(token, top.id, 'everkeep_folder', marker(accountId, ROOT.key)));
+        const inPlace = await api.isAtTop(
+          token,
+          topId,
+          'everkeep_folder',
+          marker(accountId, ROOT.key),
+        );
         return inPlace ? 'ours' : 'keep';
       });
     },

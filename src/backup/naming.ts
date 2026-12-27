@@ -58,6 +58,17 @@ export function clipRanges(start: number, end: number): { start: number; duratio
   return ranges;
 }
 
+/** The folder of a camera, under the name that it had when this clip was saved. */
+export const cameraFolder = ({ deviceId, deviceName }: ClipRecord) => ({
+  key: `camera:${deviceId}`,
+  name: safeName(deviceName ?? '', 'Camera'),
+});
+
+export const dayFolder = ({ deviceId }: ClipRecord, date: string) => ({
+  key: `day:${deviceId}:${date}`,
+  name: date,
+});
+
 export function clipPath(record: ClipRecord, timeZone: string | undefined, part: number) {
   const { date, time } = localDateTime(record.eventTime, timeZone);
   const label = [
@@ -67,13 +78,7 @@ export function clipPath(record: ClipRecord, timeZone: string | undefined, part:
     part > 1 ? `(part ${part})` : '',
   ];
   return {
-    folders: [
-      {
-        key: `camera:${record.deviceId}`,
-        name: safeName(record.deviceName ?? '', 'Camera'),
-      },
-      { key: `day:${record.deviceId}:${date}`, name: date },
-    ],
+    folders: [cameraFolder(record), dayFolder(record, date)],
     name: `${label.filter(Boolean).join(' ')}.mp4`,
   };
 }

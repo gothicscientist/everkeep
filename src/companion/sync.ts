@@ -13,7 +13,7 @@ import { dirname, extname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as wait } from 'node:timers/promises';
-import { FolderError, folderError, isInside, placeOf } from './folder.js';
+import { FolderError, folderError, isInside, placeOf, readMarker } from './folder.js';
 import {
   CAN_REMOVE,
   type ClipDone,
@@ -41,11 +41,22 @@ export interface SavedFile {
   sha256: string;
 }
 
+/** Files of one recording that are going, each written down right before it goes. */
+export interface Removal {
+  clipId: string;
+  /** The folder they are in, which the customer can have changed for another one since. */
+  folder: string;
+  folderId: string;
+  place: string;
+  /** Inside that folder. After a crash, one of these that is gone was removed by us. */
+  paths: string[];
+}
+
 /** Which files this program wrote for each recording. */
 export interface State {
   clips: Record<string, SavedFile[]>;
-  /** Recordings whose files are going. After a crash, a file that is gone was one of ours. */
-  removing?: string[];
+  /** Removals that Everkeep has not heard the end of. */
+  removing?: Removal[];
   /**
    * Writing failed although the folder looks fine. Kept here, so that a restart does not tell
    * Everkeep that all is well.
@@ -252,6 +263,9 @@ async function receive(response: Response, path: string, signal?: AbortSignal) {
   return { bytes, sha256: digest.digest('hex'), isMp4: head.toString('latin1', 4, 8) === 'ftyp' };
 }
 
+/** Unfinished removals in a folder that is no longer in use: looked for once in each start. */
+const lookedFor = new WeakSet<Removal>();
+
 export interface SyncOptions {
   server: string;
   token: string;
@@ -372,7 +386,7 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
         await move(temporary, join(options.folder, ...path));
         saved.push({ path, sha256 });
       }
-      setRemoving(job.clipId, false);
+      forgetRemoval(job.clipId);
       const hadPrevious = Object.hasOwn(options.state.clips, job.clipId);
       options.state.clips[job.clipId] = saved;
       try {
@@ -411,9 +425,39 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
     }
   }
 
-  function setRemoving(clipId: string, on: boolean): void {
-    const others = (options.state.removing ?? []).filter((id) => id !== clipId);
-    options.state.removing = on ? [...others, clipId] : others;
+  // An earlier version wrote down only the recording. That does not say what we removed where.
+  const removals = () => (options.state.removing ?? []).filter((item) => Array.isArray(item?.paths));
+
+  function forgetRemoval(clipId: string): void {
+    options.state.removing = removals().filter((item) => item.clipId !== clipId);
+  }
+
+  /** Writes down exactly these files as going, or that none is. */
+  async function setGoing(removal: Removal, paths: string[]): Promise<void> {
+    forgetRemoval(removal.clipId);
+    if (paths.length > 0) options.state.removing!.push({ ...removal, paths });
+    await options.saveState(options.state);
+  }
+
+  /** Whether the folder that a removal started in is there, and is still that one. */
+  async function isThere({ folder, folderId, place }: Removal): Promise<boolean> {
+    try {
+      return (await readMarker(folder)) === folderId && (await placeOf(folder)) === place;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Whether we removed this file. Its date folder must still be there: we leave it until
+   * Everkeep knows, so without it the customer moved or renamed something.
+   */
+  async function weRemoved({ folder, paths }: Removal, names: string[]): Promise<boolean> {
+    return (
+      paths.includes(names.join('/')) &&
+      !(await look(join(folder, ...names))) &&
+      (await isInside(folder, names.slice(0, -1)).catch(() => false))
+    );
   }
 
   const urlOf = (clipId: string) => `${server}/api/companion/clips/${encodeURIComponent(clipId)}`;
@@ -447,12 +491,12 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
     options.place !== undefined && (await placeOf(options.folder)) === options.place;
 
   /** The files that are there and exactly as we wrote them. Undefined when any is not. */
-  async function unchanged(files: SavedFile[], resumed: boolean) {
+  async function unchanged(files: SavedFile[], resumed: Removal | undefined) {
     const found = [];
     for (const { path: names, sha256 } of files) {
       const path = join(options.folder, ...names);
       const before = await look(path);
-      if (!before && resumed) continue;
+      if (!before && resumed && (await weRemoved(resumed, names))) continue;
       if (!before?.isFile() || !(await isInside(options.folder, names))) return undefined;
       if ((await hashFile(path)) !== sha256) return undefined;
       found.push({ path, names, before });
@@ -478,15 +522,24 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
     return response;
   }
 
-  async function report(clipId: string, result: RemovalResult): Promise<void> {
+  async function report(clipId: string, result: RemovalResult, folder?: string): Promise<void> {
     const response = await answered(`${urlOf(clipId)}/removed`, result);
     await response.body?.cancel();
     // 404: the customer erased the clip from Everkeep, so nobody asks about it again.
     if (result.result === 'kept' || !(response.ok || response.status === 404)) return;
+    const files = options.state.clips[clipId] ?? [];
     delete options.state.clips[clipId];
-    setRemoving(clipId, false);
+    forgetRemoval(clipId);
     await options.saveState(options.state);
+    for (const { path } of files) {
+      // Only when nothing is left in it.
+      if (folder) await rmdir(dirname(join(folder, ...path))).catch(() => {});
+      log(`Removed ${path.join('/')}`);
+    }
   }
+
+  const reportRemoved = (clipId: string, files: SavedFile[], folder: string) =>
+    report(clipId, { result: 'removed', files: files.map(({ sha256 }) => sha256) }, folder);
 
   /** The server says yes right now, and its clock agrees with ours. */
   async function mayRemove(clipId: string): Promise<boolean> {
@@ -502,26 +555,34 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
   async function removeOld(old: ClipRemoval): Promise<void> {
     const { clipId } = old;
     const files = Object.hasOwn(options.state.clips, clipId) ? options.state.clips[clipId]! : [];
-    const resumed = options.state.removing?.includes(clipId) === true;
+    let resumed = removals().find((item) => item.clipId === clipId);
     let found;
+    let folderId: string | undefined;
     try {
+      if (resumed && (resumed.folder !== options.folder || !(await isThere(resumed)))) {
+        resumed = undefined; // that was in another folder
+      }
+      folderId = await readMarker(options.folder);
       if (isOld(old, files) && (await folderStayed())) found = await unchanged(files, resumed);
     } catch {
       // A file that we cannot read is one that we are not sure of.
     }
     await folderIsThere(); // or everything only looked gone because the drive was unplugged
-    if (!found) return report(clipId, { result: 'kept', files: [] });
+    if (!found || !folderId) return report(clipId, { result: 'kept', files: [] });
 
-    // Written down first: a crash in the middle must not leave a file that nobody explains.
-    if (!resumed) {
-      setRemoving(clipId, true);
-      await options.saveState(options.state);
-    }
+    const { folder } = options;
+    const removal = { clipId, folder, folderId, place: options.place!, paths: [] };
+    let going = resumed?.paths ?? [];
     const asked = performance.now();
+    const stillYes = () => !signal?.aborted && performance.now() - asked <= YES_LASTS_MS;
     let gone = 0;
     if (await mayRemove(clipId)) {
       for (const { path, names, before } of found) {
-        if (signal?.aborted || performance.now() - asked > YES_LASTS_MS) break;
+        // Written down first: a crash in the middle must not leave a file that nobody explains.
+        const name = names.join('/');
+        going = [...going.filter((other) => other !== name), name];
+        await setGoing(removal, going);
+        let went = false;
         try {
           const latest = await look(path);
           const same =
@@ -529,36 +590,54 @@ export async function syncOnce(options: SyncOptions): Promise<number> {
             latest.size === before.size &&
             latest.mtimeMs === before.mtimeMs;
           // The place last: a folder can be moved at any moment.
-          if (!same || !(await isInside(options.folder, names)) || !(await folderStayed())) break;
-          await rm(path);
-          gone += 1;
+          if (same && (await isInside(folder, names)) && (await folderStayed()) && stillYes()) {
+            await rm(path);
+            went = true;
+          }
         } catch {
-          break; // open in another program, or not ours to remove
+          // Open in another program, or not ours to remove.
         }
-        // Only when nothing is left in it.
-        await rmdir(dirname(path)).catch(() => {});
+        if (!went) {
+          going = going.filter((other) => other !== name);
+          await setGoing(removal, going);
+          break;
+        }
+        gone += 1;
       }
       if (gone < found.length) await report(clipId, { result: 'kept', files: [] });
     }
-    if (gone < found.length) {
-      if (gone === 0 && !resumed) {
-        setRemoving(clipId, false);
-        await options.saveState(options.state);
-      }
-      return;
-    }
-    await report(clipId, { result: 'removed', files: files.map(({ sha256 }) => sha256) });
-    for (const { path } of files) log(`Removed ${path.join('/')}`);
+    if (gone === found.length) await reportRemoved(clipId, files, folder);
   }
 
-  /** Tells the server about files that went just before the program or the connection stopped. */
+  /**
+   * Tells the server about files that went just before the program or the connection stopped.
+   * Looks in the folder they were in, also when the customer chose another one since.
+   */
   async function finishRemovals(): Promise<void> {
-    for (const clipId of options.state.removing ?? []) {
+    for (const removal of removals()) {
+      if (lookedFor.has(removal)) continue;
+      const { clipId, folder, paths } = removal;
       const files = options.state.clips[clipId] ?? [];
-      const left = await Promise.all(files.map(({ path }) => look(join(options.folder, ...path))));
-      if (left.some(Boolean)) continue;
-      await folderIsThere();
-      await report(clipId, { result: 'removed', files: files.map(({ sha256 }) => sha256) });
+      const left: string[] = [];
+      let gone = 0;
+      try {
+        for (const { path } of files) {
+          if (await weRemoved(removal, path)) gone += 1;
+          else if (await look(join(folder, ...path))) left.push(path.join('/'));
+        }
+      } catch {
+        continue; // a folder that we cannot read tells us nothing
+      }
+      // Asked last, or everything only looked gone because the drive was unplugged.
+      const there = await isThere(removal);
+      if (there && files.length > 0 && gone === files.length) {
+        await reportRemoved(clipId, files, folder);
+        continue;
+      }
+      // The program stopped before these went. From here on they are the customer's to move.
+      const going = paths.filter((path) => !left.includes(path));
+      if (there && going.length < paths.length) await setGoing(removal, going);
+      else if (folder !== options.folder) lookedFor.add(removal);
     }
   }
 

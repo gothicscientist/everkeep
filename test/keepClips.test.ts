@@ -1,6 +1,6 @@
 /** "Keep clips": what goes, and above all what stays. Only made-up files and temporary folders. */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -337,6 +337,19 @@ describe('Google Drive', () => {
         },
       ],
       [
+        'in a day folder that was renamed',
+        async (context, id) => {
+          parentOf(context, (await fileOf(context, id)).id).name = '2026-12-25 burglary';
+        },
+      ],
+      [
+        'in a camera folder that was renamed',
+        async (context, id) => {
+          const day = parentOf(context, (await fileOf(context, id)).id);
+          parentOf(context, day.id).name = 'Front Door evidence';
+        },
+      ],
+      [
         'in the folder of another day',
         async (context, id) => {
           parentOf(context, (await fileOf(context, id)).id).appProperties = {
@@ -357,8 +370,8 @@ describe('Google Drive', () => {
       expect(before.trashed).toBeFalsy();
       expect((await clip(context, odd)).status).toBe('saved');
       // And the rest goes on.
-      const alsoMoved = name === 'in a camera folder that was moved';
-      expect((await clip(context, plain)).status).toBe(alsoMoved ? 'saved' : 'removed');
+      const both = name.startsWith('in a camera folder');
+      expect((await clip(context, plain)).status).toBe(both ? 'saved' : 'removed');
 
       // Not asked about again every day, but not forgotten either.
       const looks = context.google.lookedUp.length;
@@ -415,6 +428,75 @@ describe('Google Drive', () => {
       await context.keep.runDue();
       expect(context.google.trashed()).toHaveLength(2);
       expect((await clip(context, old)).status).toBe('removed');
+    });
+  });
+
+  describe('the name of a camera folder', () => {
+    const cameraFolder = async (context: Context, id: string) => {
+      const day = context.google.file((await fileOf(context, id)).parentId!)!;
+      return context.google.file(day.parentId!)!;
+    };
+    /** The customer renames the camera in the Ring app. The next clip goes in the same folder. */
+    async function renamedInRing() {
+      const context = await linked();
+      const first = await motion(context);
+      context.fake.setDevices(account.accountId, [{ id: 'd1', name: 'Porch' }]);
+      later(HOUR);
+      const second = await motion(context, NOW + DAY);
+      expect((await clip(context, second)).deviceName).toBe('Porch');
+      const folder = await cameraFolder(context, first);
+      expect(await cameraFolder(context, second)).toBe(folder);
+      expect(folder.name).toBe('Front Door');
+      return { context, folder, ids: [first, second] };
+    }
+    async function clean(context: Context) {
+      await travel(context, SPRING);
+      await choose(context, 3);
+      await context.keep.runDue();
+    }
+    const statuses = async (context: Context, ids: string[]) =>
+      Promise.all(ids.map(async (id) => (await clip(context, id)).status));
+
+    it('is still ours after the camera was renamed in Ring: old clips go', async () => {
+      const { context, ids } = await renamedInRing();
+      await clean(context);
+      expect(await statuses(context, ids)).toEqual(['removed', 'removed']);
+    });
+
+    it('is theirs once they change it, also to the new name of the camera', async () => {
+      const { context, folder, ids } = await renamedInRing();
+      folder.name = 'Porch';
+      await clean(context);
+      expect(await statuses(context, ids)).toEqual(['saved', 'saved']);
+      expect(context.google.trashed()).toEqual([]);
+
+      // New clips are still saved there, and with its old name it is ours again.
+      const recent = await motion(context);
+      expect(await cameraFolder(context, recent)).toBe(folder);
+      folder.name = 'Front Door';
+      later(31 * DAY);
+      await plan(context);
+      await context.keep.runDue();
+      expect(await statuses(context, ids)).toEqual(['removed', 'removed']);
+    });
+
+    it('is compared with the name at saving in a folder from before we marked it', async () => {
+      const { context, folder, ids } = await renamedInRing();
+      delete folder.appProperties.everkeep_name;
+      await clean(context);
+      // Not certain for the second one, so it stays.
+      expect(await statuses(context, ids)).toEqual(['removed', 'saved']);
+    });
+
+    it('changed during a removal: what is not in the trash yet stays', async () => {
+      const context = await linked();
+      const long = await motion(context, NOW, 20 * MINUTE); // two files
+      const folder = await cameraFolder(context, long);
+      context.google.onTrash(() => void (folder.name = 'Evidence'));
+      await clean(context);
+      expect(context.google.trashed()).toHaveLength(1);
+      expect((await clip(context, long)).status).toBe('saved');
+      expect((await clip(context, long)).saved!.fileIds).toHaveLength(1);
     });
   });
 
@@ -613,6 +695,25 @@ describe('Google Drive', () => {
     expect(context.google.trashed()).toHaveLength(1);
   });
 
+  it('does not call a clip removed when another Google account came in the middle', async () => {
+    const context = await linked();
+    const old = await motion(context);
+    const file = await fileOf(context, old);
+    await travel(context, SPRING);
+    await choose(context, 3);
+    context.google.onTrash(() => {
+      throw new Error('offline'); // stopped before Google did it
+    });
+    await context.keep.runDue();
+    // The new account is empty, and does not show us the files of the other one.
+    context.google.onTrash(undefined);
+    context.google.setFileData(file.id, undefined);
+    later(DAY);
+    await context.keep.runDue();
+    expect((await clip(context, old)).status).toBe('saved');
+    expect(context.google.trashed()).toEqual([]);
+  });
+
   it('stops at once when the customer goes back to Forever', async () => {
     const context = await linked();
     const ids = [];
@@ -721,6 +822,14 @@ describe('PC or NAS', () => {
     (input, init) =>
       String(input).endsWith(end) ? Promise.reject(new Error('offline')) : fetch(input, init);
 
+  /** Something happens after the server listed the clip, right before it is asked for a yes. */
+  const beforeAsking =
+    (act: () => Promise<unknown>): typeof fetch =>
+    async (input, init) => {
+      if (String(input).endsWith('/remove')) await act();
+      return fetch(input, init);
+    };
+
   it('deletes the old file and its empty date folder, and nothing else', async () => {
     const context = await paired();
     const recent = await motion(context);
@@ -741,6 +850,17 @@ describe('PC or NAS', () => {
     expect(await context.sync()).toBe(0);
     expect(existsSync(context.path)).toBe(false);
     expect((await get(context, '/clips?show=removed')).text).toContain('Removed after 3 months');
+  });
+
+  it('deletes it also after the camera was renamed in Ring', async () => {
+    const context = await paired();
+    context.fake.setDevices(account.accountId, [{ id: 'd1', name: 'Porch' }]);
+    later(HOUR);
+    const recent = await motion(context);
+    await context.sync();
+    expect(context.state.clips[recent]![0]!.path[0]).toBe('Porch');
+    expect(existsSync(context.path)).toBe(false);
+    expect((await clip(context, context.old)).status).toBe('removed');
   });
 
   it('leaves a date folder with something else in it', async () => {
@@ -856,9 +976,9 @@ describe('PC or NAS', () => {
       const context = await paired();
       const id = await incident(context);
       await context.sync({
-        saveState: async () => {
-          await context.stores.incidents.addClip(id, context.old, account.accountId, Date.now());
-        },
+        fetch: beforeAsking(() =>
+          context.stores.incidents.addClip(id, context.old, account.accountId, Date.now()),
+        ),
       });
       expect(existsSync(context.path)).toBe(true);
       expect(context.state.removing).toEqual([]);
@@ -866,7 +986,7 @@ describe('PC or NAS', () => {
 
     it('when Forever is chosen just before the last question', async () => {
       const context = await paired();
-      await context.sync({ saveState: () => choose(context, undefined) });
+      await context.sync({ fetch: beforeAsking(() => choose(context, undefined)) });
       expect(existsSync(context.path)).toBe(true);
       expect((await clip(context, context.old)).status).toBe('saved');
     });
@@ -880,7 +1000,7 @@ describe('PC or NAS', () => {
 
     it('when the plan ends just before the last question', async () => {
       const context = await paired();
-      await context.sync({ saveState: () => plan(context, false) });
+      await context.sync({ fetch: beforeAsking(() => plan(context, false)) });
       expect(existsSync(context.path)).toBe(true);
     });
 
@@ -1028,6 +1148,19 @@ describe('PC or NAS', () => {
     });
 
     it.each([
+      ['camera', 1],
+      ['date', 2],
+    ])('stays, but its %s folder was renamed', async (_, depth) => {
+      const context = await paired();
+      const from = join(context.folder, ...expected.slice(0, depth));
+      renameSync(from, `${from} evidence`);
+      await context.sync();
+      expect(existsSync(join(`${from} evidence`, ...expected.slice(depth)))).toBe(true);
+      expect((await clip(context, context.old)).status).toBe('saved');
+      expect((await copyOf(context))!.keptAt).toBe(SPRING);
+    });
+
+    it.each([
       ['with', true],
       ['without', false],
     ])('moved during a removal, %s a link: its clips stay', async (_, link) => {
@@ -1070,7 +1203,7 @@ describe('PC or NAS', () => {
     await context.sync({ fetch: cut('/removed') });
     expect(existsSync(context.path)).toBe(false);
     expect((await clip(context, context.old)).status).toBe('saved'); // not known yet
-    expect(context.state.removing).toEqual([context.old]);
+    expect(context.state.removing).toMatchObject([{ clipId: context.old, folder: context.folder }]);
     await choose(context, undefined);
     await context.sync();
     expect((await clip(context, context.old)).status).toBe('removed');
@@ -1086,11 +1219,151 @@ describe('PC or NAS', () => {
     expect(paths).toHaveLength(2);
     await travel(context, SPRING);
     // As it was written down before the first file went.
-    context.state.removing = [long];
+    context.state.removing = [
+      {
+        clipId: long,
+        folder: context.folder,
+        folderId: context.folderId,
+        place: await placeOf(context.folder),
+        paths: [context.state.clips[long]![0]!.path.join('/')],
+      },
+    ];
     rmSync(paths[0]!);
     await context.sync();
     expect(paths.map((path) => existsSync(path))).toEqual([false, false]);
     expect((await clip(context, long)).status).toBe('removed');
+  });
+
+  describe('a removal that stopped in the middle', () => {
+    /** The customer chooses another folder, new and empty, in the program's settings. */
+    async function anotherFolder() {
+      const folder = mkdtempSync(join(tmpdir(), 'everkeep-keep-new-'));
+      folders.push(folder);
+      const folderId = await claimFolder(folder);
+      return {
+        folder,
+        place: await placeOf(folder),
+        checkFolder: () => checkFolder(folder, folderId, 0),
+      };
+    }
+    const restarted = (context: Paired) => ({
+      state: JSON.parse(JSON.stringify(context.state)) as State,
+    });
+    const status = async (context: Paired) => (await clip(context, context.old)).status;
+    /** A long recording whose first file is gone. The second one is held by another program. */
+    async function half() {
+      const context = await paired();
+      vi.setSystemTime(NOW);
+      const long = await motion(context, NOW + HOUR, 20 * MINUTE);
+      await context.sync();
+      const paths = context.state.clips[long]!.map(({ path }) => join(context.folder, ...path));
+      await travel(context, SPRING);
+      const written: State[] = [];
+      await context.sync({
+        saveState: async (next) => {
+          written.push(JSON.parse(JSON.stringify(next)) as State);
+          // Its content stays the same, but it was touched: not as it was a moment ago.
+          if (!existsSync(paths[0]!)) utimesSync(paths[1]!, new Date(NOW), new Date(NOW));
+        },
+      });
+      expect(paths.map((path) => existsSync(path))).toEqual([false, true]);
+      return { context, long, paths };
+    }
+
+    it('before the file went, then another folder: the clip stays', async () => {
+      const context = await paired();
+      await context.sync({ fetch: cut('/remove') });
+      expect(existsSync(context.path)).toBe(true);
+      const next = await anotherFolder();
+      await context.sync({ ...next, ...restarted(context) });
+      expect(existsSync(context.path)).toBe(true);
+      expect(await status(context)).toBe('saved');
+    });
+
+    it.each([
+      ['camera', 1],
+      ['date', 2],
+    ])('before the file went, then its %s folder was renamed: the clip stays', async (_, depth) => {
+      const context = await paired();
+      await context.sync({ fetch: cut('/remove') });
+      const from = join(context.folder, ...expected.slice(0, depth));
+      renameSync(from, `${from} evidence`);
+      await context.sync(restarted(context));
+      expect(existsSync(join(`${from} evidence`, ...expected.slice(depth)))).toBe(true);
+      expect(await status(context)).toBe('saved');
+    });
+
+    it('after the file went, then another folder: looks in the first one', async () => {
+      const context = await paired();
+      await context.sync({ fetch: cut('/removed') });
+      expect(existsSync(context.path)).toBe(false);
+      const next = await anotherFolder();
+      const { state } = restarted(context);
+      await context.sync({ ...next, state });
+      expect(await status(context)).toBe('removed');
+      expect(state).toEqual({ clips: {}, removing: [] });
+      expect(readdirSync(join(context.folder, 'Front Door'))).toEqual([]);
+      expect(readdirSync(next.folder)).toEqual([MARKER]);
+    });
+
+    it.each(['unplugged', 'replaced by another drive'])(
+      'and the first folder is %s: waits for it',
+      async (how) => {
+        const context = await paired();
+        await context.sync({ fetch: cut('/removed') });
+        const next = await anotherFolder();
+        const away = `${context.folder}-away`;
+        renameSync(context.folder, away);
+        folders.push(away);
+        if (how !== 'unplugged') await claimFolder(context.folder);
+        const { state } = restarted(context);
+        await context.sync({ ...next, state });
+        expect(await status(context)).toBe('saved');
+
+        rmSync(context.folder, { recursive: true, force: true });
+        renameSync(away, context.folder);
+        await context.sync({ ...next, state: JSON.parse(JSON.stringify(state)) as State });
+        expect(await status(context)).toBe('removed');
+      },
+    );
+
+    it('with one of two files gone, then another folder: the clip stays', async () => {
+      const { context, long, paths } = await half();
+      await context.sync({ ...(await anotherFolder()), ...restarted(context) });
+      expect(existsSync(paths[1]!)).toBe(true);
+      expect((await clip(context, long)).status).toBe('saved');
+    });
+
+    it('with one of two files gone, and the owner moved the other: the clip stays', async () => {
+      const { context, long, paths } = await half();
+      const mine = join(context.folder, 'Mine.mp4');
+      renameSync(paths[1]!, mine);
+      await context.sync(restarted(context));
+      later(31 * DAY);
+      await plan(context);
+      await context.sync(restarted(context));
+      expect(existsSync(mine)).toBe(true);
+      expect((await clip(context, long)).status).toBe('saved');
+    });
+
+    it('with one of two files gone: finishes it later', async () => {
+      const { context, long, paths } = await half();
+      later(31 * DAY);
+      await plan(context);
+      await context.sync(restarted(context));
+      expect(existsSync(paths[1]!)).toBe(false);
+      expect((await clip(context, long)).status).toBe('removed');
+    });
+
+    it('as an older version wrote it down, without the folder: not called removed', async () => {
+      const context = await paired();
+      const mine = join(context.folder, 'Mine.mp4');
+      renameSync(context.path, mine);
+      const { state } = restarted(context);
+      Object.assign(state, { removing: [context.old] });
+      await context.sync({ state });
+      expect(await status(context)).toBe('saved');
+    });
   });
 
   it('does not let one computer speak for the clips of another account', async () => {
