@@ -430,7 +430,7 @@ Resources:
     Type: AWS::Logs::MetricFilter
     Properties:
       LogGroupName: !Ref Logs
-      FilterPattern: '{ ($.message = "ring refresh rejected") || ($.message = "ring refresh failed") }'
+      FilterPattern: '{ ($.message = "ring refresh rejected") || ($.message = "ring refresh failed") || ($.message = "ring refused our client id or secret") }'
       MetricTransformations:
         - { MetricNamespace: Everkeep, MetricName: RingRefreshFailures, MetricValue: "1" }
 

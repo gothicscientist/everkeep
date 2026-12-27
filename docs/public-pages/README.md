@@ -21,4 +21,4 @@ The words in brackets in the `.md` files come from six server settings ([`.env.e
 
 ## PC and NAS program (`DEC-005`)
 
-The pages mention it only when `COMPANION_ENABLED` is on. That waits for Ring's written answer.
+The submission sets `COMPANION_ENABLED=true`. The pages include local saving with that setting. If Ring objects, use `false` to remove those references and offer Google Drive alone.

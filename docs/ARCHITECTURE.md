@@ -7,7 +7,7 @@
 
 - **Backup first** ("own your Ring footage"): automatic copies the customer keeps, plus a searchable archive. Incident folders, gap notes and case export are a light layer on top.
 - One **TypeScript server** (API, account linking, webhooks, scheduled jobs, web dashboard) on a single AWS virtual machine with a **fixed outbound IP address**, with a SQLite database file, KMS and SES.
-- Two backup destinations, both owned by the customer: **Google Drive**, and a **folder on a Windows PC or NAS** through a small companion program.
+- Owners can save to Google Drive, a Windows PC, a Mac or a NAS. Local saving requires the companion program.
 - Local files are **normal MP4s by default**, so they open without Everkeep. Extra encryption is a later option.
 - Everkeep's servers keep **no video library**. Drive uploads pass through server memory and are not saved.
 - **Everything needed for the May 1 MRR snapshot must be in the certified version** (see 3.1).
@@ -133,8 +133,8 @@ flowchart LR
   S --> K
   B <--> S
   S -- upload, not stored --> G
-  A -- poll jobs, get download link --> S
-  A -- download clip --> R
+  A -- poll for jobs --> S
+  S -- stream MP4 --> A
   A --> F
 ```
 
@@ -145,8 +145,8 @@ flowchart LR
 | Queue | A table in the same database | A webhook is saved before Ring gets its answer, so no job is lost on restart. Failures are retried. |
 | Secrets and tokens | SSM Parameter Store for app secrets; Ring and Google tokens encrypted (AES-256-GCM) with a key that only KMS can unlock, at startup; machine IAM role, no stored AWS keys | Preflight TOK-01, AUTH-10. |
 | Dashboard | Vite + React + TypeScript, served by the same server | Same origin, so no cross-origin (CORS) risk. |
-| Google Drive backup | Narrow `drive.file` permission, resumable uploads | Ships first. Works from a phone and is the fallback if Ring rejects a companion program. |
-| Companion (PC/NAS) | TypeScript, packaged for Windows (a zip with Node.js inside, installed per user without admin rights) and for NAS (a zip with a Compose file that runs the program in the official Node.js image, as the owner of the clips folder). Writes normal MP4s | Shares file-naming and evidence-packet code with the server. The Windows package is not signed yet, so SmartScreen may warn. macOS later. |
+| Google Drive backup | Narrow `drive.file` permission, resumable uploads | Ships alongside local saving. Works from a phone and is the fallback if Ring rejects a companion program. |
+| Local saving | ZIP with Node.js for Windows and Mac. NAS uses Docker Compose with a separately installed, pinned Node.js image. | [Package delivery and review risks](SAVER_REVIEW.md) |
 | Email | Amazon SES (sign-in codes, lifecycle mail) | Keeps Ring-derived data with one processor. |
 | Marketing site | Static host chosen by Growth (see `GROWTH_PLAN.md`), no Ring data | Separate from the app. |
 | CI/CD | GitHub Actions: lint, types, tests, dependency audit, a practice release and restore. The server fetches and builds a release itself (`deploy/`) | GitHub holds no AWS access at all. |
@@ -196,11 +196,11 @@ Base cost is about **30 to 36 USD a month**. A macOS build would add Apple's yea
 2. Save `request_id` and the job in one write, return 200. If saving fails, return 500 so Ring retries. Unknown event types get 200.
 3. Worker waits for the recording, reads event history for exact bounds, creates a backup job.
 4. **Google Drive job:** the server downloads the clip and uploads it to the customer's Drive, holding it only in memory, then records size and SHA-256. Up to 8 customers at once, one recording at a time each, with at most 512 MB of video (estimated from its length) in memory together. A customer's clips of the past hour go first, then the backlog from the oldest on. When a Drive is full, each new clip is still tried once, but of the clips already refused only one or a few are downloaded again per hour, not all of them, because Ring's request limit is shared by all customers.
-5. **PC/NAS job:** the paired companion polls for jobs. The server asks Ring for the download and hands over the pre-signed URL. The companion downloads, writes a normal MP4 in a dated folder, and reports a SHA-256.
+5. **Local backup.** The paired saver polls Everkeep. The server streams the recording from Ring through memory to the saver, which writes a dated MP4 and reports size and SHA-256.
 
-The URL handoff keeps local backups off our servers. It is **our design and needs checking**: URL lifetime, whether it works from a different IP, and Ring's view. Fallback: stream through the server in memory, never writing to disk.
+The server keeps the Ring download URL private. Local saves use server bandwidth, like Drive uploads.
 
-**As built (first version): the fallback.** The server passes the clip through without writing it to disk, so nothing depends on the unchecked points above. It costs server traffic like a Drive upload does. A later switch to the handoff can answer the same request with a redirect, without a new program version.
+The customer can remove a computer from `/ring/linked`. This revokes the token and leaves existing files on disk.
 
 **Case download (ZIP)**
 1. Ask Google Drive for the size and SHA-256 of every video in the incident. If they match what we recorded while saving, the CRC-32 from that moment is good for the ZIP. If not, or for older records without one, read the video once to work it out.
@@ -216,10 +216,10 @@ The URL handoff keeps local backups off our servers. It is **our design and need
 
 - The program never gets a Ring or Google token. It asks for jobs, downloads from Everkeep and reports size and SHA-256.
 - It writes each MP4 under a temporary name and renames it when complete. It never overwrites a file the customer changed.
-- It is off unless `COMPANION_ENABLED=true` (Ring question 1 is still open).
-- Its sign-in token is in a file only that user can read, not yet in the operating system's keychain.
+- The submission sets `COMPANION_ENABLED=true` and publishes matching downloads from `COMPANION_PACKAGES_DIR`. Use `false` for the Drive-only fallback.
+- Windows protects the token with DPAPI for the current user. Mac and NAS store it in a restricted file.
 
-**Companion pairing:** it shows a short code, the signed-in customer approves it in the dashboard, and it receives a revocable Everkeep token stored in the operating system's keychain. It never receives Ring or Google tokens.
+**Pairing.** The owner enters the short code on the signed-in page. Only the paired saver receives its revocable Everkeep token.
 
 **Encryption:** tokens and incident details are encrypted on our side. Local MP4s are not encrypted by Everkeep (the PC's own disk encryption still applies), because a lost key would mean lost evidence. Optional encryption can come later.
 
@@ -319,16 +319,16 @@ Build order. There are no internal target dates: ship as soon as each step works
 1. Now: CI, linking, tokens, webhooks, subscriptions, Drive connector and test harness.
 2. Now as accounts arrive: infrastructure, secrets, static IP, Emulator and staging runs.
 3. After Design Board approval: incident file, evidence packet, dashboard screens.
-4. Companion program, once Ring answers.
+4. Include PC and NAS saving in certification alongside Google Drive.
 5. Preflight, then submission.
 
 Ring's own dates (as cited in Design Board v1): submission recommended by February 15, certified and live by March 1, 2027.
 
 ## 10. Not verified yet (resolve before building on it)
 
-1. Ring allows a companion PC/NAS program as part of a certified app. Program rules bar apps from downloading executable code at run time; a separately installed program is not addressed.
+1. Ring's assessment of the [separately installed savers under policy 2.4](SAVER_REVIEW.md).
 2. The written pivot approval covers automated download and backup (not seen by Core Engineer).
-3. Pre-signed URL lifetime and use from another IP.
+3. Real-camera transfers on Windows, Mac and NAS.
 4. Whether the Emulator serves clip downloads for virtual devices.
 5. Whether our cloud IP gets blocked, and how to register it.
 6. How reviewers test behind a hard paywall.

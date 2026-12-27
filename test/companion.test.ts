@@ -801,6 +801,7 @@ describe('the program running unattended', () => {
     const root = resolve(import.meta.dirname, '..');
     const compose = readFileSync(join(root, 'companion', 'nas', 'docker-compose.yml'), 'utf8');
     expect(compose).toMatch(/image: node:[\d.]+-bookworm-slim@sha256:[0-9a-f]{64}\n/);
+    expect(compose).toMatch(/^ {4}pull_policy: never$/m);
     expect(compose).toContain('read_only: true');
     expect(compose).toContain('cap_drop: [ALL]');
     expect(compose).toContain('cap_add: [SETUID, SETGID]');

@@ -800,6 +800,52 @@ async function turnOff(deps: StagingDeps): Promise<void> {
   say('The server is off, and its DNS record is gone.');
 }
 
+/**
+ * Makes the PC and NAS programs from the commit that is live, and releases it again with their
+ * folder. They are made in the server's own image, so nothing is uploaded and they always match.
+ */
+async function publishSavers(deps: StagingDeps, server: string): Promise<void> {
+  const { say } = deps;
+  say('Making the PC and NAS programs.');
+  const result = await onServer(
+    deps,
+    server,
+    [
+      'log=$(mktemp)',
+      '(',
+      'set -e',
+      'export HOME=/root',
+      '. /etc/everkeep/server.env',
+      'commit=$(git -C /opt/everkeep rev-parse HEAD)',
+      'all=/srv/saver-packages dir=/srv/saver-packages/$commit',
+      'if [ ! -f $dir/manifest.json ]; then',
+      '  rm -rf $dir',
+      '  install -d -m 755 $all',
+      '  install -d -m 755 -o 1000 -g 1000 $dir',
+      '  docker run --rm -v /opt/everkeep/companion:/app/companion:ro -v $dir:/out everkeep:$commit' +
+        ' node companion/build-all.mjs --server "$PUBLIC_BASE_URL" --out /out',
+      'fi',
+      'if [ "${COMPANION_PACKAGES_DIR:-}" != $dir ]; then',
+      "  sed -i '/^COMPANION_PACKAGES_DIR=/d' /etc/everkeep/server.env",
+      '  echo "COMPANION_PACKAGES_DIR=$dir" >>/etc/everkeep/server.env',
+      // The release before this one just made a backup.
+      '  SKIP_BACKUP=1 /usr/local/bin/everkeep-release $commit',
+      'fi',
+      // The disk is small. The commit that is live needs only its own folder.
+      'find "$all" -regextype posix-extended -mindepth 1 -maxdepth 1 -type d ' +
+        '-regex ".*/[0-9a-f]{40}" ! -name "$commit" -exec rm -rf -- {} +',
+      ') >"$log" 2>&1',
+      'code=$?',
+      'tail -n 15 "$log"',
+      'rm -f "$log"',
+      'exit $code',
+    ],
+    30,
+  );
+  say(result.output);
+  if (!result.ok) throw new Error('The PC and NAS programs could not be published. The reason is above.');
+}
+
 /** Changes AWS resources and starts costs. Safe to run again: it goes on where it stopped. */
 async function release(deps: StagingDeps, plan: Preflight): Promise<void> {
   const { say } = deps;
@@ -879,6 +925,7 @@ async function release(deps: StagingDeps, plan: Preflight): Promise<void> {
   );
   say(result.output);
   if (!result.ok) throw new Error('The release failed. The reason is above.');
+  if (plan.settings.COMPANION_ENABLED === 'true') await publishSavers(deps, id);
 
   await until(
     deps,

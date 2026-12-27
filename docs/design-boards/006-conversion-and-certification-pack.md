@@ -5,7 +5,7 @@
 - **Last Updated:** 2026-12-25
 - **Builds on:** [Board 002](002-visual-design-board-pine-v4.md) (Pine v4 Aurora), [Board 003](003-app-states-identity-and-video.md) (Drive-only fallback & video storyboard), [Board 004](004-design-kit-emails-search-and-public-pages.md) (`tokens.css` & `components.css`), [Board 005](005-incidents-auth-settings-and-companion.md) (`templates.css`)
 
-All visual assets below follow **Pine v4 Aurora**, **zero gamification**, **zero caveat walls**, and **Drive-only listing** (`DEC-005`). Every store screenshot is verified at **1024×1024 px** under **2 MB**.
+The submission includes PC, NAS and Google Drive. Use the individual PNGs in section 2. The older sheets remain for comparison.
 
 ---
 
@@ -44,15 +44,15 @@ The four closest paid rivals all offer a 7-day trial and we do not. The price is
 
 ---
 
-## 2. Appstore Listing Set (Google Drive Only)
+## 2. Appstore listing for PC, NAS and Google Drive
 
-![The five listing frames in store order, each with its review status](pine-v4-cert-pack/png/listing-sheet.png)
+![Main image with local saving and Drive connected](pine-v4-cert-pack/png/swap-1-pc-nas-plain-mp4.png)
 
 One set, in store order. Frames 1 to 4 are a headline and one enlarged piece of the real app (`DEC-011`). Frame 5 is only the price. Frame 1 is the main image; frames 2 to 5 are additional images 1 to 4. **The set is not submittable until frame 2 is retaken.**
 
 | Frame | File (`1024×1024`, `< 2 MB`) | Headline | Picture | Status |
 |---|---|---|---|---|
-| **1 (main image)** | [`1-plain-mp4.png`](pine-v4-cert-pack/png/1-plain-mp4.png) | `Plain MP4s. Yours to keep.` | The Google Drive row in Settings | Ready for review |
+| **1 (main image)** | [`swap-1-pc-nas-plain-mp4.png`](pine-v4-cert-pack/png/swap-1-pc-nas-plain-mp4.png) | `Plain MP4s. On your PC.` | Clips with both destinations connected | Verify against deployment |
 | **2** | [`2-saves-itself.png`](pine-v4-cert-pack/png/2-saves-itself.png) | `New clips save themselves.` | Two rows of the Clips page, marked SAMPLE | **Do not submit yet.** Needs watermarked pictures from our own test cameras |
 | **3** | [`3-past-180-days.png`](pine-v4-cert-pack/png/3-past-180-days.png) | `Keep clips past 180 days.` | The status card on the Clips page. 153 is sample data. No clip ages | Ready for review |
 | **4** | [`4-whole-case.png`](pine-v4-cert-pack/png/4-whole-case.png) | `One incident. One download.` | The clip count, the offline gap and the download button on the incident page | Ready for review |
@@ -84,12 +84,12 @@ These are our own judgments. Nobody outside the team has been asked, and the pic
 
 **After launch:** Ring shows one listing to everyone, so we cannot split visitors. To try another order, change the listing once and compare link rates before and after. Season and store placement also change the numbers, so treat the result as a hint.
 
-### PC and NAS Swap Frames: Not Part of the Set (`DEC-005`)
+### Earlier contact sheets and fallback
 
-![The two PC and NAS swap frames, both marked do not submit](pine-v4-cert-pack/png/swap-sheet.png)
+The [Drive-only sheet](pine-v4-cert-pack/png/listing-sheet.png) and [alternative frames](pine-v4-cert-pack/png/swap-sheet.png) show the earlier selection. The table above and the submission pack determine what to upload.
 
-- [`swap-1-pc-nas-plain-mp4.png`](pine-v4-cert-pack/png/swap-1-pc-nas-plain-mp4.png) would replace frame 1.
-- [`swap-2-pc-nas-saves.png`](pine-v4-cert-pack/png/swap-2-pc-nas-saves.png) would replace frame 2. Both stay out while the listing is Google Drive only.
+- Use `swap-1-pc-nas-plain-mp4.png` first. Keep `1-plain-mp4.png` for the Drive-only fallback.
+- Keep frame 2 for real clip rows. Leave `swap-2-pc-nas-saves.png` out.
 
 ---
 
@@ -127,7 +127,7 @@ Standalone strict-CSP stylesheet, built on the design kit class names, at [`docs
 ## 5. Certification Submission Pack & Founder Video Production Guide
 
 - **Ring Developer Portal & Certification Submission Kit:** [`docs/CERTIFICATION_SUBMISSION_PACK.md`](../CERTIFICATION_SUBMISSION_PACK.md) — ready-to-paste copy for all 4 App Information tabs (char-count & §3 verified), Staging/Production URLs map aligned to `src/routes/`, complete **5-Tab Privacy & Legal Questionnaire** mapped accurately to `src/`, and all 3 **Reviewer Notes** fields + end-to-end test script.
-- **Founder 30s Listing Cut & 48s PR Video Production Guide:** [`docs/VIDEO_PRODUCTION_GUIDE.md`](../VIDEO_PRODUCTION_GUIDE.md) — single 15-minute filming plan before **Feb 10, 2027**, Ring badge & Ring-approved device imagery checklist, exact `ffmpeg` 720p ≤ 5 MB encoding commands, and second-by-second shot lists + voiceover scripts (Drive-only default + PC/NAS swaps).
+- **Founder 30s Listing Cut & 48s PR Video Production Guide:** [`docs/VIDEO_PRODUCTION_GUIDE.md`](../VIDEO_PRODUCTION_GUIDE.md) — single 15-minute filming plan before **Feb 10, 2027**, Ring badge & Ring-approved device imagery checklist, exact `ffmpeg` 720p ≤ 5 MB encoding commands, and second-by-second shot lists + voiceover scripts (PC/NAS version and Drive-only fallback).
 
 ---
 
@@ -139,7 +139,7 @@ Standalone strict-CSP stylesheet, built on the design kit class names, at [`docs
 
 **Verified locally:**
 - `capture-app.mjs`, `build.mjs` and `render.mjs` ran without cut-off warnings, and so did `before-after.mjs`. The PNGs were looked at by eye and copied to `C:\Users\Bharat\OpenBot\Shared\design-boards\pine-v4-cert-pack\`.
-- `check.mjs` passes: size of all 7 store PNGs, no PC or NAS wording in the five listing frames, no "Ring" in a headline, one real capture and no other drawn words in frames 1 to 4, only the price in frame 5, "Plain MP4s. Yours to keep." in front, the app commit named in both documents, no clip ages, old counts or code strings, Ring's character limits and naming rule for the portal text, printed character counts, and the reduced-motion and strict-CSP checks for `motion-app.css`. It cannot read words inside the captures, so those were checked by eye.
+- `check.mjs` passes: size of all 7 store PNGs, no PC or NAS wording in the five fallback frames, no "Ring" in a headline, one real capture and no other drawn words in frames 1 to 4, only the price in frame 5, "Plain MP4s. Yours to keep." in front, the app commit named in both documents, no clip ages, old counts or code strings, Ring's character limits and naming rule for the portal text, printed character counts, and the reduced-motion and strict-CSP checks for `motion-app.css`. It cannot read words inside the captures, so those were checked by eye.
 - `npm run check` passes (lint, types, build and the full test suite) and `npm audit` reports 0 vulnerabilities.
 
 **Still unchecked before public launch:**

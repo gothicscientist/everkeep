@@ -8,7 +8,7 @@
 
 These are design mockups, not pictures of a working app. Clips, dates, counts, fingerprints and the email address are sample data. Each problem screen is its own example, not one bad day.
 
-**Sections 1 to 8 show PC and Google Drive together.** That needs Ring's written yes. Until then, build and submit the Google Drive only version in [section 9](#9-google-drive-only).
+**Sections 1 to 8 show the submission with PC and Google Drive together.** Section 9 covers the Drive-only fallback.
 
 **The idea:** a calm app that says what happened, what is safe, and the one thing to do next. The aurora glows only while saving works.
 
@@ -162,7 +162,7 @@ Ring's limit is 30 seconds, MP4, at least 720p, 5 MB maximum. That is about 1.2 
 
 ## 9. Google Drive only
 
-**This is the version to build and submit until Ring confirms the PC and NAS program in writing.** No screen, caption or description in this section mentions a PC or NAS, and the build stops with an error if any generated Drive-only screen or caption does.
+Use this version only if Ring objects to local saving.
 
 ![Clips, settings, activity, help and tour with Google Drive only](pine-v4-full/png/drive-only-sheet-everyday.png)
 

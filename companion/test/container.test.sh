@@ -69,6 +69,8 @@ done
 echo "--- A customer's own folder, with the user number a Synology gives"
 unpack "$tmp/own" 1026:100
 home="$tmp/own/Everkeep"
+grep -Fq "docker pull $image" "$home/Read me first.txt" || fail "Missing exact runtime install command"
+grep -Eq '^    pull_policy: never$' "$home/docker-compose.yml" || fail "Project may fetch code at startup"
 start "$home"
 clip="$home/clips/Front Door/2026-12-25/13-59-35 Motion.mp4"
 wait_for "The clip was not saved" test -f "$clip"

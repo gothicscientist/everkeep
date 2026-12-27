@@ -1,4 +1,4 @@
-// Production templates for Live Settings, Plan/Billing, Storage (Drive-only default per DEC-005 + optional COMPANION_ENABLED toggle), and Account Deletion.
+// Settings, billing, storage including the Drive-only fallback, and account deletion.
 import { btn, frame, ico, page, tick } from './parts.mjs';
 
 function storageSection(companion) {

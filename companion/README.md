@@ -29,7 +29,7 @@ Everkeep then runs without a window, starts by itself at sign-in, and starts aga
 | Connection and log (`companion.log`, at most 2 MB) | `%USERPROFILE%\.everkeep` |
 | Background task | Task Scheduler, `Everkeep Companion` |
 
-> **Not signed yet:** Windows SmartScreen may warn about the download. Do not offer it to customers before it carries a code-signing certificate.
+> **Not signed yet:** A download marked as coming from the internet showed **Open File - Security Warning** on Windows 11. Cancel if Windows warns. Do not offer it to customers before it carries a code-signing certificate.
 
 ### Making the package
 On Windows, with the live address built in so that customers never type it:
@@ -71,7 +71,7 @@ Everkeep runs quietly in the background via a per-user `launchd` LaunchAgent, st
 | Background agent | `~/Library/LaunchAgents/com.everkeep.companion.plist` |
 | Launchers | `~/Applications/Everkeep` |
 
-> **Not signed or notarized yet:** macOS Gatekeeper may block an unsigned `.command` download on first double-click (right-click -> Open, or allow in System Settings -> Privacy & Security). Do not offer it to customers before signing and notarizing with an Apple Developer ID.
+> **Not signed or notarized yet:** macOS Gatekeeper may block an unsigned `.command` download. Stop if macOS warns or blocks it. Do not offer it to customers before signing and notarizing with an Apple Developer ID.
 
 ### Making the package
 With the live address built in so customers never type it (`--arch arm64`, `x64`, or `all`):
@@ -91,8 +91,9 @@ The zip and `.sha256` files go to `out/`. Node.js comes from nodejs.org at a fix
 Needs Docker and a 64-bit Intel, AMD or ARM processor. Nothing is built on the NAS.
 
 1. Unpack `Everkeep-<version>-nas.zip` in a shared folder, with the NAS's own file manager.
-2. Start the `docker-compose.yml` in it as a project.
-3. The container's log shows a page and a code. Type the code there.
+2. Run the `docker pull` command in the packaged `Read me first.txt` on the NAS. It installs the exact official Node.js image needed for this release.
+3. Start `docker-compose.yml` as a project with Docker Compose supporting `pull_policy: never`.
+4. The container's log shows a page and a code. Type the code there.
 
 Clips go to the `clips` folder. `Read me first.txt` in the package has the steps for each NAS, and how to update and remove it.
 
@@ -108,7 +109,7 @@ npm ci
 npm run build
 node companion/nas/build-package.mjs --server "https://<everkeep-host>"
 ```
-The zip and its SHA-256 file go to `out/`. The Node.js image is the official one, at a fixed version and checksum in `companion/nas/docker-compose.yml`. The NAS downloads it from Docker Hub.
+The zip and its SHA-256 file go to `out/`. The Node.js image is the official one, at a fixed version and checksum in `companion/nas/docker-compose.yml`. Install it from Docker Hub before starting the project. Compose refuses to fetch it automatically. On update, follow the new package instructions and keep both data folders.
 
 `companion/test/container.test.sh` unpacks and runs the package against a stand-in server.
 

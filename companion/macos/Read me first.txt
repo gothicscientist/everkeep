@@ -2,7 +2,7 @@ Everkeep for Mac
 ================
 
 1. Double-click the zip to unpack it, then open "Set up Everkeep.command".
-   (If macOS blocks an unsigned download, right-click it and choose Open.)
+   (If macOS shows a warning or blocks it, stop and contact us.)
 2. Choose where to save your clips.
 3. Your Everkeep page opens. Type the code shown in Terminal.
 

@@ -5,13 +5,17 @@ Needs a NAS that runs Docker, with a 64-bit Intel, AMD or ARM processor.
 
 1. Unpack the download on your NAS, inside a shared folder. Do this with the
    NAS's own file manager, signed in as yourself: your clips will belong to you.
-2. Start it.
+2. Install the official Node.js image first. In the NAS terminal run:
+     docker pull {{NODE_IMAGE}}
+   The image name and checksum must match the image line in docker-compose.yml.
+   Everkeep cannot fetch a missing image. It will stop instead.
+3. Start it.
    Synology  Container Manager > Project > Create. Choose the unpacked
              "Everkeep" folder as the path and use the docker-compose.yml in it.
    QNAP      Container Station > Applications > Create. Paste the text of
              docker-compose.yml.
    Others    In the Everkeep folder: docker compose up -d
-3. Open the log of the "everkeep" container. It shows a page and a code.
+4. Open the log of the "everkeep" container. It shows a page and a code.
    Open the page and type the code.
 
 If your NAS says that a folder does not exist, write its full path in
@@ -23,8 +27,9 @@ Your clips are in the "clips" folder, as normal MP4 files.
 To see if it is saving: look at the log, or run
   docker exec everkeep node dist/companion/main.js status
 
-To update: stop Everkeep, replace only the "app" folder with the one from the
-new download, and start it again.
+To update, stop Everkeep and unpack the new download separately. Repeat step 2
+if the image changed. Replace the "app" folder and docker-compose.yml, keeping
+your folder paths and settings. Keep "clips" and "config". Start it again.
 
 To remove: remove the NAS on your Everkeep page, then delete the project.
 Your saved clips stay where they are.

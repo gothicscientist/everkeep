@@ -50,7 +50,7 @@ const cut = (name) => `<div class="cutout ${name}"><img src="../captures/${name}
 const sky = { sky: 'day', horizon: 900, trees: [{ x: 112, y: 1000, scale: 1.3 }, { x: 912, y: 1000, scale: 1.3 }] };
 
 // =========================================================================
-// 1. THE LISTING SET, in store order (Drive-only, DEC-005). Frame 1 is also the main image.
+// The Drive-only fallback sheet. The active listing uses the PC frame 1 below.
 //    Frame 2 shows clip pictures. Sample ones are marked SAMPLE and must not be submitted: a real clip
 //    carries Ring's watermark. Capture again with --pictures and our own test-camera stills to replace them.
 // =========================================================================
@@ -73,7 +73,7 @@ const listing = {
 };
 
 // =========================================================================
-// 2. PC / NAS SWAP FRAMES. Not part of the set: the listing we submit is Google Drive only (DEC-005).
+// PC and NAS alternatives. Use the first as the main image, per the submission pack.
 // =========================================================================
 const swapPcNas = {
   'swap-1-pc-nas-plain-mp4': `<div class="fr">${F(0, dark)}${head('Plain MP4s.', 'On your PC.')}${cut('pc-vault')}</div>`,
@@ -102,10 +102,10 @@ page('listing-sheet', 'Listing set', contactSheet(
 
 page('swap-sheet', 'PC and NAS swap frames', contactSheet(
   'PC and NAS swap frames',
-  'For frames 1 and 2, if we add PC and NAS to the listing. Not part of this set.',
-  'Do not submit', 'gated',
+  'Use the first for the main image. Keep the clip rows for frame 2.',
+  'Check against deployment', 'gated',
   [
-    ['Swap for 1', 'Do not submit', swapPcNas['swap-1-pc-nas-plain-mp4']],
+    ['Main image', 'Check against deployment', swapPcNas['swap-1-pc-nas-plain-mp4']],
     ['Swap for 2', 'Do not submit', swapPcNas['swap-2-pc-nas-saves']],
   ],
 ));

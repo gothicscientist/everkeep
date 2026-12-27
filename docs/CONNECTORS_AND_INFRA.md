@@ -28,10 +28,10 @@
 | 13d | **Publish** | [Audience](https://console.developers.google.com/auth/audience) | **Publish app** so the status is **In production** (in "Testing", sign-ins expire after 7 days). Google may ask for your domain and privacy policy. | The status shown. |
 | 13e | **Sign-in client** | [Clients](https://console.developers.google.com/auth/clients) | Type **Web application**. Redirect URI `http://localhost:3000/api/drive/callback` now; add `https://<domain>/api/drive/callback` when hosted. | Secure box: Client ID and Client secret. |
 
-### Questions for Ring developer support
+### Earlier questions for Ring developer support (reference only)
 
-1. May a certified app include a separately installed PC or NAS program that downloads the customer's own recordings?
-2. May our server pass the pre-signed download link to that program? How long does it stay valid?
+1. Disclose [local saver delivery and policy 2.4](SAVER_REVIEW.md) in the submission. No separate request for permission.
+2. The server streams clips to the saver and keeps Ring URLs private.
 3. Can we register a fixed server IP in advance to avoid HTTP 406 blocks?
 4. With a hard paywall and no trial, how do reviewers reach paid features?
 5. Does the Ring Emulator support recording download for virtual cameras?
@@ -80,5 +80,5 @@ Marketing accounts (analytics, waitlist email, ads, social) are listed in the Gr
 |---|---|---|
 | Final name and domain | Founder | Before creating the public app |
 | Launch price: **locked at $2.99** per camera or doorbell per month, no free trial | Founder (decided) | Done |
-| Companion PC/NAS program ships only if Ring allows it | Founder, Product Lead (after Ring answers) | Design Board v1 |
+| Include local saving alongside Drive. Disable it if Ring objects. | Core Engineer | [Saver review](SAVER_REVIEW.md) |
 | Audio in backups (off by default) | Product Lead | Design Board v1 |

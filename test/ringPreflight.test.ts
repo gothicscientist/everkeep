@@ -505,6 +505,10 @@ describe('CloudFormation Ring preflight alarms (TOK-06, 406, 5xx)', () => {
     expect(template).toContain('RingRefreshFailure:');
     expect(template).toContain('ring refresh rejected');
     expect(template).toContain('ring refresh failed');
+    // The line in src/ring/connections.ts. Without it, refused keys stay unseen until the daily job.
+    const line = 'ring refused our client id or secret';
+    expect(readFileSync(join(process.cwd(), 'src', 'ring', 'connections.ts'), 'utf8')).toContain(`'${line}'`);
+    expect(/RingRefreshFailure:[^]*?FilterPattern: '(.*)'/.exec(template)?.[1]).toContain(`($.message = "${line}")`);
     expect(template).toContain('RingRefreshFailed:');
     expect(template).toContain('RingBlock:');
     expect(template).toContain('ring request blocked');

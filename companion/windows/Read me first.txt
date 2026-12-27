@@ -3,6 +3,7 @@ Everkeep for Windows
 
 1. Unpack the download: right-click it and choose "Extract All".
 2. Open "Set up Everkeep" in the new folder.
+   (If Windows shows a warning or blocks it, stop and contact us.)
 3. Choose where to save your clips.
 4. Your Everkeep page opens. Type the code from the window there.
 

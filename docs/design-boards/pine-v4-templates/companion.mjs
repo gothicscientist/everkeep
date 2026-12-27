@@ -1,5 +1,5 @@
 // Production UI spec for the optional PC/NAS Companion Desktop Tray App (360px macOS menu-bar / Windows system-tray popover).
-// Feature-flagged behind COMPANION_ENABLED=true pending written Ring confirmation (DEC-005).
+// Submission includes local saving with COMPANION_ENABLED=true (DEC-005).
 // Pairing code matches src/routes/companion.ts (8-character XXXX-XXXX code shown by the tray app, approved in signed-in Everkeep web Settings).
 import { btn, heroArt, ico, page, tick } from './parts.mjs';
 

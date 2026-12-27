@@ -5,7 +5,7 @@
 - **Last Updated:** 2026-12-25
 - **Builds on:** [Board 002](002-visual-design-board-pine-v4.md) (Pine v4 Aurora), [Board 003](003-app-states-identity-and-video.md) (states, coverage, PDF), [Board 004](004-design-kit-emails-search-and-public-pages.md) (production `tokens.css` & `components.css`)
 
-Every screen in this board is **live strict-CSP HTML + CSS** (`default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'`) with zero inline styles, zero scripts required, zero gamification, and zero caveat walls. Default web screens are **Google Drive only** (`DEC-005`) until Ring approves the PC/NAS companion in writing; PC/NAS views are clearly scoped behind `COMPANION_ENABLED=true`. Clips, counts, hashes, and `alex@example.com` are sample data.
+These templates use strict CSP and sample data. The submission includes local saving with `COMPANION_ENABLED=true` (DEC-005). The Drive-only views illustrate the fallback.
 
 Core Engineer drops [`templates.css`](pine-v4-templates/templates.css) alongside `tokens.css` and `components.css` and uses the exact HTML structures from [`incidents.mjs`](pine-v4-templates/incidents.mjs), [`auth.mjs`](pine-v4-templates/auth.mjs), [`settings.mjs`](pine-v4-templates/settings.mjs), and [`companion.mjs`](pine-v4-templates/companion.mjs).
 
@@ -42,13 +42,13 @@ Core Engineer drops [`templates.css`](pine-v4-templates/templates.css) alongside
 
 ## 3. Live Settings, Plan/Billing, Storage & Account Deletion (`settings.mjs`)
 
-![Live Settings desktop — Drive-only default (DEC-005)](pine-v4-templates/png/settings-desktop.png)
+![Settings in the Drive-only fallback](pine-v4-templates/png/settings-desktop.png)
 
 ![Live Settings, Plan & billing, Delete account warning, and Account deleted on 390px phone](pine-v4-templates/png/settings-phone.png)
 
-- **Drive-only default (`DEC-005`):** shows Google Drive (`drive.file`), cameras (`In plan`, `Offline`, `Encrypted` with explicit note that skipping an encrypted camera does not stop Ring billing), coverage banner (`$2.99 each per month`), plan box (`Automatic backup`, `Paid through May 1`, Ring `My Apps` link), granular email alert switches, and the two-step Delete Account flow.
+- **Drive-only fallback (`DEC-005`):** shows Google Drive (`drive.file`), cameras (`In plan`, `Offline`, `Encrypted` with explicit note that skipping an encrypted camera does not stop Ring billing), coverage banner (`$2.99 each per month`), plan box (`Automatic backup`, `Paid through May 1`, Ring `My Apps` link), granular email alert switches, and the two-step Delete Account flow.
 - **Explicit billing separation on deletion:** both the confirmation screen and the post-deletion screen repeat `"Deleting your Everkeep account does not cancel billing. Cancel in Ring My Apps."` and confirm that clips already saved in Google Drive remain untouched.
-- **Progressive `COMPANION_ENABLED=true` toggle:** when Ring confirms the PC/NAS saver in writing, Settings reveals paired computers and the `POST /api/companion/approve` 8-character code input (`XXXX-XXXX`):
+- **Submission.** At `/ring/linked`, download the saver, enter its eight-character code (`XXXX-XXXX`) and manage paired computers.
 
 ![Settings desktop with COMPANION_ENABLED=true toggle](pine-v4-templates/png/settings-companion-desktop.png)
 
@@ -58,7 +58,7 @@ Core Engineer drops [`templates.css`](pine-v4-templates/templates.css) alongside
 
 ![Companion tray popover states: Active saving, Pairing code, Paused, and Disk full / Offline errors](pine-v4-templates/png/companion-tray-states.png)
 
-**Feature-flagged off by default (`DEC-005`) pending Ring Q#1 written confirmation.** Designed as a compact 360px macOS menu-bar / Windows system-tray popover:
+**Concept only.** The submission uses the [packaged savers](../SAVER_REVIEW.md). The popover below illustrates a possible future interface.
 
 - **Pairing flow aligned to `src/routes/companion.ts`:** the real backend (`POST /api/companion/pair/start`) issues an **8-character code formatted `XXXX-XXXX`** (alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, 10-minute expiry) displayed by the tray app and approved inside the customer's signed-in Everkeep web Settings (`POST /api/companion/approve`), so an untrusted PC can never pair itself to a customer's account.
 - **Active saving:** Pine Aurora glow ON only while saving is active, destination folder path (`D:\Everkeep`) with `"Open folder"`, free-space bar (`642 GB free of 1 TB`), `Pause saving` toggle, and recent saved MP4s with real download progress.
@@ -75,5 +75,5 @@ Core Engineer drops [`templates.css`](pine-v4-templates/templates.css) alongside
 
 **Still unchecked before launch:**
 - Real iOS Safari / Android Chrome touch-target and keyboard testing once wired into `PR #22`.
-- Real Windows system-tray / macOS menu-bar window DPI scaling and OS folder-picker wiring (gated on Ring Q#1 written confirmation).
+- Future tray and menu-bar interfaces would need display scaling and folder-picker tests.
 - End-to-end returning-customer email sign-in code delivery through Amazon SES.
