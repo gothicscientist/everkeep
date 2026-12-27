@@ -72,7 +72,7 @@ export function publicPages(pc: boolean): PublicPage[] {
           ['ul', [
             '**Google Drive (after you connect it):** the encrypted keys that let Everkeep save to your Drive (never your Google password).',
             '**Files in your Drive:** the names, identifiers, sizes and fingerprints (SHA-256) of files Everkeep creates. We only request `https://www.googleapis.com/auth/drive.file`, so we cannot see or read your other Drive files.',
-            ...(pc ? ['**Optional PC or NAS saver (if paired):** a record of the computer (which you can remove), when we last heard from it, and the size and SHA-256 fingerprint of each saved file. It never receives Ring or Google keys.'] : []),
+            ...(pc ? ['**Optional PC or NAS saver (if paired):** a record of the computer (which you can remove), when we last heard from it, whether it can save, and the size and SHA-256 fingerprint of each saved file. It never receives Ring or Google keys.'] : []),
             '**Incidents you create:** folder names, notes you write on incidents, and external MP4 files you manually add (`Added by you`, stored in ' + whereShort + ') with the camera name, date and time you enter.',
             '**Your settings and messages:** your time zone, your sound choice, how long to keep clips, your email alert choices and the alerts we sent, and messages you send to support or abuse channels.',
             '**Your email (if Ring does not share it):** if we don\'t have your email and Ring doesn\'t share it, we ask for it and confirm it with a code before linking.',

@@ -1729,12 +1729,26 @@ export function openSqliteStores(
           ) === 1
         );
       },
-      async setLastSeen(id, at, canRemove = false) {
+      async setLastSeen(id, at, canRemove = false, state = 'ok') {
         run(
           `UPDATE companions SET data = json_set(
-             data, '$.lastSeenAt', ?, '$.canRemove', json(?)) WHERE id = ?`,
+             data, '$.lastSeenAt', ?1, '$.canRemove', json(?2), '$.state', ?3,
+             '$.workingAt', CASE WHEN ?3 = 'ok' THEN ?1 ELSE coalesce(
+               json_extract(data, '$.workingAt'), json_extract(data, '$.lastSeenAt'),
+               json_extract(data, '$.pairedAt')) END)
+           WHERE id = ?4`,
           at,
           String(canRemove),
+          state,
+          id,
+        );
+      },
+      async setBusy(id, at, saved) {
+        run(
+          `UPDATE companions SET data = json_set(data, '$.lastSeenAt', ?1${
+            saved ? `, '$.state', 'ok', '$.workingAt', ?1` : ''
+          }) WHERE id = ?2`,
+          at,
           id,
         );
       },
@@ -1765,6 +1779,26 @@ export function openSqliteStores(
           since,
           companion.id,
           limit,
+        );
+      },
+      async unsaved(accountId, since, until) {
+        // A full Google Drive gives a clip up after a day. A computer can still have it.
+        return many<ClipRecord>(
+          `SELECT data FROM clips c
+           WHERE c.account_id = ? AND c.event_time > ? AND c.event_time <= ?
+             AND json_extract(c.data, '$.recording.version') IS NOT NULL
+             AND json_extract(c.data, '$.saved') IS NULL
+             AND (json_extract(c.data, '$.status') = 'waiting'
+               OR (json_extract(c.data, '$.status') = 'not_saved'
+                 AND json_extract(c.data, '$.reason') = 'storage_full'))
+             AND NOT EXISTS (
+               SELECT 1 FROM local_copies l
+               WHERE l.clip_id = c.id
+                 AND l.version = json_extract(c.data, '$.recording.version'))
+           GROUP BY json_extract(c.data, '$.deviceId')`,
+          accountId,
+          since,
+          until,
         );
       },
       async putCopy(copy) {

@@ -24,7 +24,9 @@ import {
   type PairStart,
   type RemovalAnswer,
   type RemovalResult,
+  SAVER_STATES,
 } from '../companion/protocol.js';
+import { pcStatus, pcTick } from '../companion/status.js';
 import { escapeHtml } from '../html.js';
 import type { Logger } from '../log.js';
 import { createRateLimit } from '../rateLimit.js';
@@ -287,13 +289,15 @@ export function companionRouter(deps: CompanionDeps) {
   async function section(connection: RingConnection, savedZone: string | undefined): Promise<string> {
     const computers = await stores.companions.listByAccount(connection.accountId);
     const rows = computers
-      .map(
-        ({ id, name }) => `<li><span class="tick" aria-hidden="true">✓</span><div class="grow"><strong>${escapeHtml(name)}</strong></div>
+      .map((item) => {
+        const name = escapeHtml(item.name);
+        const status = pcStatus(item, now());
+        return `<li>${pcTick(status)}<div class="grow"><strong>${name}</strong><div class="${status.bad ? 'bad' : 'sub'}">${status.label}</div></div>
 <form class="inline" method="post" action="/api/companion/remove">
-<input type="hidden" name="companionId" value="${escapeHtml(id)}">
-<button class="cam-recheck" type="submit">Remove<span class="sr-only"> ${escapeHtml(name)}</span></button>
-</form></li>`,
-      )
+<input type="hidden" name="companionId" value="${escapeHtml(item.id)}">
+<button class="cam-recheck" type="submit">Remove<span class="sr-only"> ${name}</span></button>
+</form></li>`;
+      })
       .join('');
     const pair = (look: string) => `<form class="pair" method="post" action="/api/companion/approve">
 <input type="hidden" name="accountId" value="${escapeHtml(connection.accountId)}">
@@ -356,7 +360,9 @@ ${pair('soft')}`;
     const companion = await computer(req, res);
     if (!companion) return;
     const canRemove = req.query.can === CAN_REMOVE;
-    await stores.companions.setLastSeen(companion.id, now(), canRemove);
+    // Anything but a word that we know counts as an older program, which sends none.
+    const state = SAVER_STATES.find((known) => known === req.query.state);
+    await stores.companions.setLastSeen(companion.id, now(), canRemove, state);
 
     const connection = await stores.connections.get(companion.accountId);
     const user = connection && (await stores.users.findById(connection.userId));
@@ -525,6 +531,8 @@ ${pair('soft')}`;
       res.status(403).json({ error: 'not_subscribed' });
       return;
     }
+    // Many large clips in a row take hours, without a question for jobs in between.
+    await stores.companions.setBusy(companion.id, now(), false);
 
     const connection = await stores.connections.get(record.accountId);
     const user = connection && (await stores.users.findById(connection.userId));
@@ -650,6 +658,7 @@ ${pair('soft')}`;
       partial: done.partial,
       at: now(),
     });
+    await stores.companions.setBusy(companion.id, now(), true);
     // Re-read after awaiting putCopy so a concurrent Google Drive save (`saved` metadata) is preserved.
     const latest = await ownRecord(companion, record.id);
     if (latest) {

@@ -6,6 +6,7 @@ Saves your Ring clips as plain playable MP4 files directly into a folder on your
 
 ## How it protects your folder and sign-in
 - **Folder marker (`.everkeep`):** Everkeep writes a small marker file inside your chosen folder. If a USB drive is unplugged or a NAS share unmounts, Everkeep pauses instead of filling your system disk with copies in an empty mount folder.
+- **Tells you when it stops:** Everkeep shows whether this computer works, is off, misses its folder, has a full disk or can't save to the folder. The program sends one fixed word for that, never a path or file name. You get one email if nothing could be saved for three days and clips are waiting.
 - **Disk safety reserve:** Everkeep stops saving when less than 500 MB remains free and resumes automatically once you free space.
 - **Complete files only:** Downloads write to a hidden `.part` file, flush to disk (`fsync`), and rename only when finished. Files you edit yourself are never overwritten.
 - **Windows token protection:** On Windows, the pairing token is sealed with Windows DPAPI (`CurrentUser`), so it cannot be reused on another user account or computer.

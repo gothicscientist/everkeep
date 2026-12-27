@@ -2,6 +2,8 @@
  * Calm retention & operations email alert engine (Design Board 004):
  * - Immediate "Saving stopped" alert when the Ring link ends, or Google Drive disconnects,
  *   fills up or was never connected. Again after a week and then monthly, while it lasts.
+ * - One "Saving stopped" alert when a PC or NAS has saved nothing for three days and clips are
+ *   waiting for it. None again until it has worked.
  * - 15-minute double-check "Camera offline" alert with multi-camera coalescing (Wi-Fi first)
  *   and at most one offline email a day, or a week if the customer prefers that.
  * - Single "Camera back online" recovery email (only if an offline alert went out). Routine.
@@ -15,6 +17,7 @@
  */
 import { awaitingRenewal } from '../billing/ring.js';
 import type { Camera } from '../backup/coverage.js';
+import { lastWorked, latestOf, pcStatus, STOPPED_AFTER_MS } from '../companion/status.js';
 import type { DriveDestination } from '../drive/destination.js';
 import type { EmailTransport } from '../email/ses.js';
 import {
@@ -130,7 +133,7 @@ function previousMonth(year: number, month: number): {
 }
 
 function isCameraInPlan(
-  camera: CameraRecord,
+  camera: Pick<CameraRecord, 'deviceId' | 'locationId'>,
   coverage: PlanCoverage[],
   at: number,
 ): boolean {
@@ -491,6 +494,30 @@ export function createAlertEngine(deps: AlertEngineDeps) {
     );
   }
 
+  /**
+   * The computer to write about, when clips are at risk because none of them can save. A clip
+   * that is safe anywhere else, such as in Google Drive, is not at risk.
+   */
+  async function stoppedComputer(accountId: string, coverage: PlanCoverage[], at: number) {
+    if (!deps.pc) return undefined;
+    const computers = await deps.stores.companions.listByAccount(accountId);
+    const computer = latestOf(computers);
+    if (!computer || at - lastWorked(computer) < STOPPED_AFTER_MS) return undefined;
+    const { problem } = pcStatus(computer, at);
+    if (!problem) return undefined;
+    const clips = await deps.stores.companions.unsaved(
+      accountId,
+      at - RING_KEEPS_MS,
+      at - STOPPED_AFTER_MS,
+    );
+    if (!clips.some((clip) => isCameraInPlan(clip, coverage, at))) return undefined;
+    // Also when the problem has changed since, or another computer was removed.
+    const told = (await deps.stores.alerts.listDeliveries(accountId, 'saving_stopped')).some(
+      ({ dedupeKey, sentAt }) => dedupeKey.startsWith('pc:') && sentAt > lastWorked(computer),
+    );
+    return { name: computer.name, reason: `pc_${problem}` as const, told };
+  }
+
   async function processAccount(
     connection: RingConnection,
     user: User,
@@ -568,6 +595,32 @@ export function createAlertEngine(deps: AlertEngineDeps) {
           accountId,
           kind: 'saving_stopped',
           dedupeKey: stopped.dedupeKey,
+          sentAt: at,
+          data: { reason: stopped.reason },
+        });
+        sent += 1;
+      }
+    }
+
+    // 1b. The same for a PC or NAS. On its own: Google Drive can be in trouble at the same time.
+    if (hasActivePlan && prefs.savingStopped) {
+      const stopped = await stoppedComputer(accountId, activeCoverage, at);
+      savingStopped ||= stopped !== undefined;
+      if (stopped && !stopped.told) {
+        const { subject, html, text, headers } = renderSavingStoppedEmail({
+          reason: stopped.reason,
+          computer: stopped.name,
+          openUrl: `${deps.publicBaseUrl}/ring/linked`,
+          emailsUrl,
+          stopUrl: stopUrlFor(user.id, 'saving_stopped'),
+          companyName: deps.companyName,
+          postalAddress: deps.postalAddress,
+        });
+        await deps.email.send({ to: user.email, subject, html, text, headers });
+        await deps.stores.alerts.recordDelivery({
+          accountId,
+          kind: 'saving_stopped',
+          dedupeKey: `pc:${at}`,
           sentAt: at,
           data: { reason: stopped.reason },
         });

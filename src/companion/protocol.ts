@@ -39,6 +39,14 @@ export interface JobList {
 /** Added to the question for jobs by a program that can remove old clips. */
 export const CAN_REMOVE = 'remove';
 
+/**
+ * How saving goes on this computer, sent with the question for jobs. One of these words and
+ * nothing else: no path, no file name and no text of an error leaves the computer. An older
+ * program sends none.
+ */
+export const SAVER_STATES = ['ok', 'folder_missing', 'disk_full', 'read_only'] as const;
+export type SaverState = (typeof SAVER_STATES)[number];
+
 /** The server's yes, for this one recording and only for a moment. */
 export interface RemovalAnswer {
   remove: true;

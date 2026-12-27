@@ -39,6 +39,10 @@ export interface Situation {
   live: boolean;
   driveStatus: 'none' | 'active' | 'needs_reconnect';
   driveFull: boolean;
+  /** The only place for clips is a PC or NAS that stopped saving. This says why. */
+  pcStopped?: string;
+  /** The only place for clips is a PC or NAS that is off, as at night. Nothing is wrong. */
+  pcResting?: boolean;
   planActive: boolean;
   planUnknown?: boolean;
   planEnded?: string;
@@ -77,13 +81,15 @@ export const GOOGLE_STORAGE = 'https://one.google.com/storage';
 /** The status while the cameras of an account are not known yet. */
 export const WAITING_FOR_RING = 'Waiting for Ring';
 
+const clipsWaiting = ({ copying }: Situation): string | undefined =>
+  copying === 0
+    ? undefined
+    : copying === 1
+      ? '1 clip waiting.'
+      : `${copying.toLocaleString('en-US')} clips waiting.`;
+
 function problem(now: Situation): NextStep | undefined {
-  const waiting =
-    now.copying === 0
-      ? undefined
-      : now.copying === 1
-        ? '1 clip waiting.'
-        : `${now.copying.toLocaleString('en-US')} clips waiting.`;
+  const waiting = clipsWaiting(now);
   const say = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' ');
 
   if (now.ringSignedOut) {
@@ -154,6 +160,15 @@ function problem(now: Situation): NextStep | undefined {
       action: { label: 'Manage storage', href: GOOGLE_STORAGE },
     };
   }
+  if (now.pcStopped) {
+    return {
+      live: false,
+      status: `PC or NAS: ${now.pcStopped}`,
+      headline: 'Check your PC or NAS',
+      detail: waiting ?? 'New clips are not being saved.',
+      action: { label: 'Check PC or NAS', href: '/ring/linked' },
+    };
+  }
   return {
     live: false,
     status: 'Setup',
@@ -170,8 +185,11 @@ export function nextStep(now: Situation): NextStep {
   if (now.kept === 0 && now.noRecording) {
     return { live: false, status: WAITING_FOR_RING, headline: 'No recording from Ring', detail: RING_RECORDS };
   }
-  const status = now.copying > 0 ? 'Copying' : 'Saving';
+  const status = now.pcResting ? 'PC or NAS: Off' : now.copying > 0 ? 'Copying' : 'Saving';
   if (now.kept === 0) {
+    if (now.pcResting) {
+      return { live: true, status, headline: 'Turn on your PC or NAS', detail: clipsWaiting(now) };
+    }
     return now.copying > 0
       ? { live: true, status, headline: 'First clip on its way' }
       : {

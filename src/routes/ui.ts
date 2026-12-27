@@ -13,6 +13,7 @@
 import { type Request, Router } from 'express';
 import type { Coverage } from '../backup/coverage.js';
 import { localDateTime } from '../backup/naming.js';
+import { type PcStatus, pcTick } from '../companion/status.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml, page } from '../html.js';
 import { frontPage, howItWorksPage, howItWorksSteps } from '../ui/front.js';
@@ -76,6 +77,7 @@ export interface LiveStatus {
   planActive: boolean;
   paidThrough?: number;
   pcPaired: number;
+  pc?: PcStatus;
 }
 
 async function readLiveStatus(
@@ -101,6 +103,7 @@ async function readLiveStatus(
   let planActive = false;
   let paidThrough: number | undefined;
   let pcPaired = 0;
+  let pc: PcStatus | undefined;
 
   for (const accountId of accountIds) {
     const place = await readPlace(deps, accountId, now);
@@ -110,6 +113,10 @@ async function readLiveStatus(
     }
     driveFull ||= place.driveFull;
     pcPaired += place.pcPaired;
+    // The one that needs the customer first, then one that is off.
+    if (place.pc && (!pc || (place.pc.bad && !pc.bad) || (!pc.problem && place.pc.problem))) {
+      pc = place.pc;
+    }
     const billing = await deps.stores.billing.get(accountId);
     const ends = (billing?.coverage ?? []).map((entry) => entry.expiresAt);
     if (ends.length > 0) {
@@ -118,7 +125,7 @@ async function readLiveStatus(
       planActive ||= active;
       paidThrough = Math.max(paidThrough ?? until, until);
       // The plan of one Ring account saves nothing to the Google Drive of another.
-      live ||= active && place.ready;
+      live ||= active && place.saving;
     }
   }
 
@@ -131,6 +138,7 @@ async function readLiveStatus(
     planActive,
     paidThrough,
     pcPaired,
+    pc,
   };
 }
 
@@ -383,10 +391,10 @@ export function uiRouter(deps: UiRouterDeps): Router {
       : accounts.map(({ place, label }) => driveRowOf(place, label)).join('');
 
     const pcRow = pc
-      ? `<li><span class="tick ${status.pcPaired > 0 ? '' : 'muted'}" aria-hidden="true">${status.pcPaired > 0 ? '✓' : '·'}</span><div class="grow"><strong>PC or NAS</strong><div class="sub">${status.pcPaired > 0 ? `${status.pcPaired} connected` : 'Not connected'}</div></div><a href="/ring/linked">Manage</a></li>`
+      ? `<li>${status.pc ? pcTick(status.pc) : '<span class="tick muted" aria-hidden="true">·</span>'}<div class="grow"><strong>PC or NAS</strong><div class="${status.pc?.bad ? 'bad' : 'sub'}">${status.pc?.problem ? status.pc.label : status.pcPaired > 0 ? `${status.pcPaired} connected` : 'Not connected'}</div></div><a href="/ring/linked">Manage</a></li>`
       : '';
 
-    const readyByAccount = new Map(accounts.map(({ accountId, place }) => [accountId, place.ready]));
+    const readyByAccount = new Map(accounts.map(({ accountId, place }) => [accountId, place.saving && !place.resting]));
     const cameraRows = (list: CameraRecord[]) =>
       `<ul class="rows">${list
         .map(

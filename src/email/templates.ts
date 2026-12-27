@@ -4,6 +4,7 @@
  * Every interpolated value is HTML-escaped. When `pc` is false (DEC-005 Drive-only
  * default), zero copy mentions PC, NAS, or a companion program.
  */
+import type { PcProblem } from '../companion/status.js';
 import { escapeHtml } from '../html.js';
 import { GOOGLE_STORAGE } from '../ui/nextStep.js';
 
@@ -205,12 +206,43 @@ export function renderLinkCodeEmail(input: {
   return { subject, html, text };
 }
 
-export type StoppedReason = 'drive_disconnected' | 'no_destination' | 'storage_full';
+export type StoppedReason =
+  | 'drive_disconnected'
+  | 'no_destination'
+  | 'storage_full'
+  | `pc_${PcProblem}`;
 
+const PC_BUTTON = 'Check PC or NAS';
+
+/** `{computer}` is what the customer called their PC or NAS. */
 const STOPPED: Record<
   StoppedReason,
   { subject: string; headline: string; fix: string; button: string }
 > = {
+  pc_off: {
+    subject: 'Everkeep: Your PC or NAS is off, saving has stopped',
+    headline: '{computer} is off',
+    fix: 'Check that it is on and Everkeep is running, before Ring deletes your clips.',
+    button: PC_BUTTON,
+  },
+  pc_folder_missing: {
+    subject: 'Everkeep: Folder missing on your PC or NAS, saving has stopped',
+    headline: 'Folder missing on {computer}',
+    fix: 'Connect its drive or share again, before Ring deletes your clips.',
+    button: PC_BUTTON,
+  },
+  pc_disk_full: {
+    subject: 'Everkeep: Disk full on your PC or NAS, saving has stopped',
+    headline: 'Disk full on {computer}',
+    fix: 'Free up space there, before Ring deletes your clips.',
+    button: PC_BUTTON,
+  },
+  pc_read_only: {
+    subject: "Everkeep: Your PC or NAS can't save clips, saving has stopped",
+    headline: "{computer} can't save to its folder",
+    fix: 'Let Everkeep write in that folder again, before Ring deletes your clips.',
+    button: PC_BUTTON,
+  },
   drive_disconnected: {
     subject: 'Everkeep: Reconnect Google Drive to keep saving clips',
     headline: 'Google Drive disconnected',
@@ -233,13 +265,16 @@ const STOPPED: Record<
 
 export function renderSavingStoppedEmail(input: {
   reason: StoppedReason;
+  /** Only for a PC or NAS. */
+  computer?: string;
   openUrl: string;
   emailsUrl: string;
   stopUrl: string;
   companyName: string;
   postalAddress: string;
 }): RenderedEmail {
-  const { subject, headline, fix, button } = STOPPED[input.reason];
+  const { subject, fix, button, ...about } = STOPPED[input.reason];
+  const headline = about.headline.replace('{computer}', () => input.computer ?? 'Your PC or NAS');
   // Only Google can make space, so that button goes straight there.
   const cta = {
     label: button,
