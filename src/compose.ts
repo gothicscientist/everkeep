@@ -138,6 +138,7 @@ export function compose(deps: ComposeDeps) {
       publicBaseUrl: config.publicBaseUrl,
       clientId: ring.clientId,
       logger,
+      cloud: deps.cloud?.enabled === true,
       now: deps.now,
     }),
     authRouter({
@@ -238,8 +239,9 @@ export function compose(deps: ComposeDeps) {
   if (cloud) connections.onRemoval(async () => cloud.deleteSoon());
   /** For the pages: only with the switch on. */
   const shownCloud = cloud?.enabled ? cloud : undefined;
+  const cloudPlace = shownCloud?.place(RING_KEEPS_MS);
 
-  /** Google Drive or a computer was connected since the last check for missed clips. */
+  /** Google Drive, Everkeep cloud or a computer was connected since the last check for missed clips. */
   const justConnected = new Set<string>();
   let drive;
   if (deps.drive) {
@@ -327,11 +329,11 @@ export function compose(deps: ComposeDeps) {
       publicBaseUrl: config.publicBaseUrl,
       coverage,
       drive,
-      cloud: shownCloud && {
-        place: shownCloud.place(RING_KEEPS_MS),
+      companionSection: companion?.section,
+      cloud: cloudPlace && {
+        place: cloudPlace,
         onStarted: (accountId) => void justConnected.add(accountId),
       },
-      companionSection: companion?.section,
     }),
     archiveRouter({
       sessions,
@@ -340,8 +342,8 @@ export function compose(deps: ComposeDeps) {
       connections,
       logger,
       drive: drive?.destination,
-      cloud: shownCloud,
       pc: companion !== undefined,
+      cloud: cloudPlace,
       coverage,
     }),
     uiRouter({
@@ -349,8 +351,8 @@ export function compose(deps: ComposeDeps) {
       stores,
       coverage,
       drive: drive?.destination,
-      cloud: shownCloud,
       pc: companion !== undefined,
+      cloud: cloudPlace,
     }),
     keepRouter({
       sessions,

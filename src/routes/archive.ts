@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import type { Coverage } from '../backup/coverage.js';
 import { pcTick } from '../companion/status.js';
-import type { EverkeepCloud } from '../cloud/everkeepCloud.js';
 import type { DriveDestination } from '../drive/destination.js';
 import { escapeHtml } from '../html.js';
 import type { Logger } from '../log.js';
@@ -25,6 +24,7 @@ import type {
 } from '../store/types.js';
 import { dateAndTime, DEFAULT_TIME_ZONE, intersect, timeRanges } from '../time.js';
 import { isPaid, motionOff, nextStep, WAITING_FOR_RING } from '../ui/nextStep.js';
+import { CLOUD, type CloudPlace, inCloud, leftOut, MONTH_USED } from '../ui/cloud.js';
 import { auroraBannerSvg } from '../ui/pine.js';
 import { motionOffNotice } from '../ui/ringSettings.js';
 import { addCamerasAnchor, clipsNotSaved, PRICE } from '../ui/plan.js';
@@ -38,10 +38,10 @@ export interface ArchiveRouterDeps {
   connections: RingConnections;
   logger: Logger;
   drive?: DriveDestination;
-  /** Everkeep cloud, with its switch on. */
-  cloud?: Pick<EverkeepCloud, 'summary'>;
   /** The PC and NAS program is switched on. */
   pc: boolean;
+  /** Absent while Everkeep cloud is switched off. */
+  cloud?: CloudPlace;
   coverage: Pick<Coverage, 'isCurrent' | 'isPlanCurrent' | 'checkFirst'>;
   now?: () => number;
 }
@@ -87,7 +87,7 @@ const NOT_SAVED: Record<NotSavedReason, string> = {
   waiting_for_pc: 'your PC or NAS did not copy it',
   no_recording: 'Ring had no video ready',
   storage_full: 'Google Drive was full',
-  month_used: 'Monthly space used',
+  month_used: MONTH_USED,
   relink_needed: 'Ring was not linked',
   not_authorized: 'Ring did not allow it',
   unreadable: 'the video from Ring could not be read',
@@ -130,6 +130,7 @@ export function clipStatus(clip: ClipRecord, onPc: boolean): string {
     if (why) return why === 'deleted' ? 'Deleted by you' : 'Deleted after your plan ended';
     return months ? `Removed after ${KEEP_WORDS[months]}` : 'Removed';
   }
+  if (leftOut(clip)) return MONTH_USED;
   return `Not saved${clip.reason ? `: ${NOT_SAVED[clip.reason]}` : ''}`;
 }
 
@@ -757,6 +758,9 @@ ${active}
     const pcs = places.flatMap(({ pc: one }) => one ?? []);
     const pc = pcs.find(({ bad }) => bad) ?? pcs.find(({ problem }) => problem) ?? pcs[0];
     const destPills = [
+      places.some(({ cloud }) => inCloud(cloud))
+        ? `<span class="pill"><span class="tick" aria-hidden="true">✓</span>${CLOUD}</span>`
+        : '',
       places.some(({ driveFull }) => driveFull)
         ? step.live
           ? '<span class="pill"><span class="tick gap" aria-hidden="true">!</span>Drive full</span>'
@@ -764,9 +768,6 @@ ${active}
         : places.some(({ driveStatus }) => driveStatus === 'active')
           ? '<span class="pill"><span class="tick" aria-hidden="true">✓</span>Google Drive</span>'
           : '',
-      places.some(({ cloud }) => cloud && ['saving', 'almost_full', 'full'].includes(cloud.state))
-        ? '<span class="pill"><span class="tick" aria-hidden="true">✓</span>Everkeep cloud</span>'
-        : '',
       // While nothing is saved, the status above says what is wrong with it.
       pc && !resting && (step.live || !pc.bad)
         ? `<span class="pill">${pcTick(pc)}PC or NAS${pc.problem ? `: ${pc.label}` : ''}</span>`

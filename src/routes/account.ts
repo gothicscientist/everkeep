@@ -27,7 +27,7 @@ import {
   planSteps,
   planUnknown,
   PRICE_LINE,
-  WHAT_YOU_GET,
+  whatYouGet,
   type PlanAnswer,
 } from '../ui/plan.js';
 import {
@@ -422,8 +422,8 @@ ${whose}${planUnknown({ page: '/ring/linked', ended, offer: offerFor(accounts), 
     const kept = accounts.reduce((sum, account) => sum + account.kept, 0);
     const why =
       kind === 'ended'
-        ? `${alone ? `Ended ${ended}.` : 'Plans ended.'} ${clipsStay(kept, places)}`.trim()
-        : WHAT_YOU_GET;
+        ? `${alone ? `Ended ${ended}.` : 'Plans ended.'} ${clipsStay(kept, places, (time) => endOf(time)!)}`.trim()
+        : whatYouGet(deps.cloud !== undefined);
     const plans = alone ? 'your plan' : 'your plans';
     return `${open}<h2>${kind === 'ended' ? 'Restart' : 'Start'} ${plans}</h2>
 ${whose}${checked ? checkedNotice('none') : ''}
@@ -515,7 +515,7 @@ ${planSteps(kind === 'ended', '/ring/linked', checked, first ? 'gold' : 'soft')}
     }
     // What needs the customer comes first and stands alone. One thing at a time is marked.
     const places = await savedPlaces(
-      deps.stores,
+      { stores: deps.stores, cloud: deps.cloud?.place },
       unpaid.ended.length > 0 ? connections.map(({ accountId }) => accountId) : [],
     );
     for (const kind of ['unknown', 'ended', 'new'] as const) {

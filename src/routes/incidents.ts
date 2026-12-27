@@ -378,6 +378,8 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     );
     const driveReady = drive ? await drive.ready(incident.accountId) : false;
 
+    const connectPlace = cloud ? 'Choose a place' : 'Connect Google Drive';
+
     const totalClips = timeline.ringClips.length + timeline.manualClips.length;
     const savedRingCount = timeline.ringClips.filter((c) => c.clip.status === 'saved').length;
     const waitingCount = timeline.ringClips.filter((c) => c.clip.status === 'waiting').length;
@@ -396,13 +398,15 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       const nextStepCopy =
         availableClips.length > 0 || driveReady || cloudReady
           ? 'Then download them as one ZIP and PDF.'
-          : 'Clips and your own MP4s are kept in your Google Drive.';
+          : cloud
+            ? 'First choose where your clips go.'
+            : 'Clips and your own MP4s are kept in your Google Drive.';
       const notesPdfBtn = incident.note.trim()
         ? `<div class="row"><a class="btn soft" data-pdf href="/incidents/${encodedId}/summary.pdf"><span>Download summary (PDF)</span></a></div>
   <p class="pack-status" data-export-status role="status"></p>`
         : '';
       const driveLinkBtn = !driveReady && !cloudReady
-        ? `<div class="row"><a class="btn gold" href="/ring/linked"><span>Connect Google Drive</span></a></div>`
+        ? `<div class="row"><a class="btn gold" href="/ring/linked"><span>${connectPlace}</span></a></div>`
         : '';
       heroHtml = `<section class="panel inc-empty-guide">
   <div class="stack-sm">
@@ -752,7 +756,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
     const uploadSection = `<details class="panel inc-disclosure"${totalClips === 0 && availableClips.length === 0 && (driveReady || cloudReady) ? ' open' : ''}>
   <summary><span>Add your own MP4 clip</span></summary>
   <div class="inc-disclosure-body">
-    <p class="sub">From an encrypted camera or a neighbor. Kept in ${!driveReady && cloudReady ? 'Everkeep cloud' : 'your Google Drive'}, marked Added by you.</p>
+    <p class="sub">From an encrypted camera or a neighbor. ${cloud && !driveReady && !cloudReady ? 'It is' : `Kept in ${!driveReady && cloudReady ? 'Everkeep cloud' : 'your Google Drive'},`} marked Added by you.</p>
     ${
       driveReady || cloudReady
         ? `<form class="stack-sm" method="post" action="/api/incidents/${encodedId}/upload" enctype="multipart/form-data" data-upload>
@@ -764,7 +768,7 @@ export function incidentsRouter(deps: IncidentsRouterDeps): Router {
       <p class="sub" role="status" data-upload-status></p>
       <div><button class="btn sm" type="submit"><span>Add clip to incident</span></button></div>
     </form>`
-        : `<p class="sub">Your MP4 is kept in your Google Drive.</p><div><a class="btn soft" href="/ring/linked"><span>Connect Google Drive</span></a></div>`
+        : `<p class="sub">${cloud ? 'It needs Google Drive or Everkeep cloud.' : 'Your MP4 is kept in your Google Drive.'}</p><div><a class="btn soft" href="/ring/linked"><span>${connectPlace}</span></a></div>`
     }
   </div>
 </details>`;
@@ -1046,7 +1050,11 @@ ${notesPreviewHtml}
           return;
         }
         if (error instanceof NoDestinationError) {
-          refuse(400, 'Google Drive not connected', 'Connect Google Drive before adding a clip.');
+          if (cloud) {
+            refuse(400, 'No place to save it', 'Connect Google Drive or Everkeep cloud before adding a clip.');
+          } else {
+            refuse(400, 'Google Drive not connected', 'Connect Google Drive before adding a clip.');
+          }
           return;
         }
         if (error instanceof MonthlySpaceError) {

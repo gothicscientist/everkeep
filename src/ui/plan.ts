@@ -20,7 +20,10 @@ export const START_IN_RING = 'Open Ring Appstore, find Everkeep, and pick your c
 
 export const NEW_HERE = `<p class="sub">New here? ${START_IN_RING}</p>`;
 
-export const WHAT_YOU_GET = 'Automatic MP4 backup to your Google Drive.';
+export const whatYouGet = (cloud: boolean) =>
+  cloud
+    ? 'Every new clip saved where you choose.'
+    : 'Automatic MP4 backup to your Google Drive.';
 
 /** What cameras outside the plan recorded and Everkeep did not save. */
 export const clipsNotSaved = (count: number) =>
@@ -96,32 +99,42 @@ export function planLater(ended?: string): string {
 export interface SavedPlaces {
   drive: boolean;
   pc: boolean;
-  /** We hold them, so after the plan they do not stay for good. */
-  cloud?: boolean;
+  /** Some are in Everkeep cloud, which keeps them for a while after the plan. */
+  cloud?: {
+    days: number;
+    /** The last day to download, once the plan ended. */
+    until?: number;
+  };
 }
 
 /** Where saved clips are. Someone who saves only to a computer has nothing in Drive. */
-export const placeWords = ({ drive, pc }: SavedPlaces): string =>
+const placeWords = ({ drive, pc }: SavedPlaces): string =>
   !pc ? 'in Drive' : drive ? 'in your Drive, PC or NAS' : 'on your PC or NAS';
 
-/** What happens to saved clips once the plan is over. */
-export const afterPlan = (places: SavedPlaces, count?: number): string => {
-  const own = places.drive || places.pc;
-  const cloud =
-    'Clips in Everkeep cloud can be downloaded for a limited time after the plan ends. We email you the date they are deleted.';
-  if (places.cloud && !own) return cloud;
-  const words =
-    count === undefined
-      ? `Saved clips stay ${placeWords(places)}.`
-      : count === 1
-        ? `Your saved clip stays ${placeWords(places)}.`
-        : `Your ${count.toLocaleString('en-US')} saved clips stay ${placeWords(places)}.`;
-  // The number counts every clip, so it is not said of two places that differ.
-  return places.cloud ? `Clips stay ${placeWords(places)}. ${cloud}` : words;
-};
+/** What a customer who cancels has to know about the clips saved so far. */
+export function clipsAfterPlan(places: SavedPlaces): string {
+  if (!places.cloud) return `Saved clips stay ${placeWords(places)}.`;
+  const days = `${places.cloud.days} days to download`;
+  return places.drive || places.pc
+    ? `Saved clips stay ${placeWords(places)}. In Everkeep cloud, you have ${days}.`
+    : `Then you have ${days} your clips.`;
+}
 
-export function clipsStay(saved: number, places: SavedPlaces): string {
-  return saved === 0 ? '' : afterPlan(places, saved);
+/** `day` writes a date in the customer's time zone. */
+export function clipsStay(
+  saved: number,
+  places: SavedPlaces,
+  day: (time: number) => string,
+): string {
+  if (saved === 0) return '';
+  if (places.cloud) {
+    const { until } = places.cloud;
+    const by = until === undefined ? '' : `Download your Everkeep cloud clips by ${day(until)}.`;
+    return places.drive || places.pc ? `Clips ${placeWords(places)} stay. ${by}`.trim() : by;
+  }
+  return saved === 1
+    ? `Your saved clip stays ${placeWords(places)}.`
+    : `Your ${saved.toLocaleString('en-US')} saved clips stay ${placeWords(places)}.`;
 }
 
 export function checkedNotice(

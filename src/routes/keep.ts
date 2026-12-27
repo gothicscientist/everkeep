@@ -24,15 +24,18 @@ export interface KeepRouterDeps {
 const BACK = '<p><a href="/settings">Back to Settings</a></p>';
 const FOREVER = 'forever';
 
-export const keepWords = (months: KeepMonths | undefined, cloud = false): string =>
-  months ? KEEP_WORDS[months] : cloud ? 'As long as your plan' : 'Forever';
+export const keepWords = (months: KeepMonths | undefined): string =>
+  months ? KEEP_WORDS[months] : 'Forever';
 
-/** The choices, for the Settings page. */
-export function keepSelect(saved: KeepMonths | undefined, cloud = false): string {
+/**
+ * The choices, for the Settings page. `longest` is how long the only place in use keeps clips,
+ * where "Forever" would not be true.
+ */
+export function keepSelect(saved: KeepMonths | undefined, longest?: string): string {
   const options = [undefined, ...KEEP_MONTHS]
     .map(
       (months) =>
-        `<option value="${months ?? FOREVER}"${months === saved ? ' selected' : ''}>${keepWords(months, cloud)}</option>`,
+        `<option value="${months ?? FOREVER}"${months === saved ? ' selected' : ''}>${months ? keepWords(months) : (longest ?? keepWords(months))}</option>`,
     )
     .join('');
   return `<label>Keep clips for <select name="months">${options}</select></label>`;

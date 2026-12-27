@@ -208,6 +208,21 @@ describe('Everkeep cloud as a destination', () => {
     expect(c.s3.held()).toBe(1);
   });
 
+  it.each([true, false])('names the places an incident can use, with the switch on: %s', async (enabled) => {
+    const c = await customer({ enabled });
+    const made = await post(c, '/api/incidents', { title: 'Side gate' }).expect(303);
+    const page = (await get(c, made.headers.location!).expect(200)).text;
+    if (enabled) {
+      expect(page).toContain('First choose where your clips go.');
+      expect(page).toContain('Choose a place');
+      expect(page).not.toContain('Connect Google Drive');
+    } else {
+      expect(page).toContain('Clips and your own MP4s are kept in your Google Drive.');
+      expect(page).toContain('Connect Google Drive');
+      expect(page).not.toContain('Everkeep cloud');
+    }
+  });
+
   it('saves an added MP4 with the incident and erases it when removed', async () => {
     const c = await saved();
     const made = await post(c, '/api/incidents', { title: 'Side gate' }).expect(303);
